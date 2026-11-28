@@ -69,9 +69,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -83,6 +80,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.abs
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -653,22 +655,10 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
     val current = player?.song?.id == song.id
     val compact = LocalCompact.current
     val states by App.it.offline.states.collectAsStateWithLifecycle()
-    // confirmValueChange runs for every settle attempt of a gesture; the value itself changes once per swipe, so act on that.
-    val swipe = rememberSwipeToDismissBoxState()
-    LaunchedEffect(swipe.currentValue) {
-        if (swipe.currentValue == SwipeToDismissBoxValue.StartToEnd) {
-            player?.enqueue(listOf(song))
-            toast("Added to queue")
-            swipe.reset()
-        }
-    }
-    SwipeToDismissBox(
-        swipe, {
-            if (swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Box(Modifier.fillMaxSize().padding(start = 20.dp), contentAlignment = Alignment.CenterStart) {
-                Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue", tint = Accent)
-            }
-        },
-        enableDismissFromEndToStart = false,
+    SwipeActions(
+        Icons.AutoMirrored.Rounded.PlaylistPlay to "Play next", Icons.AutoMirrored.Rounded.QueueMusic to "Add to queue",
+        onRight = { player?.playNext(listOf(song)); toast("Playing next") },
+        onLeft = { player?.enqueue(listOf(song)); toast("Added to queue") },
     ) { Row(
         Modifier.fillMaxWidth().pickable(song, onClick).padding(start = inset, top = if (compact) 2.dp else 6.dp, bottom = if (compact) 2.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -688,6 +678,46 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
         if (Likes.isLiked(song)) LikedHeart(Modifier.size(16.dp), "Liked")
         SongMenu(song)
     } }
+}
+
+/**
+ * A row that follows the finger sideways and always slides back. Let go past a quarter of its width and it does
+ * [onRight] or [onLeft]; the icon of that side ([right], [left]) shows how close it is, with a tick when it arms.
+ */
+@Composable
+private fun SwipeActions(right: Pair<ImageVector, String>, left: Pair<ImageVector, String>, onRight: () -> Unit, onLeft: () -> Unit, content: @Composable () -> Unit) {
+    val dx = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    Box(
+        Modifier.pointerInput(Unit) {
+            val armed = size.width / 4f
+            detectHorizontalDragGestures(
+                onDragEnd = {
+                    if (dx.value >= armed) onRight() else if (dx.value <= -armed) onLeft()
+                    scope.launch { dx.animateTo(0f) }
+                },
+                onDragCancel = { scope.launch { dx.animateTo(0f) } },
+                onHorizontalDrag = { change, amount ->
+                    change.consume()
+                    val was = dx.value
+                    val now = (was + amount).coerceIn(-size.width / 2f, size.width / 2f)
+                    if (abs(was) < armed && abs(now) >= armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                    scope.launch { dx.snapTo(now) }
+                },
+            )
+        },
+    ) {
+        @Composable
+        fun side(icon: Pair<ImageVector, String>, at: Alignment, sign: Float) = Icon(
+            icon.first, icon.second,
+            Modifier.align(at).padding(horizontal = 20.dp).graphicsLayer { alpha = (sign * dx.value / 96.dp.toPx()).coerceIn(0f, 1f) },
+            tint = Accent,
+        )
+        side(right, Alignment.CenterStart, 1f)
+        side(left, Alignment.CenterEnd, -1f)
+        Box(Modifier.graphicsLayer { translationX = dx.value }) { content() }
+    }
 }
 
 /** [more]: rows of the screen's own after the song's; they get what closes the menu. */
