@@ -236,6 +236,14 @@ fun becauseShelf(byArtist: List<List<Album>>, recent: List<Album>): List<Album> 
 
 fun unplayedShelf(random: List<Album>) = random.filter { it.playCount == 0 }.take(12)
 
+/** "X Radio", X and artists like them, for the artists heard lately and then the ones heard most. */
+fun discoverRadios(recent: List<Album>, frequent: List<Album>) = (recent + frequent).filter { it.artistId != null }.distinctBy { it.artistId }.take(10)
+    .map { artistMixTile(Kind.ArtistRadio, it.artistId!!, it.artist, "ar-${it.artistId}") }
+
+/** Playlists the user didn't pick song by song: generated mixes and smart playlists first, then the ones others made. */
+fun discoverPlaylists(playlists: List<Playlist>, user: String) =
+    playlists.filter { it.mix != null || it.smart || it.owner != user }.sortedBy { it.mix == null && !it.smart }.map { it.tile() }
+
 /** Albums you do play, but not just now: [frequent] without the 6 newest of [recent], in a different order each time. */
 fun jumpBackShelf(frequent: List<Album>, recent: List<Album>, rnd: kotlin.random.Random = kotlin.random.Random): List<Album> {
     val seen = recent.take(6).map { it.id }.toSet()

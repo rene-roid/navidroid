@@ -28,15 +28,11 @@ data class LibFilter(val type: LibType? = null, val facets: Set<Facet> = emptySe
     }
 }
 
+/** Saved and Downloaded lead the chips under every type, so they never move. */
+val ALWAYS = listOf(Facet.Saved, Facet.Downloaded)
+
 /** The facet chips each type offers, in chip order; null is the unfiltered view. */
-val FACETS: Map<LibType?, List<Facet>> = mapOf(
-    null to listOf(Facet.Saved, Facet.Downloaded),
-    LibType.Playlists to listOf(Facet.ByYou, Facet.ByOthers, Facet.Downloaded),
-    LibType.Radios to listOf(Facet.Saved, Facet.Downloaded),
-    LibType.Mixes to listOf(Facet.Saved, Facet.Downloaded),
-    LibType.Albums to listOf(Facet.Saved, Facet.Downloaded),
-    LibType.Artists to listOf(Facet.Saved),
-)
+val FACETS: Map<LibType?, List<Facet>> = (listOf(null) + LibType.entries).associateWith { if (it == LibType.Playlists) ALWAYS + Facet.ByYou + Facet.ByOthers else ALWAYS }
 
 private val RADIO_KINDS = setOf("artistradio", "genreradio", "artist-radio")
 

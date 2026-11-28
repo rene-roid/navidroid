@@ -160,6 +160,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.Facet
+import xyz.yuuki.navidroid.ALWAYS
 import xyz.yuuki.navidroid.FACETS
 import xyz.yuuki.navidroid.LibFilter
 import xyz.yuuki.navidroid.LibSort
@@ -172,6 +173,7 @@ import xyz.yuuki.navidroid.libraryRows
 import xyz.yuuki.navidroid.visibleTypes
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Surface
@@ -190,6 +192,8 @@ import xyz.yuuki.navidroid.jumpBackShelf
 import xyz.yuuki.navidroid.shuffledRadio
 import xyz.yuuki.navidroid.throwbackYears
 import xyz.yuuki.navidroid.unplayedShelf
+import xyz.yuuki.navidroid.discoverPlaylists
+import xyz.yuuki.navidroid.discoverRadios
 import xyz.yuuki.navidroid.Collection
 import xyz.yuuki.navidroid.Home
 import xyz.yuuki.navidroid.Kind
@@ -395,11 +399,19 @@ fun BackTitle(title: String) = Row(Modifier.statusBarsPadding().padding(vertical
 
 // ---- search ---------------------------------------------------------------------------------
 
-/** Albums never played, for the Search tab. Kept while the app runs, so the shelf doesn't change at every visit. */
-private var discover by mutableStateOf<List<xyz.yuuki.navidroid.Album>?>(null)
+/** The Search tab's Discover shelves. Kept while the app runs, so they don't change at every visit. */
+private class Discover(val albums: List<xyz.yuuki.navidroid.Album>, val radios: List<Tile>, val playlists: List<Tile>)
 
-private suspend fun loadDiscover() {
-    runCatching { api.albumList("random", 40).filter { it.playCount == 0 }.take(12) }.onSuccess { discover = it }
+private var discover by mutableStateOf<Discover?>(null)
+
+/** A shelf that fails is left empty; the others still show. */
+private suspend fun loadDiscover() = coroutineScope {
+    val albums = async { runCatching { unplayedShelf(api.albumList("random", 40)) }.getOrNull().orEmpty() }
+    val radios = async { runCatching { discoverRadios(api.albumList("recent", 20), api.albumList("frequent", 20)) }.getOrNull().orEmpty() }
+    val playlists = async {
+        runCatching { discoverPlaylists(api.playlists().filter { it.id !in Hidden.playlists }, App.it.prefs.username.orEmpty()) }.getOrNull().orEmpty()
+    }
+    discover = Discover(albums.await(), radios.await(), playlists.await())
 }
 
 @Composable
@@ -517,11 +529,17 @@ fun SearchScreen() {
             }
             item(span = { wide }) {
                 Column {
-                    val albums = discover.orEmpty()
-                    if (albums.isNotEmpty()) {
-                        SearchHeader("Discover") { IconButton({ scope.launch { loadDiscover() } }) { Icon(Icons.Rounded.Refresh, "Other albums", tint = Sub) } }
-                        Text("Albums you haven't played yet", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
-                        LazyRow { items(albums, key = { it.id }) { a -> ShelfCard(Recent.of(a)) { nav.go(Route.Open(Kind.Album, a.id)) } } }
+                    val d = discover
+                    if (d != null && (d.albums + d.radios + d.playlists).isNotEmpty()) {
+                        SearchHeader("Discover") { IconButton({ scope.launch { loadDiscover() } }) { Icon(Icons.Rounded.Refresh, "Refresh", tint = Sub) } }
+                        @Composable
+                        fun shelf(title: String, cards: LazyListScope.() -> Unit) {
+                            Text(title, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                            LazyRow(content = cards)
+                        }
+                        if (d.albums.isNotEmpty()) shelf("Albums you haven't played yet") { items(d.albums, key = { it.id }) { a -> ShelfCard(Recent.of(a)) { nav.go(Route.Open(Kind.Album, a.id)) } } }
+                        if (d.radios.isNotEmpty()) shelf("Radios like what you play") { items(d.radios, key = { it.id }) { Card(it, width = 144.dp) } }
+                        if (d.playlists.isNotEmpty()) shelf("Playlists to explore") { items(d.playlists, key = { it.id }) { Card(it, width = 144.dp) } }
                     }
                     var joining by remember { mutableStateOf(false) }
                     if (joining) JoinJam { joining = false }
@@ -724,6 +742,8 @@ fun LibraryScreen(column: Boolean = false) {
     fun hit(vararg text: String?) = query.isBlank() || text.any { it?.contains(query.trim(), ignoreCase = true) == true }
     val pins by offline.pins.collectAsStateWithLifecycle()
     val downloaded = remember(pins) { pinnedTiles(pins) }
+    // An artist counts as downloaded when one of their albums or mixes is.
+    val pinnedArtists = remember(pins) { pins.mapNotNull { offline.snapshot(it.kind, it.id)?.artistId }.toSet() }
     val playlists = rememberLoad("playlists") { api.playlists() }
     var creating by remember { mutableStateOf(false) }
     if (creating) NewPlaylist { id ->
@@ -816,7 +836,7 @@ fun LibraryScreen(column: Boolean = false) {
         }
         val user = prefs.username.orEmpty()
         val pinnedIds = pins.map { "${it.kind}:${it.id}" }.toSet()
-        fun pinned(t: Tile) = "${t.kind}:${t.id}" in pinnedIds
+        fun pinned(t: Tile) = if (t.kind == Kind.Artist) t.id in pinnedArtists else "${t.kind}:${t.id}" in pinnedIds
         // Saved items first; the server list is refreshed on every visit, overrides cover the gap.
         val savedAlbums = starred.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from).filter { Likes.isLiked(it.id, true) }
         val savedArtists = starred.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from).filter { Likes.isLiked(it.id, true) }
@@ -848,11 +868,12 @@ fun LibraryScreen(column: Boolean = false) {
             }
         }
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (filter.active) item("clear") { chip(false, "Clear filters", { filter = LibFilter() }) { Icon(Icons.Rounded.Close, null, Modifier.size(18.dp)) } }
-                if (filter.type == null) items(visibleTypes(all), key = { it.name }) { t -> chip(false, t.name, { filter = filter.pick(t) }) { Text(t.name, maxLines = 1, softWrap = false) } }
-                else item(filter.type!!.name) { chip(true, filter.type!!.name, { filter = filter.pick(null) }) { Text(filter.type!!.name, maxLines = 1, softWrap = false) } }
-                items(FACETS.getValue(filter.type), key = { "f:${it.name}" }) { f ->
+            // A filter that changes the chips can bring one in at the start; the row goes back there so it shows.
+            val chips = rememberLazyListState()
+            LaunchedEffect(filter) { chips.animateScrollToItem(0) }
+            LazyRow(Modifier.weight(1f), chips, contentPadding = PaddingValues(start = 16.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @Composable
+                fun LazyItemScope.facet(f: Facet) {
                     val on = f in filter.facets
                     chip(on, f.name, { filter = filter.toggle(f) }) {
                         when (f) {
@@ -863,6 +884,11 @@ fun LibraryScreen(column: Boolean = false) {
                         }
                     }
                 }
+                items(ALWAYS, key = { "f:${it.name}" }) { facet(it) }
+                if (filter.active) item("clear") { chip(false, "Clear filters", { filter = LibFilter() }) { Icon(Icons.Rounded.Close, null, Modifier.size(18.dp)) } }
+                if (filter.type == null) items(visibleTypes(all), key = { it.name }) { t -> chip(false, t.name, { filter = filter.pick(t) }) { Text(t.name, maxLines = 1, softWrap = false) } }
+                else item(filter.type!!.name) { chip(true, filter.type!!.name, { filter = filter.pick(null) }) { Text(filter.type!!.name, maxLines = 1, softWrap = false) } }
+                items(FACETS.getValue(filter.type) - ALWAYS, key = { "f:${it.name}" }) { facet(it) }
             }
             IconButton({ options = true }) { Icon(Icons.Rounded.Tune, "View options") }
         }
