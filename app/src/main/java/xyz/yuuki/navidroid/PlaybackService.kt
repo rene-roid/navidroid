@@ -112,6 +112,9 @@ object Playback {
     /** Drags the song at timeline index "from" to where the one at "to" plays, and marks it "auto". */
     val MOVE = SessionCommand("move", Bundle.EMPTY)
 
+    /** Queues the "songs" (a JSON array): with "next" right after the current one, otherwise at the end of the user's own. */
+    val ADD = SessionCommand("add", Bundle.EMPTY)
+
     fun setGain(mode: GainMode) {
         gain.value = mode
         App.it.prefs.replayGain = mode.ordinal
@@ -143,6 +146,22 @@ fun smartShuffle(artists: List<String>, rnd: Random = Random, after: String? = n
             left[artists[i]] = left.getValue(artists[i]) - 1
         }
     }
+}
+
+/**
+ * Where "at the end of the queue" is, as a place in play order, for a queue whose songs are [auto] (autoplay or a
+ * radio added them) or not, playing the one at [at]. Those are filler: the end is in front of them, so with only
+ * filler left it is right after the current song.
+ */
+fun queueEnd(auto: List<Boolean>, at: Int) = maxOf(at, auto.indexOfLast { !it }) + 1
+
+/** Puts [items] at [pos] in play order. A shuffled queue plays in an order of its own, so they go last in the list and into their place in that order. */
+fun ExoPlayer.insert(pos: Int, items: List<MediaItem>) {
+    if (!shuffleModeEnabled) return addMediaItems(pos, items)
+    val order = playOrder()
+    val n = mediaItemCount
+    addMediaItems(items)
+    setShuffleOrder(DefaultShuffleOrder((order.take(pos) + (n until n + items.size) + order.drop(pos)).toIntArray(), System.nanoTime()))
 }
 
 /** Timeline indices in the order they play, which shuffle makes its own. */
@@ -247,7 +266,7 @@ class PlaybackService : MediaLibraryService() {
             object : MediaLibrarySession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo) =
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).setAvailableSessionCommands(
-                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE).add(Playback.MOVE).build(),
+                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE).add(Playback.MOVE).add(Playback.ADD).build(),
                     ).build()
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
@@ -257,6 +276,7 @@ class PlaybackService : MediaLibraryService() {
                             showLike()
                         }
                         Playback.MOVE -> move(args.getInt("from"), args.getInt("to"), args.getString("auto"))
+                        Playback.ADD -> add(JSONArray(args.getString("songs")).objects().map(Song::from), args.getBoolean("next"))
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
@@ -425,6 +445,12 @@ class PlaybackService : MediaLibraryService() {
         player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
     }
 
+    private fun add(songs: List<Song>, next: Boolean) {
+        val order = player.playOrder()
+        val at = order.indexOf(player.currentMediaItemIndex)
+        player.insert(if (next) at + 1 else queueEnd(order.map { player.getMediaItemAt(it).auto != null }, at), songs.map { it.toMediaItem() })
+    }
+
     private fun move(from: Int, to: Int, auto: String?) {
         val n = player.mediaItemCount
         if (from !in 0 until n || to !in 0 until n || from == to) return
@@ -547,7 +573,6 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
         fun step(i: Int, next: Boolean) =
             (if (next) t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle) else t.getPreviousWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle)).takeIf { it != C.INDEX_UNSET }
         val seeds = generateSequence(player.currentMediaItemIndex) { step(it, false) }.take(5).map { player.getMediaItemAt(it).mediaId }.toList()
-        val order = generateSequence(t.getFirstWindowIndex(shuffle)) { step(it, true) }.toList()
         val queue = (0 until n).map { player.getMediaItemAt(it).mediaId }.toSet()
         val seed = current.song
         scope.launch {
@@ -555,9 +580,7 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
                 .filter { app.api.online.value || app.offline.isDownloaded(it.id) }
             // The queue changed while asking; its own last song will ask again.
             if (songs.isEmpty() || player.currentMediaItem?.mediaId != id || player.mediaItemCount != n) return@launch
-            player.addMediaItems(songs.map { it.toMediaItem(auto = current.mediaMetadata.title?.toString().orEmpty()) })
-            // Added songs would otherwise be shuffled in among the ones already played.
-            if (shuffle) player.setShuffleOrder(DefaultShuffleOrder((order + (n until n + songs.size)).toIntArray(), System.nanoTime()))
+            player.insert(n, songs.map { it.toMediaItem(auto = current.mediaMetadata.title?.toString().orEmpty()) })
         }
     }
 }

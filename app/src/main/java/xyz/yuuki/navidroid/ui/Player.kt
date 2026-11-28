@@ -20,6 +20,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
+import org.json.JSONArray
 import xyz.yuuki.navidroid.Playback
 import xyz.yuuki.navidroid.SleepTimer
 import xyz.yuuki.navidroid.moved
@@ -211,12 +212,15 @@ class PlayerState(val c: MediaController) : Player.Listener {
 
     fun queue() = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).song }
 
-    fun playNext(songs: List<Song>) {
-        if (c.mediaItemCount == 0) play(songs) else c.addMediaItems(c.currentMediaItemIndex + 1, songs.map(Song::toMediaItem))
-    }
+    fun playNext(songs: List<Song>) = add(songs, next = true)
 
-    fun enqueue(songs: List<Song>) {
-        if (c.mediaItemCount == 0) play(songs) else c.addMediaItems(songs.map(Song::toMediaItem))
+    /** After the user's own songs, ahead of what autoplay or a radio added; with only those left, it plays next. */
+    fun enqueue(songs: List<Song>) = add(songs, next = false)
+
+    // The service places them, since only it can put them where they belong in a shuffled queue.
+    private fun add(songs: List<Song>, next: Boolean) {
+        if (c.mediaItemCount == 0) return play(songs)
+        c.sendCustomCommand(Playback.ADD, Bundle().apply { putString("songs", JSONArray(songs.map { it.toJson() }).toString()); putBoolean("next", next) })
     }
 
     fun toggle() = if (c.isPlaying) c.pause() else {

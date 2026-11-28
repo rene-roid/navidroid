@@ -2,10 +2,8 @@ package xyz.yuuki.navidroid
 
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -354,15 +352,6 @@ object Jam {
         return Reply(200, bytes, if (bytes.size > 4 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "RIFF") "image/webp" else "image/jpeg")
     }
 
-    /** Timeline indices in the order they play, which shuffle makes its own. */
-    private fun playOrder(p: Player): List<Int> {
-        val t = p.currentTimeline
-        val shuffle = p.shuffleModeEnabled
-        return generateSequence(t.getFirstWindowIndex(shuffle).takeIf { it != C.INDEX_UNSET }) { i ->
-            t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle).takeIf { it != C.INDEX_UNSET }
-        }.toList()
-    }
-
     /** Votes are for one song: a new one starts from none. Those of guests who left don't count. */
     private fun countVotes(p: Player): Pair<Int, Int> {
         val id = p.currentMediaItem?.mediaId
@@ -378,7 +367,7 @@ object Jam {
     private fun state(g: Guest): JamState? {
         val p = player ?: return null
         val s = settings.value
-        val order = playOrder(p)
+        val order = p.playOrder()
         fun at(i: Int) = p.getMediaItemAt(i).run { song?.let { JamSong(it, jam, i) } }
         val next = order.drop(order.indexOf(p.currentMediaItemIndex) + 1).mapNotNull(::at)
         val (n, needed) = countVotes(p)
@@ -404,20 +393,14 @@ object Jam {
                 p.play()
                 return@onMain ok()
             }
-            val order = playOrder(p)
+            val order = p.playOrder()
             val at = order.indexOf(p.currentMediaItemIndex)
             if (order.drop(at + 1).any { p.getMediaItemAt(it).mediaId == id }) return@onMain err(409, "Already in the queue")
-            // Songs autoplay tacked on are filler: "at the end" means in front of them.
-            val own = maxOf(at, order.indexOfLast { p.getMediaItemAt(it).auto == null }) + 1
+            val own = queueEnd(order.map { p.getMediaItemAt(it).auto != null }, at)
             val jams = order.take(own).map { p.getMediaItemAt(it).jam }
             if (!jamCanAdd(jams, at, g.name, s.maxPerGuest)) return@onMain err(403, "You already have ${s.maxPerGuest} waiting. Add more once one has played")
             val pos = jamInsertIndex(jams, at, g.name, s.order)
-            if (p.shuffleModeEnabled) {
-                // A shuffled queue plays in an order of its own, so the song goes last in the list and into its place in that order.
-                val n = p.mediaItemCount
-                p.addMediaItem(item)
-                p.setShuffleOrder(DefaultShuffleOrder((order.take(pos) + n + order.drop(pos)).toIntArray(), System.nanoTime()))
-            } else p.addMediaItem(pos, item)
+            p.insert(pos, listOf(item))
             ok()
         }
     }
