@@ -20,6 +20,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import org.json.JSONArray
 import xyz.yuuki.navidroid.Playback
 import xyz.yuuki.navidroid.SleepTimer
@@ -239,10 +242,14 @@ class PlayerState(val c: MediaController) : Player.Listener {
 
 @Composable
 private fun rememberPosition(p: PlayerState, everyMs: Long = 250): Long {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Only while on screen: with the screen off nobody sees it, and the polling would keep waking the phone.
     val pos by produceState(p.c.currentPosition, p.song?.id) {
-        while (true) {
-            value = p.c.currentPosition
-            delay(everyMs)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = p.c.currentPosition
+                delay(everyMs)
+            }
         }
     }
     return pos

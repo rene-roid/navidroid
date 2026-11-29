@@ -202,11 +202,17 @@ class PlaybackService : MediaLibraryService() {
             // Transcoded streams have no length; seek them by bitrate instead.
             .setMediaSourceFactory(DefaultMediaSourceFactory(app.offline.playback, DefaultExtractorsFactory().setConstantBitrateSeekingAlwaysEnabled(true)))
             // Start after half a second of audio instead of 2.5 s; songs are cached or preloaded most of the time.
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 50_000, 500, 2_000).build())
+            // Once under 50 s it fills up to 5 minutes in one go, so the radio sleeps between bursts instead of trickling.
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 300_000, 500, 2_000).build())
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        player.addListener(object : Player.Listener {
+            // A downloaded song needs no Wi-Fi; holding the Wi-Fi lock for it only keeps the radio from saving power.
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) =
+                player.setWakeMode(if (item != null && app.offline.isDownloaded(item.mediaId)) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+        })
         player.addListener(Scrobbler(player, scope))
         player.addListener(Autoplay(player, scope))
         player.addListener(WidgetFeed(app, player, scope))
