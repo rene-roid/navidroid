@@ -112,7 +112,7 @@ object Playback {
     /** Drags the song at timeline index "from" to where the one at "to" plays, and marks it "auto". */
     val MOVE = SessionCommand("move", Bundle.EMPTY)
 
-    /** Queues the "songs" (a JSON array): with "next" right after the current one, otherwise at the end of the user's own. */
+    /** Queues the "songs" (a JSON array): with "next" right after the current one and the "after" sent before it, otherwise at the end of the user's own. */
     val ADD = SessionCommand("add", Bundle.EMPTY)
 
     fun setGain(mode: GainMode) {
@@ -209,9 +209,13 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(object : Player.Listener {
-            // A downloaded song needs no Wi-Fi; holding the Wi-Fi lock for it only keeps the radio from saving power.
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) =
-                player.setWakeMode(if (item != null && app.offline.isDownloaded(item.mediaId)) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+            // Downloaded songs need no Wi-Fi; holding the Wi-Fi lock for them only keeps the radio from saving power.
+            // The next one counts too, since it buffers and preloads while this one plays; with none, autoplay asks the server.
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (!events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) return
+                fun local(i: Int) = i != C.INDEX_UNSET && app.offline.isDownloaded(player.getMediaItemAt(i).mediaId)
+                player.setWakeMode(if (local(player.currentMediaItemIndex) && local(player.nextMediaItemIndex)) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+            }
         })
         player.addListener(Scrobbler(player, scope))
         player.addListener(Autoplay(player, scope))
@@ -282,7 +286,7 @@ class PlaybackService : MediaLibraryService() {
                             showLike()
                         }
                         Playback.MOVE -> move(args.getInt("from"), args.getInt("to"), args.getString("auto"))
-                        Playback.ADD -> add(JSONArray(args.getString("songs")).objects().map(Song::from), args.getBoolean("next"))
+                        Playback.ADD -> add(JSONArray(args.getString("songs")).objects().map(Song::from), args.getBoolean("next"), args.getInt("after"))
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
@@ -451,10 +455,11 @@ class PlaybackService : MediaLibraryService() {
         player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
     }
 
-    private fun add(songs: List<Song>, next: Boolean) {
+    /** [after]: how many of the same batch came before; the end of the queue already moved past them. */
+    private fun add(songs: List<Song>, next: Boolean, after: Int) {
         val order = player.playOrder()
         val at = order.indexOf(player.currentMediaItemIndex)
-        player.insert(if (next) at + 1 else queueEnd(order.map { player.getMediaItemAt(it).auto != null }, at), songs.map { it.toMediaItem() })
+        player.insert(if (next) at + 1 + after else queueEnd(order.map { player.getMediaItemAt(it).auto != null }, at), songs.map { it.toMediaItem() })
     }
 
     private fun move(from: Int, to: Int, auto: String?) {

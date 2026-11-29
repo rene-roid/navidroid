@@ -221,9 +221,16 @@ class PlayerState(val c: MediaController) : Player.Listener {
     fun enqueue(songs: List<Song>) = add(songs, next = false)
 
     // The service places them, since only it can put them where they belong in a shuffled queue.
+    // In batches: a whole big playlist in one would pass the binder's 1 MB and be dropped.
     private fun add(songs: List<Song>, next: Boolean) {
         if (c.mediaItemCount == 0) return play(songs)
-        c.sendCustomCommand(Playback.ADD, Bundle().apply { putString("songs", JSONArray(songs.map { it.toJson() }).toString()); putBoolean("next", next) })
+        songs.chunked(200).forEachIndexed { i, part ->
+            c.sendCustomCommand(Playback.ADD, Bundle().apply {
+                putString("songs", JSONArray(part.map { it.toJson() }).toString())
+                putBoolean("next", next)
+                putInt("after", i * 200)
+            })
+        }
     }
 
     fun toggle() = if (c.isPlaying) c.pause() else {
