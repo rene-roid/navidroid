@@ -404,14 +404,14 @@ private class Discover(val albums: List<xyz.yuuki.navidroid.Album>, val radios: 
 
 private var discover by mutableStateOf<Discover?>(null)
 
-/** A shelf that fails is left empty; the others still show. */
+/** A shelf that fails is left empty; the others still show. With all of them failed it keeps what it had, and the next visit tries again. */
 private suspend fun loadDiscover() = coroutineScope {
     val albums = async { runCatching { unplayedShelf(api.albumList("random", 40)) }.getOrNull().orEmpty() }
     val radios = async { runCatching { discoverRadios(api.albumList("recent", 20), api.albumList("frequent", 20)) }.getOrNull().orEmpty() }
     val playlists = async {
         runCatching { discoverPlaylists(api.playlists().filter { it.id !in Hidden.playlists }, App.it.prefs.username.orEmpty()) }.getOrNull().orEmpty()
     }
-    discover = Discover(albums.await(), radios.await(), playlists.await())
+    Discover(albums.await(), radios.await(), playlists.await()).takeIf { (it.albums + it.radios + it.playlists).isNotEmpty() }?.let { discover = it }
 }
 
 @Composable
