@@ -171,7 +171,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        Levels.visible = true
         if (loggedIn) App.it.offline.syncIfStale()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Levels.visible = false
     }
 
     private fun connect() {

@@ -67,7 +67,7 @@ class LibraryTest {
         assertEquals(setOf(Facet.ByYou, Facet.Downloaded), f.facets)
         assertEquals(setOf(Facet.ByOthers, Facet.Downloaded), f.toggle(Facet.ByOthers).facets)
         assertEquals(LibFilter(LibType.Albums, setOf(Facet.Downloaded)), f.pick(LibType.Albums))
-        assertEquals(LibFilter(LibType.Artists), f.pick(LibType.Artists))
+        assertEquals(LibFilter(LibType.Artists, setOf(Facet.Downloaded)), f.pick(LibType.Artists))
         assertEquals(f, LibFilter.decode(f.encode()))
         assertEquals(LibFilter(), LibFilter.decode(LibFilter().encode()))
     }
@@ -85,5 +85,11 @@ class LibraryTest {
         assertEquals(listOf("road"), rows(hit = { it.title.contains("road", true) }))
         assertEquals(LibType.entries, visibleTypes(tiles))
         assertEquals(listOf(LibType.Playlists, LibType.Albums, LibType.Artists), visibleTypes(listOf(liked, album)))
+    }
+
+    @Test
+    fun savedAndDownloadedLeadEveryTypesChips() {
+        FACETS.values.forEach { assertEquals(listOf(Facet.Saved, Facet.Downloaded), it.take(2)) }
+        assertEquals(listOf(Facet.Saved, Facet.Downloaded, Facet.ByYou, Facet.ByOthers), FACETS.getValue(LibType.Playlists))
     }
 }

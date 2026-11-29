@@ -136,4 +136,14 @@ class PlayerTest {
         assertEquals(l, l.page(0, Int.MAX_VALUE))
         assertEquals(emptyList<Int>(), l.page(1, Int.MAX_VALUE))
     }
+
+    @Test
+    fun addToQueueGoesAfterTheUsersSongsAndAheadOfAutoplay() {
+        // Playing the second of: own, own, own, auto, auto.
+        assertEquals(3, queueEnd(listOf(false, false, false, true, true), at = 1))
+        // A radio: only autoplay's songs after the current one, so it plays next.
+        assertEquals(1, queueEnd(listOf(false, true, true), at = 0))
+        assertEquals(4, queueEnd(listOf(true, true, true, true), at = 3))
+        assertEquals(5, queueEnd(listOf(false, false, false, false, false), at = 0))
+    }
 }

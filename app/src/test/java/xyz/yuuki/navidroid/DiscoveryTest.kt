@@ -63,4 +63,23 @@ class DiscoveryTest {
         assertEquals("Smart playlist • By test", Playlist.from(JSONObject(json)).tile().subtitle)
         assertEquals("By test", Playlist.from(JSONObject("""{"id":"2","name":"x","owner":"test"}""")).tile().subtitle)
     }
+
+    @Test
+    fun discoverRadiosAreOnePerArtistRecentFirst() {
+        fun by(id: String, artist: String?) = Album(id, id, "Name $artist", artist, null, 2000, 5, 1)
+        val radios = discoverRadios(listOf(by("r1", "a"), by("r2", "b"), by("r3", "a"), by("r4", null)), listOf(by("f1", "c"), by("f2", "b")))
+        assertEquals(listOf("a", "b", "c"), radios.map { it.id })
+        assertEquals(listOf("Name a Radio", "Name b Radio", "Name c Radio"), radios.map { it.title })
+        assertEquals(Kind.ArtistRadio, radios.first().kind)
+    }
+
+    @Test
+    fun discoverPlaylistsSkipTheUsersOwnHandPickedOnes() {
+        fun pl(id: String, owner: String, comment: String = "", smart: Boolean = false) = Playlist(id, id, comment, owner, 1, 1, null, smart = smart)
+        val shown = discoverPlaylists(
+            listOf(pl("mine", "yuuki"), pl("shared", "ana"), pl("smart", "yuuki", smart = true), pl("mix", "yuuki", "nb1:dailymix:dailymix-1")),
+            "yuuki",
+        )
+        assertEquals(listOf("smart", "mix", "shared"), shown.map { it.id })
+    }
 }

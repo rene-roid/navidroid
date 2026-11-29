@@ -20,6 +20,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import org.json.JSONArray
 import xyz.yuuki.navidroid.Playback
 import xyz.yuuki.navidroid.SleepTimer
 import xyz.yuuki.navidroid.moved
@@ -211,12 +215,22 @@ class PlayerState(val c: MediaController) : Player.Listener {
 
     fun queue() = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).song }
 
-    fun playNext(songs: List<Song>) {
-        if (c.mediaItemCount == 0) play(songs) else c.addMediaItems(c.currentMediaItemIndex + 1, songs.map(Song::toMediaItem))
-    }
+    fun playNext(songs: List<Song>) = add(songs, next = true)
 
-    fun enqueue(songs: List<Song>) {
-        if (c.mediaItemCount == 0) play(songs) else c.addMediaItems(songs.map(Song::toMediaItem))
+    /** After the user's own songs, ahead of what autoplay or a radio added; with only those left, it plays next. */
+    fun enqueue(songs: List<Song>) = add(songs, next = false)
+
+    // The service places them, since only it can put them where they belong in a shuffled queue.
+    // In batches: a whole big playlist in one would pass the binder's 1 MB and be dropped.
+    private fun add(songs: List<Song>, next: Boolean) {
+        if (c.mediaItemCount == 0) return play(songs)
+        songs.chunked(200).forEachIndexed { i, part ->
+            c.sendCustomCommand(Playback.ADD, Bundle().apply {
+                putString("songs", JSONArray(part.map { it.toJson() }).toString())
+                putBoolean("next", next)
+                putInt("after", i * 200)
+            })
+        }
     }
 
     fun toggle() = if (c.isPlaying) c.pause() else {
@@ -235,10 +249,14 @@ class PlayerState(val c: MediaController) : Player.Listener {
 
 @Composable
 private fun rememberPosition(p: PlayerState, everyMs: Long = 250): Long {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Only while on screen: with the screen off nobody sees it, and the polling would keep waking the phone.
     val pos by produceState(p.c.currentPosition, p.song?.id) {
-        while (true) {
-            value = p.c.currentPosition
-            delay(everyMs)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = p.c.currentPosition
+                delay(everyMs)
+            }
         }
     }
     return pos

@@ -159,7 +159,7 @@ class Offline(private val app: App) {
         preloading = song.id to writer
         app.scope.launch(Dispatchers.IO) { runCatching { writer.cache() } }
         // The notification, mini player and full player covers.
-        for (size in listOf(120, 600, 1000)) song.coverArt?.let { app.imageLoader.enqueue(coverRequest(app, it, size).build()) }
+        for (size in listOf(120, 600)) song.coverArt?.let { app.imageLoader.enqueue(coverRequest(app, it, size).build()) }
     }
 
     @Volatile private var warming: CacheWriter? = null
@@ -293,8 +293,10 @@ class Offline(private val app: App) {
         applyAutoPins()
         val want = LinkedHashMap<String, Song>()
         var complete = true
-        val collections = pins.value.mapNotNull { p ->
-            val fresh = runCatching { app.api.collection(p.kind, p.id) }.getOrNull()
+        val gate = Semaphore(4)
+        val collections = coroutineScope {
+            pins.value.map { p -> async { p to gate.withPermit { runCatching { app.api.collection(p.kind, p.id) }.getOrNull() } } }.awaitAll()
+        }.mapNotNull { (p, fresh) ->
             fresh?.let(::saveSnapshot)
             (fresh ?: snapshot(p.kind, p.id).also { complete = false })
         }
@@ -310,27 +312,31 @@ class Offline(private val app: App) {
             manager.downloadIndex.getDownload(id)?.takeIf { it.state == Download.STATE_COMPLETED }
                 ?.let { JSONObject(String(it.request.data)).optInt("br") != br(want.getValue(id)) } == true
         }.toSet()
+        // Straight to the manager this service runs, then one start, rather than a service intent per song.
         withContext(Dispatchers.Main) {
             val have = states.value
+            var changed = false
             for (song in want.values) {
                 val s = have[song.id]
                 if (s == null || s == Download.STATE_FAILED || song.id in stale) {
                     // Removing first makes the manager wipe the old bytes before downloading again.
-                    if (song.id in stale) DownloadService.sendRemoveDownload(app, DownloadSvc::class.java, song.id, false)
+                    if (song.id in stale) manager.removeDownload(song.id)
                     val req = DownloadRequest.Builder(song.id, songUri(song.id, br(song)))
                         .setCustomCacheKey(song.id)
                         .setData(song.toJson().put("br", br(song)).toString().toByteArray())
                         .build()
-                    DownloadService.sendAddDownload(app, DownloadSvc::class.java, req, false)
+                    manager.addDownload(req)
+                    changed = true
                 }
             }
             // Never delete on a partial picture: an unreachable playlist would look empty.
-            if (complete) (have.keys - want.keys).forEach { DownloadService.sendRemoveDownload(app, DownloadSvc::class.java, it, false) }
+            val gone = if (complete) have.keys - want.keys else emptySet()
+            gone.forEach(manager::removeDownload)
+            if (changed || gone.isNotEmpty()) DownloadService.start(app, DownloadSvc::class.java)
         }
         if (!complete) return
 
         val coverIds = (collections.map { it.coverArt } + want.values.map { it.coverArt }).filterNotNull().distinct()
-        val gate = Semaphore(4)
         coroutineScope {
             coverIds.filter { !coverFile(it).exists() }.map { id ->
                 async(Dispatchers.IO) { gate.withPermit { runCatching { fetchCover(id) } } }

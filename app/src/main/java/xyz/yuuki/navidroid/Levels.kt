@@ -23,6 +23,9 @@ object Levels : TeeAudioProcessor.AudioBufferSink {
     /** Off when the aurora doesn't react to music, to save the work. */
     @Volatile var listening = true
 
+    /** Whether the app is on screen; nobody sees the aurora otherwise, so the audio isn't analysed. */
+    @Volatile var visible = false
+
     // Analysis state, touched only by the playback thread.
     private var rate = 44_100
     private var channels = 2
@@ -51,7 +54,7 @@ object Levels : TeeAudioProcessor.AudioBufferSink {
     }
 
     override fun handleBuffer(buffer: ByteBuffer) {
-        if (!listening) return
+        if (!listening || !visible) return
         val b = buffer.order(ByteOrder.nativeOrder())
         val now = System.nanoTime()
         when (encoding) {
