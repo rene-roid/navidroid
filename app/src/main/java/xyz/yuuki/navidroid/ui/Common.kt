@@ -74,6 +74,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -694,12 +695,14 @@ private fun SwipeActions(right: Pair<ImageVector, String>, left: Pair<ImageVecto
     val dx = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val doRight by rememberUpdatedState(onRight)
+    val doLeft by rememberUpdatedState(onLeft)
     Box(
         Modifier.pointerInput(Unit) {
-            val armed = size.width / 4f
+            fun armed() = size.width / 4f
             detectHorizontalDragGestures(
                 onDragEnd = {
-                    if (dx.value >= armed) onRight() else if (dx.value <= -armed) onLeft()
+                    if (dx.value >= armed()) doRight() else if (dx.value <= -armed()) doLeft()
                     scope.launch { dx.animateTo(0f) }
                 },
                 onDragCancel = { scope.launch { dx.animateTo(0f) } },
@@ -707,7 +710,7 @@ private fun SwipeActions(right: Pair<ImageVector, String>, left: Pair<ImageVecto
                     change.consume()
                     val was = dx.value
                     val now = (was + amount).coerceIn(-size.width / 2f, size.width / 2f)
-                    if (abs(was) < armed && abs(now) >= armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                    if (abs(was) < armed() && abs(now) >= armed()) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                     scope.launch { dx.snapTo(now) }
                 },
             )
