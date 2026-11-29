@@ -315,6 +315,7 @@ class Offline(private val app: App) {
         // Straight to the manager this service runs, then one start, rather than a service intent per song.
         withContext(Dispatchers.Main) {
             val have = states.value
+            var changed = false
             for (song in want.values) {
                 val s = have[song.id]
                 if (s == null || s == Download.STATE_FAILED || song.id in stale) {
@@ -325,11 +326,13 @@ class Offline(private val app: App) {
                         .setData(song.toJson().put("br", br(song)).toString().toByteArray())
                         .build()
                     manager.addDownload(req)
+                    changed = true
                 }
             }
             // Never delete on a partial picture: an unreachable playlist would look empty.
-            if (complete) (have.keys - want.keys).forEach(manager::removeDownload)
-            DownloadService.start(app, DownloadSvc::class.java)
+            val gone = if (complete) have.keys - want.keys else emptySet()
+            gone.forEach(manager::removeDownload)
+            if (changed || gone.isNotEmpty()) DownloadService.start(app, DownloadSvc::class.java)
         }
         if (!complete) return
 
