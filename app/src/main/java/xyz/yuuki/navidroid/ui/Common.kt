@@ -118,6 +118,8 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.yuuki.navidroid.App
@@ -654,7 +656,10 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
     val player = LocalPlayer.current
     val current = player?.song?.id == song.id
     val compact = LocalCompact.current
-    val states by App.it.offline.states.collectAsStateWithLifecycle()
+    // Its own state only: the map changes once per song a sync downloads, and every row on screen would redraw each time.
+    val downloaded by remember(song.id) {
+        App.it.offline.states.map { it[song.id] == androidx.media3.exoplayer.offline.Download.STATE_COMPLETED }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(App.it.offline.isDownloaded(song.id))
     SwipeActions(
         Icons.AutoMirrored.Rounded.PlaylistPlay to "Play next", Icons.AutoMirrored.Rounded.QueueMusic to "Add to queue",
         onRight = { player?.playNext(listOf(song)); toast("Playing next") },
@@ -671,7 +676,7 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
         Column(Modifier.weight(1f)) {
             Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) Accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (states[song.id] == androidx.media3.exoplayer.offline.Download.STATE_COMPLETED) DownloadedMark()
+                if (downloaded) DownloadedMark()
                 Text(song.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
