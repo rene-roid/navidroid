@@ -1,6 +1,5 @@
 package xyz.yuuki.navidroid
 
-import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import xyz.yuuki.navidroid.ui.pinnedTiles
@@ -67,18 +66,15 @@ fun browseHome(playlists: List<Playlist>, hidden: Set<String>, hour: Int): List<
 /** Page [page] of a list handed out [size] at a time; a browser that wants it all asks for a page of Int.MAX_VALUE. */
 fun <T> List<T>.page(page: Int, size: Int): List<T> = drop((page.toLong() * size).coerceIn(0, this.size.toLong()).toInt()).take(size.coerceAtLeast(0))
 
-// ponytail: browsers fetch the art themselves from the server's address, so a car shows none offline or when it won't load plain http; a ContentProvider over the cover cache would fix both.
-private fun art(coverArt: String?) = coverArt?.let { Uri.parse(App.it.api.coverUrl(it, 300)) }
-
 private fun folder(node: Node, title: String, subtitle: String? = null, coverArt: String? = null, type: Int = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED) =
     MediaItem.Builder().setMediaId(node.mediaId).setMediaMetadata(
-        MediaMetadata.Builder().setTitle(title).setSubtitle(subtitle).setArtworkUri(art(coverArt)).setIsBrowsable(true).setIsPlayable(false).setMediaType(type).build(),
+        MediaMetadata.Builder().setTitle(title).setSubtitle(subtitle).setArtworkUri(coverArt?.let(CoverProvider::uri)).setIsBrowsable(true).setIsPlayable(false).setMediaType(type).build(),
     ).build()
 
 private fun Tile.browsable() = folder(Node.Songs(kind, id), title, subtitle, coverArt, if (kind == Kind.Album) MediaMetadata.MEDIA_TYPE_ALBUM else MediaMetadata.MEDIA_TYPE_PLAYLIST)
 
 private fun Song.browsable(from: Node.Songs?) = toMediaItem().let {
-    it.buildUpon().setMediaId(Node.Track(id, from).mediaId).setMediaMetadata(it.mediaMetadata.buildUpon().setArtworkUri(art(coverArt)).build()).build()
+    it.buildUpon().setMediaId(Node.Track(id, from).mediaId).build()
 }
 
 fun browseRoot() = folder(Node.Root, "Navidroid")

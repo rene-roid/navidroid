@@ -136,6 +136,12 @@
             </intent-filter>
         </service>
 
+        <!-- exported: cars and lock screens read the artwork themselves; it only ever hands out covers -->
+        <provider
+            android:name=".CoverProvider"
+            android:authorities="${applicationId}.covers"
+            android:exported="true" />
+
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />

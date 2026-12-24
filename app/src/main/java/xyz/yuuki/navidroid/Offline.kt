@@ -2,6 +2,8 @@ package xyz.yuuki.navidroid
 
 import android.app.Notification
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.system.Os
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
@@ -233,6 +235,8 @@ class Offline(private val app: App) {
             override fun onDownloadChanged(m: DownloadManager, d: Download, e: Exception?) = states.update { it + (d.request.id to d.state) }
             override fun onDownloadRemoved(m: DownloadManager, d: Download) = states.update { it - d.request.id }
         })
+        // Off the main thread, as when another app's request for a cover is what gets here first, it may have been ready before anyone listened.
+        Handler(Looper.getMainLooper()).post { if (manager.isInitialized) reload() }
     }
 
     private fun reload() {

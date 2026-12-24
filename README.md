@@ -224,6 +224,7 @@ navidroid/
 │   │   ├── Offline.kt          # Downloads, pinned collection sync, automatic pins
 │   │   ├── PlaybackService.kt  # Media3 library service, scrobbling, autoplay, sleep timer
 │   │   ├── Browse.kt           # Browse tree for Android Auto and other media browsers
+│   │   ├── Covers.kt           # Covers by id for cars, the lock screen and other media browsers
 │   │   ├── Jam.kt              # Jams: the host's local server, rules and guests
 │   │   ├── Widget.kt           # Now playing widget (Glance)
 │   │   ├── PlaylistWidget.kt   # Playlist widget and its configuration

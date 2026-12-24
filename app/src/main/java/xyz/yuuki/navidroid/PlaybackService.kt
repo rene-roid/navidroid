@@ -73,8 +73,6 @@ import kotlin.random.Random
 
 /** [auto]: the song this one was picked to follow, when the app queued it (radio, autoplay) and not the user. [jam]: the Jam guest who added it. */
 fun Song.toMediaItem(auto: String? = null, jam: String? = null): MediaItem {
-    val app = App.it
-    val art = coverArt?.let { id -> app.offline.coverFile(id).takeIf { it.exists() }?.let(Uri::fromFile) ?: Uri.parse(app.api.coverUrl(id, 600)) }
     return MediaItem.Builder()
         .setMediaId(id)
         .setUri(songUri(id, external = isExternal))
@@ -87,7 +85,7 @@ fun Song.toMediaItem(auto: String? = null, jam: String? = null): MediaItem {
                 .setDisplayTitle(title)
                 .setSubtitle(artist)
                 .setAlbumTitle(album)
-                .setArtworkUri(art)
+                .setArtworkUri(coverArt?.let(CoverProvider::uri))
                 .setDurationMs(duration * 1000L)
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
@@ -547,10 +545,7 @@ class PlaybackService : MediaLibraryService() {
         }
 }
 
-/**
- * Notification and lock screen art through Coil, so it shares the app's disk cache and the
- * downloaded covers, and still loads after the endpoint baked into the artwork URL went away.
- */
+/** Notification and lock screen art through Coil, so it shares the app's disk cache and the downloaded covers. */
 private class CoverLoader(private val app: App) : BitmapLoader {
     private val fallback = DataSourceBitmapLoader.Builder(app).build()
 
@@ -559,7 +554,7 @@ private class CoverLoader(private val app: App) : BitmapLoader {
     override fun decodeBitmap(data: ByteArray) = fallback.decodeBitmap(data)
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-        val id = uri.getQueryParameter("id")?.takeIf { uri.path?.endsWith("/getCoverArt") == true }
+        val id = CoverProvider.coverId(uri)
         val req = (if (id != null) coverRequest(app, id, 600).memoryCacheKey("notif:$id") else ImageRequest.Builder(app).data(uri))
             .allowHardware(false)
             .build()

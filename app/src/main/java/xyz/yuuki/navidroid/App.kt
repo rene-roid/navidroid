@@ -36,6 +36,7 @@ import okio.Buffer
 import okio.ByteString.Companion.toByteString
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 
 /** On the intent that starts [MainActivity] after [App.restartAs]. */
 const val EXTRA_SWITCHED = "switched"
@@ -44,6 +45,9 @@ class App : Application(), SingletonImageLoader.Factory {
     companion object {
         lateinit var it: App
             private set
+
+        /** Zero once [api] and the rest are there, for [CoverProvider], which can be asked before that. */
+        val started = CountDownLatch(1)
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -94,6 +98,7 @@ class App : Application(), SingletonImageLoader.Factory {
         dir("").mkdirs()
         prefs = Prefs(this, account)
         api = Api(prefs, scope)
+        started.countDown()
         if (prefs.loggedIn) {
             // Also what lists the account of an install from before there were several, and keeps the label on the preferred address.
             val me = Account(account, accountLabel(prefs.username.orEmpty(), prefs.endpoints[0]))

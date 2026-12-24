@@ -54,7 +54,6 @@ emulador contra un Navidrome real antes del merge. Abajo está qué hay, dónde 
 
 ## Ideas para después
 
-- Portadas en Android Auto sin conexión (un ContentProvider sobre la caché de portadas).
 - "Me gusta" en el widget grande.
 - Reanudar la reproducción tras reiniciar el móvil (`onPlaybackResumption`).
 - Integrar la rama `t3/local-folder-music-library` (música de carpetas del móvil) sobre las cuentas.
