@@ -150,6 +150,10 @@ a recommendation. Search also groups songs outside your library under their own 
 The cloud means you can stream the song. Tap its heart to save it to the server. If the
 save fails, tap the retry arrow. The circled download arrow still means a copy on your phone.
 
+If Octo can't verify a recording, the heart turns amber and the song shows “Couldn't
+verify this version”. To keep that recording, tap its heart or choose **Save it anyway**
+from the song menu. Liking a selection skips tracks waiting for this decision.
+
 Servers running hibiki can also save a song after three listens. For an outside song,
 navidroid reports a play at 90% or when playback finishes. Browsing a list won't start
 streaming its outside songs.

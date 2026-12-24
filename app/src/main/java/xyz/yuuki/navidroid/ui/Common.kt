@@ -127,6 +127,7 @@ import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.CacheOnly
 import xyz.yuuki.navidroid.CoverArt
 import xyz.yuuki.navidroid.Kind
+import xyz.yuuki.navidroid.LibraryState
 import xyz.yuuki.navidroid.Mix
 import xyz.yuuki.navidroid.Playlist
 import xyz.yuuki.navidroid.Song
@@ -460,10 +461,11 @@ fun SelectionBar(modifier: Modifier = Modifier) {
             action("Next", Icons.AutoMirrored.Rounded.PlaylistPlay) { withSongs { player?.playNext(it) } }
             action("Queue", Icons.AutoMirrored.Rounded.QueueMusic) { withSongs { player?.enqueue(it) } }
             action("Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { withSongs { adding = it } }
-            if (tiles.isEmpty()) {
-                val all = songs.all(Likes::isLiked)
+            val likeable = songs.filterNot { Saves.state(it) == LibraryState.Held }
+            if (tiles.isEmpty() && likeable.isNotEmpty()) {
+                val all = likeable.all(Likes::isLiked)
                 action(if (all) "Unlike" else "Like", if (all) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) {
-                    songs.filter { Likes.isLiked(it) == all }.forEach(Likes::toggle)
+                    likeable.filter { Likes.isLiked(it) == all }.forEach(Likes::toggle)
                     Selection.clear()
                 }
             }
@@ -681,11 +683,13 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
         }
         Column(Modifier.weight(1f)) {
             Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) Accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val held = Saves.state(song) == LibraryState.Held
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ServerMark(song)
+                if (!held) ServerMark(song)
                 if (downloaded) DownloadedMark()
                 Text(song.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (held) ServerMark(song)
         }
         if (song.isExternal) SaveButton(song)
         else if (Likes.isLiked(song)) LikedHeart(Modifier.size(16.dp), "Liked")

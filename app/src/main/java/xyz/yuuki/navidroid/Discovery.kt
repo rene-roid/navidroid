@@ -10,15 +10,21 @@ val Collection.displayDescription get() = description?.takeUnless { kind == Kind
 fun supportsDiscovery(response: JSONObject) =
     response.list("openSubsonicExtensions").any { it.s("name") == "octoAcquisitions" }
 
-enum class LibraryState { Streaming, Saving, Saved, Failed }
+enum class LibraryState { Streaming, Saving, Held, Saved, Failed }
 
-data class Acquisition(val state: LibraryState, val libraryId: String? = null)
+data class Acquisition(val state: LibraryState, val libraryId: String? = null, val keepKey: String? = null) {
+    val busy get() = state == LibraryState.Saving
+}
 
 /** Octo lists the most recent attempt first. Album jobs don't describe an individual song. */
 fun acquisitions(response: JSONObject): Map<String, Acquisition> = buildMap {
     for (row in response.getJSONObject("acquisitions").list("acquisition")) {
         val id = row.s("id") ?: continue
         if (row.s("kind") == "album" || id in this) continue
+        if (row.optBoolean("keepAnyway")) {
+            put(id, Acquisition(LibraryState.Held, keepKey = row.s("key")?.takeIf { it.isNotBlank() }))
+            continue
+        }
         val state = when (row.s("state")) {
             "done" -> LibraryState.Saved
             "failed", "error", "held", "cancelled", "canceled" -> LibraryState.Failed
@@ -62,7 +68,12 @@ fun scrobbleDue(external: Boolean, durationMs: Long, heardMs: Long, ended: Boole
 
 /** A successful star can precede its job, and a retry can briefly show the previous failure. */
 fun nextAcquisition(old: Acquisition?, row: Acquisition?, pendingMs: Long?): Acquisition? {
-    if (pendingMs != null && (pendingMs < 0 || pendingMs < 6_000 && (row == null || row.state == LibraryState.Failed))) return old
+    if (pendingMs != null) {
+        if (pendingMs < 0) return old
+        // A poll started before confirmation can still contain the original hold.
+        if (old?.keepKey != null && old.keepKey == row?.keepKey) return old
+        if (pendingMs < 6_000 && (row == null || row.state == LibraryState.Failed)) return old
+    }
     if (row != null) return row
     return if (old?.state == LibraryState.Saving) Acquisition(LibraryState.Failed) else old
 }

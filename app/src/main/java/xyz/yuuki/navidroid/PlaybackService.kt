@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.IntentCompat
 import android.os.Bundle
@@ -64,6 +65,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import xyz.yuuki.navidroid.ui.Likes
+import xyz.yuuki.navidroid.ui.Saves
+import xyz.yuuki.navidroid.ui.action
 import xyz.yuuki.navidroid.ui.coverRequest
 import java.io.IOException
 import kotlin.random.Random
@@ -184,7 +187,7 @@ class PlaybackService : MediaLibraryService() {
     /** The two things that turn the player down: the current song's ReplayGain and a sleep timer running out. */
     private var loudness: ReplayGain? = null
     private var fade = 1f
-    private var liked: Boolean? = null
+    private val heartSong = mutableStateOf<Song?>(null)
     private val scope = MainScope()
     private val queueFile by lazy { App.it.dir("queue.json") }
     private val buttons = Handler(Looper.getMainLooper())
@@ -232,7 +235,7 @@ class PlaybackService : MediaLibraryService() {
                 saveQueue(player)
                 loudness = item?.song?.gain
                 setVolume()
-                showLike()
+                heartSong.value = item?.song
                 // A queue that starts out shuffled got its order from the player; the shuffle button comes by below.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled) shuffleSmartly()
             }
@@ -275,7 +278,16 @@ class PlaybackService : MediaLibraryService() {
         scope.launch { Playback.sleep.collectLatest(::sleep) }
         scope.launch { Playback.gain.collect { setVolume() } }
         // The heart follows likes made in the app too.
-        scope.launch { snapshotFlow { player.currentMediaItem?.song?.let(Likes::isLiked) }.collect { showLike() } }
+        scope.launch {
+            snapshotFlow {
+                heartSong.value?.let { song ->
+                    val liked = Likes.isLiked(song)
+                    val label = if (song.isExternal) Saves.state(song).action
+                        else if (liked) "Remove from Liked Songs" else "Add to Liked Songs"
+                    liked to label
+                }
+            }.collect { showLike(it) }
+        }
 
         session = MediaLibrarySession.Builder(
             this, player,
@@ -287,10 +299,7 @@ class PlaybackService : MediaLibraryService() {
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                     when (command) {
-                        Playback.LIKE -> player.currentMediaItem?.song?.let {
-                            Likes.toggle(it)
-                            showLike()
-                        }
+                        Playback.LIKE -> player.currentMediaItem?.song?.let { Likes.toggle(it) }
                         Playback.CLEAR -> {
                             autoplay.stop()
                             val onlyAuto = args.getBoolean("auto")
@@ -445,16 +454,12 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun showLike() {
-        val on = player.currentMediaItem?.song?.let(Likes::isLiked)
-        if (on == liked) return
-        liked = on
-        session?.setMediaButtonPreferences(
-            if (on == null) emptyList() else listOf(
-                CommandButton.Builder(if (on) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
-                    .setDisplayName(if (on) "Remove from Liked Songs" else "Add to Liked Songs").setSessionCommand(Playback.LIKE).build(),
-            ),
-        )
+    private fun showLike(action: Pair<Boolean, String>?) {
+        val button = action?.let { (liked, label) ->
+            CommandButton.Builder(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+                .setDisplayName(label).setSessionCommand(Playback.LIKE).build()
+        }
+        session?.setMediaButtonPreferences(listOfNotNull(button))
     }
 
     /** The current song first, then the rest of the user's with their artists spread out, then what autoplay added, as it was. */

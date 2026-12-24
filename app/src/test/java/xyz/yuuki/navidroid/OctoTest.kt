@@ -4,6 +4,8 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import xyz.yuuki.navidroid.ui.Route
+import xyz.yuuki.navidroid.ui.action
+import xyz.yuuki.navidroid.ui.canSave
 import xyz.yuuki.navidroid.ui.decodeRoute
 import xyz.yuuki.navidroid.ui.encode
 import kotlin.random.Random
@@ -51,6 +53,37 @@ class OctoTest {
             {"id":"e","state":"done","libraryId":null}
         ]}}"""))
         assertEquals(mapOf("b" to saving, "c" to saved.copy(libraryId = "new"), "d" to failed, "e" to saved), result)
+    }
+
+    @Test fun verificationHoldsOverrideInProgressStatesWithoutFastPolling() {
+        val jobs = acquisitions(JSONObject("""{"acquisitions":{"acquisition":[
+            {"id":"same","state":"verifying","keepAnyway":true,"key":"job/1 + 2","note":"Low confidence"},
+            {"id":"same","state":"queued","keepAnyway":true,"key":"old"},
+            {"id":"b","state":"queued","keepAnyway":true,"key":"job-b"},
+            {"id":"c","state":"verifying","keepAnyway":false,"key":"job-c"}
+        ]}}"""))
+        val held = jobs.getValue(stream.id)
+        assertEquals(Acquisition(LibraryState.Held, keepKey = "job/1 + 2"), held)
+        assertEquals(LibraryState.Held, jobs.getValue("b").state)
+        assertFalse(held.busy)
+        assertTrue(held.state.canSave)
+        assertEquals("Save it anyway", held.state.action)
+        assertEquals(LibraryState.Saved, own.libraryState(held))
+        assertEquals(saving, jobs["c"])
+        assertTrue(saving.busy)
+    }
+
+    @Test fun confirmingAHoldWaitsForTheRowToChangeAndNeverHidesANewHold() {
+        val held = Acquisition(LibraryState.Held, keepKey = "first")
+        val confirming = held.copy(state = LibraryState.Saving)
+        val other = held.copy(keepKey = "second")
+        assertEquals(held, nextAcquisition(saving, held, 200))
+        assertEquals(confirming, nextAcquisition(confirming, held, -1))
+        assertEquals(confirming, nextAcquisition(confirming, held, 2_000))
+        assertEquals(other, nextAcquisition(confirming, other, 2_000))
+        assertEquals(saving, nextAcquisition(confirming, saving, 2_000))
+        assertEquals(saved, nextAcquisition(confirming, saved, 2_000))
+        assertEquals(held, nextAcquisition(saving, held, null))
     }
 
     @Test fun localTracksNeverShowAnAcquisitionBadge() {

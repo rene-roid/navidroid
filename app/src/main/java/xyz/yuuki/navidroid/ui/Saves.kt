@@ -40,11 +40,12 @@ import xyz.yuuki.navidroid.libraryState
 import xyz.yuuki.navidroid.nextAcquisition
 import xyz.yuuki.navidroid.supportsDiscovery
 
-val LibraryState.canSave get() = this == LibraryState.Streaming || this == LibraryState.Failed
+val LibraryState.canSave get() = this == LibraryState.Streaming || this == LibraryState.Failed || this == LibraryState.Held
 val LibraryState.action get() = when (this) {
     LibraryState.Streaming -> "Save to your library"
     LibraryState.Saving -> "Saving…"
     LibraryState.Saved -> "Saved to your library"
+    LibraryState.Held -> "Save it anyway"
     LibraryState.Failed -> "Retry saving"
 }
 
@@ -63,19 +64,29 @@ object Saves {
     fun liked(song: Song) = !state(song).canSave
 
     fun save(song: Song) {
-        if (!state(song).canSave) return
         val id = song.id
+        val state = state(song)
+        if (!state.canSave) return
+        val held = jobs[id]?.takeIf { state == LibraryState.Held }
+        if (held != null && held.keepKey == null) {
+            toast("Couldn't confirm this version. Refresh and try again.")
+            return
+        }
         val account = generation
-        jobs[id] = Acquisition(LibraryState.Saving)
+        jobs[id] = Acquisition(LibraryState.Saving, keepKey = held?.keepKey)
         pending[id] = Long.MAX_VALUE
         App.it.scope.launch(Dispatchers.Main) {
-            val ok = runCatching { App.it.api.setStarred(id, true) }.isSuccess
+            val ok = runCatching {
+                if (held != null) App.it.api.call("keepAcquisitionAnyway", "key" to held.keepKey)
+                else App.it.api.setStarred(id, true)
+            }.isSuccess
             if (account != generation) return@launch
             if (ok) pending[id] = android.os.SystemClock.elapsedRealtime()
             else {
                 pending.remove(id)
-                jobs[id] = Acquisition(LibraryState.Failed)
-                toast("Couldn't save. Tap the circular arrow to retry.")
+                jobs[id] = held ?: Acquisition(LibraryState.Failed)
+                if (held != null) toast("Couldn't confirm this version. Tap the heart to retry.")
+                else toast("Couldn't save. Tap the circular arrow to retry.")
             }
         }
     }
@@ -95,7 +106,7 @@ object Saves {
         }
     }
 
-    fun busy() = jobs.values.any { it.state == LibraryState.Saving }
+    fun busy() = jobs.values.any { it.busy }
 }
 
 @Composable
@@ -126,6 +137,8 @@ fun ObserveDiscovery(nav: Nav) {
     }
 }
 
+private val HoldColor = Color(0xFFFFCF80)
+
 @Composable
 fun SaveButton(song: Song, size: Dp = 22.dp) {
     val state = Saves.state(song)
@@ -134,6 +147,7 @@ fun SaveButton(song: Song, size: Dp = 22.dp) {
             LibraryState.Saving -> CircularProgressIndicator(Modifier.size(size), Color.White, 2.dp)
             LibraryState.Saved -> LikedHeart(Modifier.size(size), state.action)
             LibraryState.Streaming -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = Color.White)
+            LibraryState.Held -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = HoldColor)
             LibraryState.Failed -> Icon(Icons.Rounded.Refresh, state.action, Modifier.size(size), tint = MaterialTheme.colorScheme.error)
         }
     }
@@ -146,12 +160,17 @@ fun ServerMark(song: Song, full: Boolean = false) {
     if (state == LibraryState.Saved) return
     val label = when (state) {
         LibraryState.Streaming -> "Not in your library"
+        LibraryState.Held -> "Couldn't verify this version"
         LibraryState.Failed -> "Save failed"
         else -> state.action
     }
-    val tint = if (state == LibraryState.Failed) MaterialTheme.colorScheme.error else Color.White.copy(alpha = .85f)
+    val tint = when (state) {
+        LibraryState.Held -> HoldColor
+        LibraryState.Failed -> MaterialTheme.colorScheme.error
+        else -> Color.White.copy(alpha = .85f)
+    }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 5.dp)) {
-        Icon(Icons.Rounded.CloudQueue, if (full) null else label, Modifier.size(16.dp), tint)
+        Icon(Icons.Rounded.CloudQueue, if (state == LibraryState.Streaming && !full) label else null, Modifier.size(16.dp), tint)
         if (full || state != LibraryState.Streaming) Text(label, Modifier.padding(start = 5.dp), color = tint, style = MaterialTheme.typography.bodySmall)
     }
 }

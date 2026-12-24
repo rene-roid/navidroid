@@ -194,3 +194,14 @@ One track is saved and one can be retried.
 | <img alt="phone Save results after" width="255" src="phone/after-failed.webp"> | <img alt="tablet Save results after" width="360" src="tablet/after-failed.webp"> |
 
 </details>
+
+<details>
+<summary>Verification hold</summary>
+
+The amber heart offers **Save it anyway** for a recording Octo couldn't verify. The example uses a simulated response.
+
+| Phone | Tablet |
+|---|---|
+| <img alt="Phone showing a recording awaiting confirmation" width="255" src="phone/after-held.webp"> | <img alt="Tablet showing a recording awaiting confirmation" width="360" src="tablet/after-held.webp"> |
+
+</details>
