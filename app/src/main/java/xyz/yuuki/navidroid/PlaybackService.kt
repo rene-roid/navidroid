@@ -264,8 +264,8 @@ class PlaybackService : MediaLibraryService() {
                     val failed = player.currentMediaItem
                     app.api.pickFastest()
                     if (player.currentMediaItem != failed || player.playerError == null) return@launch
+                    // Goes on playing by itself if it was; a paused song, like the one restored at launch, stays paused.
                     player.prepare()
-                    player.play()
                 }
             }
         })

@@ -15,6 +15,7 @@ import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -74,12 +75,12 @@ abstract class ServerTest {
     @After
     fun close() = server.shutdown()
 
-    /** Runs the main thread until [done], which must happen within a few seconds. */
+    /** Runs the main thread, its clock ten times as fast, until [done], which must happen within a few seconds. */
     protected fun until(what: String, done: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000
         while (!done()) {
             if (System.nanoTime() > end) fail("Never happened: $what. Asked: ${asked.takeLast(20)}")
-            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
             Thread.sleep(5)
         }
     }
