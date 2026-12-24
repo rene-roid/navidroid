@@ -133,6 +133,23 @@ class OfflineTest : ServerTest() {
     }
 
     @Test
+    fun aFailedAlbumDoesNotCostADecadeItsDownloads() {
+        fun album(id: String) = """{"id":"$id","name":"$id","year":1995}"""
+        on("getAlbumList2") { ok(""""albumList2":{"album":[${album("x")},${album("y")}]}""") }
+        on("getAlbum") { ok(""""album":{"id":"${it["id"]}","name":"n","song":[${songJson(if (it["id"] == "x") "1" else "2")}]}""") }
+        offline.pin(run { app.api.collection(Kind.Decade, "1990") })
+        until("both to be queued") { downloads() == setOf("1", "2") }
+        settled()
+        app.cacheDir("meta").listFiles()!!.forEach { it.delete() }
+        on("getAlbum") { if (it["id"] == "y") refused("Temporary failure") else ok(""""album":{"id":"x","name":"n","song":[${songJson("1")}]}""") }
+        offline.sync()
+        settled()
+        Thread.sleep(200)
+        settled()
+        assertEquals(setOf("1", "2"), downloads())
+    }
+
+    @Test
     fun clearingTheSongCacheWhileOnePlaysDoesNotChangeItsQuality() {
         app.prefs.streamBitrateMobile = 0
         app.prefs.streamBitrateWifi = 0

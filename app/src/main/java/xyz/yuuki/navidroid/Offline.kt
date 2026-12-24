@@ -418,7 +418,8 @@ class Offline(private val app: App) {
         val collections = coroutineScope {
             pins.value.map { p -> async { p to gate.withPermit { runCatching { app.api.collection(p.kind, p.id) } } } }.awaitAll()
         }.filter { (p, _) -> p in pins.value }.mapNotNull { (p, got) ->
-            got.getOrNull()?.let { c -> return@mapNotNull c.also(::saveSnapshot) }
+            // One that came without some of its albums would cost them their downloads.
+            got.getOrNull()?.takeUnless { it.partial }?.let { c -> return@mapNotNull c.also(::saveSnapshot) }
             // Deleted on the server, or no longer shared: what is on the phone stays as it was, and doesn't hold up the rest.
             snapshot(p.kind, p.id).also { if (it == null || (got.exceptionOrNull() as? ApiException)?.gone != true) complete = false }
         }

@@ -211,6 +211,8 @@ data class Collection(
     val starred: Boolean = false,
     val isPublic: Boolean = false,
     val smart: Boolean = false,
+    /** Part of it didn't load, so what's missing here may still belong to it. */
+    val partial: Boolean = false,
 ) {
     val duration get() = songs.sumOf { it.duration }
 
@@ -262,8 +264,10 @@ fun splitDuplicates(existing: List<Song>, songs: List<Song>): Pair<List<Song>, L
     return songs.partition { it.id !in ids }
 }
 
-/** [songs]: every song found crediting them, on their releases or anyone else's. */
-data class ArtistPage(val artist: Artist, val albums: List<Album>, val top: List<Song>, val appearsOn: List<Album> = emptyList(), val songs: List<Song> = emptyList()) {
+/** [songs]: every song found crediting them, on their releases or anyone else's. [partial]: looking for those failed. */
+data class ArtistPage(
+    val artist: Artist, val albums: List<Album>, val top: List<Song>, val appearsOn: List<Album> = emptyList(), val songs: List<Song> = emptyList(), val partial: Boolean = false,
+) {
     /** Like the web UI: most artists have no photo, so their most played album stands in. */
     val image get() = albums.maxByOrNull { it.playCount }?.coverArt ?: artist.coverArt
 }
@@ -821,15 +825,15 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
                     call("getSongsByGenre", "genre" to id, "count" to 500).getJSONObject("songsByGenre").list("song").map(Song::from))
                 Kind.ArtistMix, Kind.ArtistRadio -> artist(id).let { p ->
                     val mix = artistMix(kind, id, p.artist.name)
-                    val songs = if (kind == Kind.ArtistMix) artistMixSongs(p) else artistRadio(p, mix.title)
-                    Collection(kind, id, mix.title, mix.description, p.artist.name, p.image, songs, mix, artistId = id)
+                    var partial = p.partial
+                    val songs = if (kind == Kind.ArtistMix) artistMixSongs(p) { partial = true } else artistRadio(p, mix.title) { partial = true }
+                    Collection(kind, id, mix.title, mix.description, p.artist.name, p.image, songs, mix, artistId = id, partial = partial)
                 }
                 Kind.Decade -> decade(id.toInt()).let { albums ->
                     // Newest releases first, until 300 songs are in.
-                    val songs = coroutineScope {
-                        albums.take(40).map { a -> async { runCatching { collection(Kind.Album, a.id).songs }.getOrDefault(emptyList()) } }.awaitAll()
-                    }.flatten().take(300)
-                    Collection(Kind.Decade, id, "${id}s", null, null, albums.firstOrNull()?.coverArt, songs)
+                    var partial = false
+                    val songs = albumSongs(albums.take(40)) { partial = true }.take(300)
+                    Collection(Kind.Decade, id, "${id}s", null, null, albums.firstOrNull()?.coverArt, songs, partial = partial)
                 }
                 Kind.Artist -> error("artists are not collections")
             }
@@ -846,10 +850,11 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         val own = o.list("album").map(Album::from)
         // getArtist only lists albums credited to this artist. Their songs on releases credited to someone
         // else (a duo, a label, a compilation) are found by searching; a release made only of their songs is theirs.
-        val songs = runCatching {
+        val found = runCatching {
             call("search3", "query" to artist.name, "artistCount" to 0, "albumCount" to 0, "songCount" to 500)
                 .optJSONObject("searchResult3")?.list("song")?.filter { it.isBy(id) }
-        }.getOrNull().orEmpty()
+        }
+        val songs = found.getOrNull().orEmpty()
         val known = own.map { it.id }.toSet()
         // ponytail: one getAlbum per extra release, capped at 20; fine for featured artists, not for prolific session players.
         val extra = coroutineScope {
@@ -860,8 +865,13 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         val (theirs, others) = extra.partition { a -> a.list("song").all { it.isBy(id) } }
         ArtistPage(
             artist, (own + theirs.map(Album::from)).sortedByDescending { it.year },
-            top.ifEmpty { songs.map(Song::from).take(10) }, others.map(Album::from).sortedByDescending { it.year }, songs.map(Song::from),
+            top.ifEmpty { songs.map(Song::from).take(10) }, others.map(Album::from).sortedByDescending { it.year }, songs.map(Song::from), partial = found.isFailure,
         )
+    }
+
+    /** The songs of all [albums] in order, going on without those that don't load after telling [missed]. */
+    private suspend fun albumSongs(albums: List<Album>, missed: () -> Unit): List<Song> = coroutineScope {
+        albums.map { a -> async { runCatching { collection(Kind.Album, a.id).songs } } }.awaitAll().flatMap { it.getOrElse { missed(); emptyList() } }
     }
 
     /**
@@ -880,19 +890,17 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         s("artistId") == artistId || optJSONArray("artists").objects().any { it.s("id") == artistId }
 
     /** Their releases in full, newest first, then their songs on anyone else's. */
-    suspend fun artistSongs(page: ArtistPage): List<Song> = coroutineScope {
-        page.albums.map { async { runCatching { collection(Kind.Album, it.id).songs }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-    }.plus(page.songs).distinctBy { it.id }
+    suspend fun artistSongs(page: ArtistPage, missed: () -> Unit = {}): List<Song> = albumSongs(page.albums, missed).plus(page.songs).distinctBy { it.id }
 
     /** "X Mix": every song of theirs, the popular ones first and the rest shuffled anew each day. */
-    private suspend fun artistMixSongs(p: ArtistPage) =
-        (p.top + artistSongs(p).shuffled(Random(p.artist.id.hashCode() * 31L + today()))).distinctBy { it.id }
+    private suspend fun artistMixSongs(p: ArtistPage, missed: () -> Unit) =
+        (p.top + artistSongs(p, missed).shuffled(Random(p.artist.id.hashCode() * 31L + today()))).distinctBy { it.id }
 
     /**
      * "X Radio": one of their songs, then two by artists like them, and so on. Those come from the server's
      * similar-artist data, topped up from the genres they play when it has little or none.
      */
-    private suspend fun artistRadio(p: ArtistPage, title: String) = daily("radio:${p.artist.id}", title) {
+    private suspend fun artistRadio(p: ArtistPage, title: String, missed: () -> Unit) = daily("radio:${p.artist.id}", title) {
         val id = p.artist.id
         fun JSONObject.others(k: String) = optJSONObject(k)?.list("song").orEmpty().filterNot { it.isBy(id) }.map(Song::from)
         val similar = runCatching { call("getSimilarSongs2", "id" to id, "count" to 60).others("similarSongs2") }.getOrDefault(emptyList())
@@ -900,7 +908,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         val alike = if (similar.size >= 30) similar else similar + genres.flatMap { g ->
             runCatching { call("getRandomSongs", "size" to 30, "genre" to g).others("randomSongs") }.getOrDefault(emptyList())
         }
-        interleave((p.top.take(5) + artistSongs(p).shuffled()).distinctBy { it.id }.take(17), alike.distinctBy { it.id }.shuffled().take(33))
+        interleave((p.top.take(5) + artistSongs(p, missed).shuffled()).distinctBy { it.id }.take(17), alike.distinctBy { it.id }.shuffled().take(33))
     }
 
     private fun today() = System.currentTimeMillis() / 86_400_000
