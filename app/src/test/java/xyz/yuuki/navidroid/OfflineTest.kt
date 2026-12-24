@@ -1,0 +1,104 @@
+package xyz.yuuki.navidroid
+
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.media3.common.C
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.exoplayer.offline.Download
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class OfflineTest : ServerTest() {
+    private val offline get() = app.offline
+
+    /** Each quality is a file of its own byte, so what was read says where it came from. */
+    private fun audio(r: Req): ByteArray = ByteArray(if (r["format"] == "opus") 40_000 else 60_000) { _ -> (r["maxBitRate"]?.toInt() ?: 1).toByte() }
+
+    @Before
+    fun audioAndCovers() {
+        app.prefs.downloadBitrate = 160
+        app.prefs.streamBitrateMobile = 96
+        app.prefs.streamBitrateWifi = 96
+        app.prefs.wifiOnlyDownloads = false
+        on("getCoverArt") { cover(it["id"]!!) }
+        on("stream") { r ->
+            val all = audio(r)
+            val from = r.http.getHeader("Range")?.removePrefix("bytes=")?.substringBefore('-')?.toInt() ?: 0
+            if (from == 0) bytes(all) else bytes(all.copyOfRange(from, all.size)).setResponseCode(206).setHeader("Content-Range", "bytes $from-${all.size - 1}/${all.size}")
+        }
+    }
+
+    private fun cover(id: String) = bytes(id.toByteArray()).setHeader("Content-Type", "image/jpeg")
+
+    private fun DataSource.read(from: Long, n: Int): List<Byte> {
+        val out = ByteArray(n)
+        var got = 0
+        try {
+            open(DataSpec.Builder().setUri(songUri("1")).setKey("1").setPosition(from).build())
+            while (got < n) read(out, got, n - got).also { if (it == C.RESULT_END_OF_INPUT) return out.take(got) else got += it }
+        } finally {
+            close()
+        }
+        return out.toList()
+    }
+
+    /** The two ends of one song read through one source, as the player does around a dropped connection or a seek. */
+    private fun ends(between: () -> Unit) = run {
+        val s = offline.playback.createDataSource()
+        val head = s.read(0, 10_000)
+        between()
+        (head + s.read(10_000, 10_000)).toSet()
+    }
+
+    @Test
+    fun aSongKeepsItsQualityWhenTheNetworkChangesHalfwayThrough() {
+        assertEquals(setOf(96.toByte()), ends { app.prefs.streamBitrateMobile = 32; app.prefs.streamBitrateWifi = 32 })
+    }
+
+    @Test
+    fun aHalfDownloadedSongIsNotSplicedWithAStream() {
+        // Downloads wait for a network that Android has checked.
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        shadowOf(cm).setNetworkCapabilities(cm.activeNetwork, ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) })
+        offline.manager.resumeDownloads()
+        // The download stops partway: its start is on disk and nothing says how it goes on.
+        on("stream") { r -> if (r["format"] == "opus") bytes(audio(r).copyOf(12_000)).setHeader("Content-Length", 40_000).setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_END) else bytes(audio(r)) }
+        offline.pin(playlist("p", "1").also { on("getPlaylist") { ok(playlistJson("p", "1")) } })
+        until("part of the download to be on disk") { offline.cache.getCachedSpans("1").sumOf { it.length } > 0 }
+        assertEquals("one quality from end to end", 1, run { offline.playback.createDataSource().read(0, 20_000) }.toSet().size)
+    }
+
+    @Test
+    fun aSongHeardWholePlaysOfflineWhateverTheNetworkWas() {
+        app.prefs.streamBitrateMobile = 0
+        app.prefs.streamBitrateWifi = 0
+        run { offline.playback.createDataSource().read(0, 60_001) }
+        app.prefs.streamBitrateMobile = 96
+        app.prefs.streamBitrateWifi = 96
+        server.shutdown()
+        run { app.api.pickFastest() }
+        assertEquals(60_000, run { offline.playback.createDataSource().read(0, 60_000) }.size)
+    }
+
+    private fun settled() = until("the sync to end") { !offline.syncing.value }
+    private fun downloads() = offline.states.value.keys
+
+    @Test
+    fun clearingTheSongCacheWhileOnePlaysDoesNotChangeItsQuality() {
+        app.prefs.streamBitrateMobile = 0
+        app.prefs.streamBitrateWifi = 0
+        run { offline.playback.createDataSource().read(0, 60_001) }
+        // Heard whole at home, and now again out of it.
+        app.prefs.streamBitrateMobile = 96
+        app.prefs.streamBitrateWifi = 96
+        assertEquals(setOf(1.toByte()), ends { offline.clearStreamCache() })
+    }
+}

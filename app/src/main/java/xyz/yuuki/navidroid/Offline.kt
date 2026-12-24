@@ -7,9 +7,12 @@ import android.os.Looper
 import android.system.Os
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.media3.common.C
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -78,6 +81,19 @@ val DAILY_MIX_KINDS = setOf("dailymix", "discovery", "onrepeat")
 fun autoPinPlan(pins: List<Pin>, tracked: List<Pin>, want: List<Pin>): Pair<List<Pin>, List<Pin>> =
     ((pins - tracked.filter { it !in want }.toSet() + want).distinct()) to (tracked.filter { it in want } + want.filter { it !in pins }).distinct()
 
+/** The bitrate in a stream cache [key], "<song id>@<bitrate>mp3" or "…opus"; 0 is the original file. Null for a song from outside the library, which has just the one. */
+fun keyBitrate(key: String): Int? = key.substringAfterLast('@').removeSuffix("mp3").removeSuffix("opus").toIntOrNull()
+
+/**
+ * Which of the copies of a song kept [whole], by their keys, plays instead of a stream at [wanted] kbps: [compact], the one
+ * the cache swapped in, or else the best there is. One below [wanted] only does when the server is out of reach.
+ */
+fun copyToPlay(whole: List<String>, compact: String, wanted: Int, online: Boolean): String? {
+    fun rate(br: Int) = if (br == 0) Int.MAX_VALUE else br
+    return compact.takeIf { it in whole }
+        ?: whole.mapNotNull { k -> keyBitrate(k)?.let { k to rate(it) } }.filter { !online || it.second >= rate(wanted) }.maxByOrNull { it.second }?.first
+}
+
 class Offline(private val app: App) {
     // Media3's database has one list of downloads for the whole app, so every account but the first gets a database of its own.
     private val db: DatabaseProvider = if (app.account == DEFAULT_ACCOUNT) StandaloneDatabaseProvider(app) else
@@ -108,27 +124,69 @@ class Offline(private val app: App) {
         ))
     }
 
-    /**
-     * Keyed by bitrate too, so a song cached on mobile data doesn't stick at that quality on Wi-Fi.
-     * "mp3" leaves behind the entries cut short by the old length estimates. A whole [compact] copy wins over both.
-     */
+    /** Songs kept while streaming, by the key and address of a [Copy]. */
     private val streamed = CacheDataSource.Factory()
         .setCache(streamCache)
         .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
-        .setCacheKeyFactory { spec ->
-            val id = spec.key ?: spec.uri.toString()
-            if (spec.uri.getQueryParameter("external") != null) "$id@stream"
-            else compactKey(id).takeIf(::isWhole) ?: "$id@${app.streamBitrate}mp3"
-        }
         .setUpstreamDataSourceFactory(upstream)
+
+    /** Downloaded songs. Nothing to fall back on: should one go while it plays, the player starts it over from another copy. */
+    private val downloaded = CacheDataSource.Factory().setCache(cache).setCacheWriteDataSinkFactory(null)
 
     private val compacted = CacheDataSource.Factory().setCache(streamCache).setUpstreamDataSourceFactory(upstream)
     private val compacting = AtomicBoolean()
 
     private fun compactKey(id: String) = "$id@${app.prefs.downloadBitrate}opus"
 
-    private fun isWhole(key: String) =
-        ContentMetadata.getContentLength(streamCache.getContentMetadata(key)).let { it > 0 && streamCache.isCached(key, 0, it) }
+    private fun isWhole(key: String, cache: SimpleCache = streamCache) =
+        ContentMetadata.getContentLength(cache.getContentMetadata(key)).let { it > 0 && cache.isCached(key, 0, it) }
+
+    /** Where all the bytes of a song come from: [from], under [key], and for the missing ones the server at [uri]. */
+    private class Copy(val from: CacheDataSource.Factory, val key: String, val uri: Uri) {
+        fun spec(like: DataSpec) = like.buildUpon().setUri(uri).setKey(key).build()
+    }
+
+    /**
+     * The copy of a song to play right now: the download, one already heard whole, or a stream at the quality for this network.
+     * Streams are kept by bitrate, so a song heard on mobile data doesn't stick at that quality on Wi-Fi; "mp3" leaves
+     * behind the entries cut short by the old length estimates.
+     */
+    private fun copyOf(id: String, uri: Uri): Copy {
+        if (uri.getQueryParameter("external") != null) return Copy(streamed, "$id@stream", uri)
+        // Asked of the files and not of [states]: half a download is no use, as the rest would come in another format.
+        if (isWhole(id, cache)) return Copy(downloaded, id, uri)
+        val br = app.streamBitrate
+        val whole = streamCache.keys.filter { it.startsWith("$id@") && isWhole(it) }
+        val key = copyToPlay(whole, compactKey(id), br, app.api.online.value) ?: "$id@${br}mp3"
+        // Asked for as [key] says: whole or not, it can be cleared or make room for others while it plays.
+        return Copy(streamed, key, uri.buildUpon().appendQueryParameter(if (key.endsWith("opus")) "dl" else "br", "${keyBitrate(key)}").build())
+    }
+
+    /**
+     * One song as the player reads it, from the same [Copy] first to last. The player opens it again after a seek or a
+     * dropped connection, by then maybe on another network, and another copy has other bytes in the same place.
+     */
+    private inner class SongSource : DataSource {
+        private val listeners = mutableListOf<TransferListener>()
+        private var copy: Copy? = null
+        private var source: DataSource? = null
+
+        override fun open(spec: DataSpec): Long {
+            val c = copy ?: copyOf(spec.key ?: spec.uri.lastPathSegment!!, spec.uri).also { copy = it }
+            val s = source ?: c.from.createDataSource().also { s -> source = s; listeners.forEach(s::addTransferListener) }
+            return s.open(c.spec(spec))
+        }
+
+        override fun addTransferListener(l: TransferListener) {
+            listeners += l
+            source?.addTransferListener(l)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int) = source!!.read(buffer, offset, length)
+        override fun getUri() = source?.uri
+        override fun getResponseHeaders() = source?.responseHeaders.orEmpty()
+        override fun close() { source?.close() }
+    }
 
     /**
      * Swaps whole songs in the stream cache that sit above download quality for an Opus copy at it, a
@@ -156,17 +214,11 @@ class Offline(private val app: App) {
         }
     }
 
-    /** Reads downloaded songs from disk, then songs already streamed or preloaded, and streams the rest. */
-    private val cached = CacheDataSource.Factory()
-        .setCache(cache)
-        .setUpstreamDataSourceFactory(streamed)
-        .setCacheWriteDataSinkFactory(null)
-
     private val allowedStreams = MutableStateFlow<Set<String>>(emptySet())
 
     // Media3 can buffer several short tracks inside its five-minute window. Wait on its loader
     // thread before taking a cache lock, so skipping can cancel the wait and the next preload can run.
-    val playback = ResolvingDataSource.Factory(cached) { spec ->
+    val playback = ResolvingDataSource.Factory({ SongSource() }) { spec ->
         val uri = spec.uri
         if (uri.getQueryParameter("external") != null) {
             val id = uri.lastPathSegment
@@ -179,24 +231,41 @@ class Offline(private val app: App) {
         spec
     }
 
-    private var preloading: Pair<String, CacheWriter>? = null
+    /** Reads [song] ahead into the stream cache, all of it or its first [bytes], the same copy the player would pick. */
+    private inner class Ahead(val song: Song, val bytes: Long = C.LENGTH_UNSET.toLong()) {
+        @Volatile private var stopped = false
+        @Volatile private var writer: CacheWriter? = null
+
+        fun run() {
+            val copy = copyOf(song.id, songUri(song.id, external = song.isExternal))
+            val w = CacheWriter(copy.from.createDataSource(), DataSpec.Builder().setUri(copy.uri).setKey(copy.key).setLength(bytes).build(), null, null)
+            writer = w
+            if (!stopped) runCatching { w.cache() }
+        }
+
+        fun stop() {
+            stopped = true
+            writer?.cancel()
+        }
+    }
+
+    private var preloading: Ahead? = null
 
     /** Fetches [song] into the stream cache in the background, so skipping to it starts instantly, even offline. */
     fun preload(currentId: String?, song: Song?) {
         allowedStreams.value = setOfNotNull(currentId, song?.id)
-        if (song != null && song.id == preloading?.first) return
-        preloading?.second?.cancel()
+        if (song != null && song.id == preloading?.song?.id) return
+        preloading?.stop()
         preloading = null
         if (song == null || isDownloaded(song.id)) return
-        val writer = CacheWriter(streamed.createDataSource(), DataSpec.Builder().setUri(songUri(song.id, external = song.isExternal)).setKey(song.id).build(), null, null)
-        preloading = song.id to writer
-        app.scope.launch(Dispatchers.IO) { runCatching { writer.cache() } }
+        val ahead = Ahead(song)
+        preloading = ahead
+        app.scope.launch(Dispatchers.IO) { ahead.run() }
         // The notification, mini player and full player covers.
         for (size in listOf(120, 600)) song.coverArt?.let { app.imageLoader.enqueue(coverRequest(app, it, size).build()) }
     }
 
-    @Volatile private var warming: CacheWriter? = null
-    @Volatile private var warmGen = 0
+    private var warming = emptyList<Ahead>()
 
     /**
      * Caches the opening of the first few [songs] of a screen the user just opened, so tapping one
@@ -204,17 +273,10 @@ class Offline(private val app: App) {
      */
     // ponytail: first 5 songs, 512 KB each (~30 s at 128 kbps); warm around the scroll position if people tap deeper.
     fun warm(songs: List<Song>) {
-        val gen = ++warmGen
-        warming?.cancel()
-        val todo = songs.take(5).filterNot { it.isExternal || isDownloaded(it.id) }
-        app.scope.launch(Dispatchers.IO) {
-            for (s in todo) {
-                val w = CacheWriter(streamed.createDataSource(), DataSpec.Builder().setUri(songUri(s.id)).setKey(s.id).setLength(512 * 1024).build(), null, null)
-                warming = w
-                if (gen != warmGen) return@launch
-                runCatching { w.cache() }
-            }
-        }
+        warming.forEach(Ahead::stop)
+        val todo = songs.take(5).filterNot { it.isExternal || isDownloaded(it.id) }.map { Ahead(it, 512 * 1024) }
+        warming = todo
+        app.scope.launch(Dispatchers.IO) { todo.forEach(Ahead::run) }
     }
 
     val manager = DownloadManager(app, db, cache, upstream, Executors.newFixedThreadPool(4)).apply {
@@ -409,7 +471,7 @@ class Offline(private val app: App) {
         Streamed(
             key,
             key.substringBeforeLast('@'),
-            key.substringAfterLast('@').removeSuffix("mp3").removeSuffix("opus").toIntOrNull() ?: 0,
+            keyBitrate(key) ?: 0,
             bytes,
             ContentMetadata.getContentLength(streamCache.getContentMetadata(key)).let { it > 0 && bytes >= it },
             spans.maxOfOrNull { it.lastTouchTimestamp } ?: 0,
