@@ -698,6 +698,13 @@ private fun Modifier.swipeToSkip(p: PlayerState, song: Song): Modifier {
     val dx = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(song.id) { dx.snapTo(0f) }
+    /** Out of the way at [to], then on to the song at [index]. When that's the same one again nothing else brings the cover back. */
+    suspend fun leave(to: Float, index: Int, skip: () -> Unit) {
+        val same = p.c.getMediaItemAt(index).mediaId == p.c.currentMediaItem?.mediaId
+        dx.animateTo(to)
+        skip()
+        if (same) dx.snapTo(0f)
+    }
     return graphicsLayer {
         translationX = dx.value
         alpha = 1f - (abs(dx.value) / size.width).coerceIn(0f, .6f)
@@ -707,8 +714,8 @@ private fun Modifier.swipeToSkip(p: PlayerState, song: Song): Modifier {
                 val w = size.width.toFloat()
                 scope.launch {
                     when {
-                        dx.value < -w / 4 && p.c.hasNextMediaItem() -> { dx.animateTo(-w); p.c.seekToNextMediaItem() }
-                        dx.value > w / 4 && p.c.hasPreviousMediaItem() -> { dx.animateTo(w); p.c.seekToPreviousMediaItem() }
+                        dx.value < -w / 4 && p.c.hasNextMediaItem() -> leave(-w, p.c.nextMediaItemIndex, p.c::seekToNextMediaItem)
+                        dx.value > w / 4 && p.c.hasPreviousMediaItem() -> leave(w, p.c.previousMediaItemIndex, p.c::seekToPreviousMediaItem)
                         else -> dx.animateTo(0f)
                     }
                 }
