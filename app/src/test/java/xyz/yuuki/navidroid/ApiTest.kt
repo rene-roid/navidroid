@@ -45,6 +45,24 @@ class ApiTest : ServerTest() {
     }
 
     @Test
+    fun playsHeardOfflineAreSentOnceWhateverTheIdLooksLike() {
+        val ids = List(5) { "ext:provider:$it" }
+        app.prefs.pendingScrobbles = ids.mapIndexed { i, id -> "$id:${1_700_000_000_000 + i}" }
+        val both = CountDownLatch(2)
+        on("scrobble") {
+            both.countDown()
+            both.await(300, TimeUnit.MILLISECONDS)
+            ok()
+        }
+        // The network came back twice in a row, as it does when Wi-Fi takes over from mobile data.
+        run { app.api.pickFastest() }
+        run { app.api.pickFastest() }
+        until("every play to be sent") { app.prefs.pendingScrobbles.isEmpty() }
+        assertEquals(ids, asked.filter { it.method == "scrobble" }.map { it["id"] })
+        assertEquals("1700000000000", asked.first { it.method == "scrobble" }["time"])
+    }
+
+    @Test
     fun savedAnswersLeaveNoLeftovers() {
         on("getPlaylist") { ok(playlistJson("p", "1")) }
         repeat(3) { run { app.api.collection(Kind.Playlist, "p") } }

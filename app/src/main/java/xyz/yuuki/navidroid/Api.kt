@@ -16,13 +16,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.FormBody
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -1103,13 +1105,15 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         }
     }
 
-    private suspend fun flushScrobbles() {
+    private val flushing = Mutex()
+
+    // Every race that finds a server ends here, and two at once would count each play twice.
+    private suspend fun flushScrobbles() = flushing.withLock {
         for (entry in prefs.pendingScrobbles) {
-            val (id, time) = entry.split(':')
             try {
-                call("scrobble", "id" to id, "time" to time, "submission" to true)
+                call("scrobble", "id" to entry.substringBeforeLast(':'), "time" to entry.substringAfterLast(':'), "submission" to true)
             } catch (_: IOException) {
-                return
+                return@withLock
             } catch (_: ApiException) {
                 // the song is gone from the server; drop it
             }
