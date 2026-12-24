@@ -370,7 +370,14 @@ class Offline(private val app: App) {
     fun syncIfStale() {
         if (System.currentTimeMillis() - app.prefs.lastSync > 30 * 60_000) sync()
         // Picks up downloads left queued when the app was last closed.
-        else DownloadService.start(app, DownloadSvc::class.java)
+        else startDownloads()
+    }
+
+    /** Android won't start a service for an app that left the screen a while ago; the downloads are queued and go on when it's back. */
+    private fun startDownloads() = try {
+        DownloadService.start(app, DownloadSvc::class.java)
+    } catch (e: IllegalStateException) {
+        Log.w("navidroid", "downloads wait for the app", e)
     }
 
     /** Something was pinned, unpinned or set differently since the sync now running looked, so another has to follow it. */
@@ -458,7 +465,7 @@ class Offline(private val app: App) {
             // Never delete on a partial picture: an unreachable playlist would look empty.
             val gone = if (complete) have.keys - want.keys else emptySet()
             gone.forEach(manager::removeDownload)
-            if (changed || gone.isNotEmpty()) DownloadService.start(app, DownloadSvc::class.java)
+            if (changed || gone.isNotEmpty()) startDownloads()
         }
         if (!complete) return
 
