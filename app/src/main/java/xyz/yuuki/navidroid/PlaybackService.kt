@@ -9,6 +9,10 @@ import android.util.LruCache
 import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.IntentCompat
 import android.os.Bundle
 import android.os.Handler
@@ -36,6 +40,7 @@ import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
@@ -71,6 +76,7 @@ import xyz.yuuki.navidroid.ui.Likes
 import xyz.yuuki.navidroid.ui.Saves
 import xyz.yuuki.navidroid.ui.action
 import xyz.yuuki.navidroid.ui.coverRequest
+import xyz.yuuki.navidroid.ui.toast
 import java.io.IOException
 import kotlin.random.Random
 
@@ -517,9 +523,24 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             restoring?.join()
             super.onStartCommand(intent, flags, startId)
-            if (intent?.getBooleanExtra(EXTRA_PLAY, false) == true) Util.handlePlayButtonAction(session?.player)
+            if (intent?.getBooleanExtra(EXTRA_PLAY, false) == true) {
+                Util.handlePlayButtonAction(session?.player)
+                if (session?.player?.run { playWhenReady && (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) } != true) playedNothing()
+            }
         }
         return START_STICKY
+    }
+
+    /** Started to play with nothing in the queue. Android closes an app that never shows the notification such a start is for, so it comes and goes. */
+    private fun playedNothing() {
+        val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+        NotificationManagerCompat.from(this).createNotificationChannel(
+            NotificationChannelCompat.Builder(channel, NotificationManagerCompat.IMPORTANCE_LOW).setName(getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID)).build(),
+        )
+        startForeground(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, NotificationCompat.Builder(this, channel).setSmallIcon(R.drawable.ic_play_label).build())
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        if (session?.player?.mediaItemCount == 0) toast("Nothing to play")
+        stopSelf()
     }
 
     override fun onDestroy() {

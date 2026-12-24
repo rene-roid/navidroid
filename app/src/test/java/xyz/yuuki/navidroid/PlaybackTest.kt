@@ -91,4 +91,13 @@ class PlaybackTest : ServerTest() {
         until("the queue to come back") { again.mediaItemCount == 3 }
         assertEquals(2 to 42_000L, again.currentMediaItemIndex to again.currentPosition)
     }
+
+    @Test
+    fun playOnTheWidgetWithNothingToPlayLeavesTheAppRunning() {
+        val press = Intent(app, PlaybackService::class.java).putExtra(EXTRA_PLAY, true)
+        service = Robolectric.buildService(PlaybackService::class.java, press).create().startCommand(0, 1)
+        // What Android waits 30 seconds for before it closes the app.
+        until("the notification to come and go") { shadowOf(service!!.get()).isForegroundStopped }
+        assertTrue(shadowOf(service!!.get()).isStoppedBySelf)
+    }
 }
