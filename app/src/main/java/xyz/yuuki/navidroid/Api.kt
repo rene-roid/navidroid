@@ -537,6 +537,23 @@ fun probeAddress(input: String): Pair<String, Probe> {
     return if (second is Probe.Found) plain to second else ep to first
 }
 
+/**
+ * Replaces what this file says, whole or not at all. False when that wasn't possible, as with a full disk: what the app
+ * keeps this way it can fetch or work out again, so it is never worth stopping for.
+ */
+fun File.save(text: String): Boolean = try {
+    val part = File.createTempFile("part", null, parentFile)
+    try {
+        part.writeText(text)
+        part.renameTo(this)
+    } finally {
+        // Gone already when it took this file's place.
+        part.delete()
+    }
+} catch (_: IOException) {
+    false
+}
+
 fun md5(s: String): String = MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
 // ---- client ---------------------------------------------------------------------------------
@@ -670,7 +687,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         }
         val r = JSONObject(body).getJSONObject("subsonic-response")
         if (r.optString("status") != "ok") throw ApiException(r.optJSONObject("error")?.optString("message") ?: "Server error")
-        if (fresh && copy != null) File.createTempFile("part", null, saved).apply { writeText(body) }.renameTo(copy)
+        if (fresh) copy?.save(body)
         r
     }
 
@@ -868,7 +885,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         // Not from the first look at saved answers, which only has what happened to be saved.
         if (currentCoroutineContext()[CacheOnly] == null && songs.isNotEmpty()) withContext(Dispatchers.IO) {
             val mix = JSONObject().put("name", title).put("song", JSONArray(songs.map { it.toJson() }))
-            f.writeText(JSONObject().put("subsonic-response", JSONObject().put("status", "ok").put("mix", mix)).toString())
+            f.save(JSONObject().put("subsonic-response", JSONObject().put("status", "ok").put("mix", mix)).toString())
         }
         return songs
     }

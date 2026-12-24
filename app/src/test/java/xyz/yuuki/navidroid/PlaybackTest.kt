@@ -1,13 +1,17 @@
 package xyz.yuuki.navidroid
 
+import android.content.Intent
 import androidx.media3.common.Player
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import java.util.concurrent.CopyOnWriteArrayList
 
 class PlaybackTest : ServerTest() {
     private var service: ServiceController<PlaybackService>? = null

@@ -179,7 +179,7 @@ class WidgetFeed(private val app: App, private val player: Player, private val s
             // A newer event cancels this one; past here it has to finish or the file and the widgets fall behind the state.
             withContext(NonCancellable) {
                 shown.value = next
-                withContext(Dispatchers.IO) { snapshotFile.writeText(next.np.toJson().toString()) }
+                withContext(Dispatchers.IO) { snapshotFile.save(next.np.toJson().toString()) }
                 NowPlayingWidget().updateAll(app)
             }
         }
@@ -194,8 +194,8 @@ class WidgetFeed(private val app: App, private val player: Player, private val s
         val side = minOf(full.width, full.height)
         val small = Bitmap.createBitmap(full, (full.width - side) / 2, (full.height - side) / 2, side, side).scale(300, 300)
         val tmp = app.dir("widget_cover.tmp")
-        tmp.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        tmp.renameTo(coverFile)
+        // With no room for it the widget still gets this one from memory.
+        runCatching { tmp.outputStream().use { check(small.compress(Bitmap.CompressFormat.JPEG, 90, it)) } }.onSuccess { tmp.renameTo(coverFile) }
         small
     }
 }

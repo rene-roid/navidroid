@@ -12,6 +12,22 @@ class ApiTest : ServerTest() {
     private val meta get() = app.cacheDir("meta")
 
     @Test
+    fun anAnswerCountsEvenWhenThePhoneHasNoRoomToKeepIt() {
+        on("getPlaylist") { ok(playlistJson("p", "1", "2")) }
+        // A folder that is a file refuses writes like a full disk does.
+        meta.deleteRecursively()
+        meta.writeText("")
+        assertEquals(listOf("1", "2"), run { app.api.collection(Kind.Playlist, "p") }.songs.map { it.id })
+    }
+
+    @Test
+    fun savedAnswersLeaveNoLeftovers() {
+        on("getPlaylist") { ok(playlistJson("p", "1")) }
+        repeat(3) { run { app.api.collection(Kind.Playlist, "p") } }
+        assertEquals(1, meta.listFiles()!!.size)
+    }
+
+    @Test
     fun whatOtherAppsAreHandedCannotLogIn() {
         on("getPlaylists") { ok(""""playlists":{"playlist":[{"id":"p","name":"List p","owner":"demo","songCount":1,"coverArt":"cp"}]}""") }
         val item = song("1").toMediaItem()

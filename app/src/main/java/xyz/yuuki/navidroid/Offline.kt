@@ -347,7 +347,7 @@ class Offline(private val app: App) {
     fun snapshot(kind: Kind, id: String): Collection? =
         File(snapshots, "$kind-$id.json").takeIf { it.exists() }?.let { runCatching { Collection.from(JSONObject(it.readText())) }.getOrNull() }
 
-    private fun saveSnapshot(c: Collection) = File(snapshots, "${c.kind}-${c.id}.json").writeText(c.toJson().toString())
+    private fun saveSnapshot(c: Collection) = File(snapshots, "${c.kind}-${c.id}.json").save(c.toJson().toString())
 
     fun pause() = DownloadService.sendPauseDownloads(app, DownloadSvc::class.java, false)
     fun resume() = DownloadService.sendResumeDownloads(app, DownloadSvc::class.java, false)
