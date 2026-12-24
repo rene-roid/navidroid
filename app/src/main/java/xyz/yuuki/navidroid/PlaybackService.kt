@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.LruCache
 import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
@@ -97,8 +98,14 @@ fun Song.toMediaItem(auto: String? = null, jam: String? = null): MediaItem {
         .build()
 }
 
+/** The songs read last, by their JSON: every skip goes through up to 400 around the current one, in the player, the queue and the widget. */
+private val songs by lazy { LruCache<String, Song>(500) }
+
 /** Null as well for what another app sent in that isn't a song. */
-val MediaItem.song: Song? get() = mediaMetadata.extras?.getString("song")?.let { runCatching { Song.from(JSONObject(it)) }.getOrNull() }
+val MediaItem.song: Song?
+    get() = mediaMetadata.extras?.getString("song")?.let { json ->
+        songs[json] ?: runCatching { Song.from(JSONObject(json)) }.getOrNull()?.also { songs.put(json, it) }
+    }
 val MediaItem.auto: String? get() = mediaMetadata.extras?.getString("auto")
 val MediaItem.jam: String? get() = mediaMetadata.extras?.getString("jam")
 
