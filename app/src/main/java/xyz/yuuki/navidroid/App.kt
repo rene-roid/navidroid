@@ -153,6 +153,11 @@ class App : Application(), SingletonImageLoader.Factory {
 @Suppress("DEPRECATION")
 private fun webp(r: Response): Response {
     if (!r.isSuccessful) return r
+    // Subsonic says what went wrong with a 200. Kept as a picture, that would leave the cover blank for good.
+    if (r.body!!.contentType()?.run { subtype.contains("json") || subtype.contains("xml") && type != "image" || type == "text" } == true) {
+        r.close()
+        throw IOException("No cover")
+    }
     val bytes = r.body!!.bytes()
     val keep = r.newBuilder().body(bytes.toResponseBody(r.body!!.contentType())).build()
     val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return keep

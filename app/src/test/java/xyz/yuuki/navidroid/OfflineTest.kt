@@ -150,6 +150,31 @@ class OfflineTest : ServerTest() {
     }
 
     @Test
+    fun coversGoWithTheDownloadsTheyCameWith() {
+        on("getPlaylist") { ok(playlistJson(it["id"]!!, if (it["id"] == "a") "1" else "2")) }
+        offline.pin(playlist("a", "1"), playlist("b", "2"))
+        until("the covers of both playlists and their songs") { asked.count { it.method == "getCoverArt" } == 4 }
+        settled()
+        val both = offline.bytesUsed()
+        offline.unpin(Kind.Playlist, "b")
+        until("its covers to go") { offline.bytesUsed() == both / 2 }
+        settled()
+        assertTrue(offline.coverFile("c1").exists())
+        offline.unpinAll()
+        until("nothing left") { offline.bytesUsed() == 0L }
+    }
+
+    @Test
+    fun anErrorIsNotKeptAsACover() {
+        on("getCoverArt") { refused("Artwork not found") }
+        on("getPlaylist") { ok(playlistJson("a", "1")) }
+        offline.pin(playlist("a", "1"))
+        until("the cover to be asked for") { asked.any { it.method == "getCoverArt" } }
+        settled()
+        assertEquals(0L, offline.bytesUsed())
+    }
+
+    @Test
     fun clearingTheSongCacheWhileOnePlaysDoesNotChangeItsQuality() {
         app.prefs.streamBitrateMobile = 0
         app.prefs.streamBitrateWifi = 0

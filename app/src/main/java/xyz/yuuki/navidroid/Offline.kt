@@ -4,7 +4,6 @@ import android.app.Notification
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.system.Os
 import android.util.Log
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
@@ -340,6 +339,7 @@ class Offline(private val app: App) {
     fun unpinAll() {
         setPins { emptyList() }
         snapshots.listFiles()?.forEach { it.delete() }
+        app.scope.launch(Dispatchers.IO) { dropCovers(emptyList()) }
         DownloadService.sendRemoveAllDownloads(app, DownloadSvc::class.java, false)
     }
 
@@ -466,9 +466,12 @@ class Offline(private val app: App) {
         coroutineScope {
             coverIds.filter { !coverFile(it).exists() }.map { id ->
                 // Songs waiting for the next sync go before the covers of this one.
-                async(Dispatchers.IO) { gate.withPermit { if (!again) runCatching { fetchCover(id) } } }
+                async(Dispatchers.IO) { gate.withPermit { if (!again && pins.value.isNotEmpty()) runCatching { fetchCover(id) } } }
             }.awaitAll()
         }
+        if (again) return
+        // All of them when everything was removed meanwhile.
+        withContext(Dispatchers.IO) { dropCovers(coverIds.takeIf { pins.value.isNotEmpty() }.orEmpty()) }
         if (app.api.online.value) app.prefs.lastSync = System.currentTimeMillis()
     }
 
@@ -483,7 +486,16 @@ class Offline(private val app: App) {
         if (!blob.exists()) File(coverBlobs, "${blob.name}.part").apply { writeBytes(bytes) }.renameTo(blob)
         // A link left dangling by a missing blob blocks a new one.
         coverFile(id).delete()
-        Os.symlink(blob.path, coverFile(id).path)
+        Files.createSymbolicLink(coverFile(id).toPath(), blob.toPath())
+    }
+
+    /** Deletes the covers no download uses any more, then the pictures no cover points at. */
+    private fun dropCovers(keep: List<String>) {
+        val names = keep.mapTo(HashSet()) { coverFile(it).name }
+        val (used, unused) = covers.listFiles().orEmpty().filter { it != coverBlobs }.partition { it.name in names }
+        unused.forEach { it.delete() }
+        val blobs = used.map { it.toPath() }.filter(Files::isSymbolicLink).mapTo(HashSet()) { Files.readSymbolicLink(it).fileName.toString() }
+        coverBlobs.listFiles().orEmpty().filter { it.name !in blobs }.forEach { it.delete() }
     }
 
     /** Bytes used by downloaded songs and their covers; links take no space, and older covers are plain files. */
