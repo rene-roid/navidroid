@@ -136,6 +136,8 @@ import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.Jam
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.Song
 import xyz.yuuki.navidroid.hasNightcoreGenre
@@ -449,6 +451,12 @@ private class QueueUi(val p: PlayerState, val list: LazyListState) {
         dragged = draggedTo(rows, at, to)
     }
 
+    /** The song at row [from] trades places with the one at [to], without a finger to drag it. */
+    fun step(from: Int, to: Int) {
+        val rows = p.upNext
+        p.move(rows.getOrNull(from) ?: return, rows.getOrNull(to) ?: return, draggedTo(rows, from, to)[to].auto)
+    }
+
     fun drop() {
         val q = p.upNext.firstOrNull { it.index == dragging }
         val moved = dragged?.firstOrNull { it.index == dragging }
@@ -520,7 +528,7 @@ private fun LazyListScope.queue(ui: QueueUi, start: Dp, cover: Dp = 44.dp) {
                 IconButton({ p.c.removeMediaItem(q.index) }) { Icon(Icons.Rounded.Close, "Remove", tint = Sub) }
                 Icon(
                     Icons.Rounded.DragHandle, "Hold and drag to reorder", tint = Sub,
-                    modifier = Modifier.size(40.dp).padding(8.dp).pointerInput(Unit) {
+                    modifier = Modifier.size(40.dp).moves(n, rows.size) { ui.step(n, it) }.padding(8.dp).pointerInput(Unit) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -783,7 +791,7 @@ fun DockedPlayer(p: PlayerState, modifier: Modifier = Modifier) {
             @Composable
             fun seg(label: String, on: Boolean, onClick: () -> Unit) = Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (on) Color.White.copy(alpha = .14f) else Color.Transparent)
-                    .clickable(onClick = onClick).padding(vertical = if (tablet) 8.dp else 6.dp),
+                    .selectable(on, role = Role.Tab, onClick = onClick).padding(vertical = if (tablet) 8.dp else 6.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.W700, color = if (on) Color.White else Sub) }
             @Composable

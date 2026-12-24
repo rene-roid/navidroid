@@ -899,8 +899,11 @@ fun LibraryScreen(column: Boolean = false) {
         val pinnedIds = pins.map { "${it.kind}:${it.id}" }.toSet()
         fun pinned(t: Tile) = if (t.kind == Kind.Artist) t.id in pinnedArtists else "${t.kind}:${t.id}" in pinnedIds
         // Saved items first; the server list is refreshed on every visit, overrides cover the gap.
-        val savedAlbums = starred.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from).filter { Likes.isLiked(it.id, true) }
-        val savedArtists = starred.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from).filter { Likes.isLiked(it.id, true) }
+        val (likedAlbums, likedArtists) = remember(starred.data) {
+            starred.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from) to starred.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from)
+        }
+        val savedAlbums = likedAlbums.filter { Likes.isLiked(it.id, true) }
+        val savedArtists = likedArtists.filter { Likes.isLiked(it.id, true) }
         val savedAlbumIds = savedAlbums.map { it.id }.toSet()
         val savedArtistIds = savedArtists.map { it.id }.toSet()
         fun saved(t: Tile) = when (t.kind) {
@@ -924,7 +927,7 @@ fun LibraryScreen(column: Boolean = false) {
         val chipColors = @Composable { on: Boolean -> if (on) Accent to OnAccent else Tile to Color.White }
         @Composable
         fun LazyItemScope.chip(on: Boolean, label: String, onClick: () -> Unit, content: @Composable () -> Unit) = chipColors(on).let { (bg, fg) ->
-            Surface(onClick, Modifier.animateItem().height(32.dp), shape = RoundedCornerShape(16.dp), color = bg, contentColor = fg) {
+            Surface(on, onClick, Modifier.animateItem().height(32.dp), shape = RoundedCornerShape(16.dp), color = bg, contentColor = fg) {
                 Row(Modifier.padding(horizontal = 12.dp).semantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) { content() }
             }
         }
@@ -936,10 +939,10 @@ fun LibraryScreen(column: Boolean = false) {
                 @Composable
                 fun LazyItemScope.facet(f: Facet) {
                     val on = f in filter.facets
-                    chip(on, f.name, { filter = filter.toggle(f) }) {
+                    val label = when (f) { Facet.ByYou -> "By you"; Facet.ByOthers -> "By others"; else -> f.name }
+                    chip(on, label, { filter = filter.toggle(f) }) {
                         when (f) {
-                            Facet.ByYou -> Text("By you", maxLines = 1, softWrap = false)
-                            Facet.ByOthers -> Text("By others", maxLines = 1, softWrap = false)
+                            Facet.ByYou, Facet.ByOthers -> Text(label, maxLines = 1, softWrap = false)
                             Facet.Saved -> Icon(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, Modifier.size(18.dp))
                             Facet.Downloaded -> Icon(if (on) Icons.Rounded.ArrowCircleDown else Icons.Outlined.ArrowCircleDown, null, Modifier.size(18.dp))
                         }
@@ -1181,7 +1184,7 @@ fun CollectionScreen(kind: Kind, id: String) {
                 }
             }
             if (c == null) item("loading") { if (load.error != null) ErrorText(load.error) else Loading() }
-            if (edit.on) items(edit.rows, key = { "r${it.first}" }) { (n, s) ->
+            if (edit.on) itemsIndexed(edit.rows, key = { _, r -> "r${r.first}" }) { at, (n, s) ->
                 val key = "r$n"
                 val dragging = dragKey == key
                 Row(
@@ -1206,7 +1209,7 @@ fun CollectionScreen(kind: Kind, id: String) {
                                 onDragEnd = { dragKey = null; dragDy = 0f },
                                 onDragCancel = { dragKey = null; dragDy = 0f },
                             )
-                        }.padding(horizontal = 12.dp, vertical = 8.dp).size(28.dp),
+                        }.moves(at, edit.rows.size) { edit.rows.add(it, edit.rows.removeAt(at)) }.padding(horizontal = 12.dp, vertical = 8.dp).size(28.dp),
                         tint = Sub,
                     )
                 }
