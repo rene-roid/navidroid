@@ -21,6 +21,14 @@ class ApiTest : ServerTest() {
     }
 
     @Test
+    fun aWifiSignInPageIsNotAnAnswer() {
+        on("getPlaylist") { ok(playlistJson("p", "1", "2")) }
+        run { app.api.collection(Kind.Playlist, "p") }
+        for (m in listOf("getPlaylist", "ping")) on(m) { MockResponse().setBody("<html>Sign in to this Wi-Fi</html>").setHeader("Content-Type", "text/html") }
+        assertEquals("the copy on disk stands in", listOf("1", "2"), run { app.api.collection(Kind.Playlist, "p") }.songs.map { it.id })
+    }
+
+    @Test
     fun savedAnswersLeaveNoLeftovers() {
         on("getPlaylist") { ok(playlistJson("p", "1")) }
         repeat(3) { run { app.api.collection(Kind.Playlist, "p") } }

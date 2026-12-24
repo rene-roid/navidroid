@@ -726,7 +726,10 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
 
     private fun get(url: String): String = http.newCall(Request.Builder().url(url).build()).execute().use {
         if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-        it.body!!.string()
+        val body = it.body!!.string()
+        // A Wi-Fi's sign-in page or a proxy's own error, which come with a 200 too: as good as no answer.
+        if ("subsonic-response" !in body) throw IOException("the address answered, but not as a music server")
+        body
     }
 
     /** For lookups that never change during a session. */
