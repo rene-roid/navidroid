@@ -39,4 +39,56 @@ class PlaybackTest : ServerTest() {
         until("a second try") { player.playerError == null }
         assertFalse("music started by itself", player.playWhenReady)
     }
+
+    @Test
+    fun aQueueThatCannotBeSavedDoesNotCloseTheApp() {
+        val crashes = CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crashes += e }
+        try {
+            // A file that is a folder refuses writes like a full disk does.
+            saved.mkdirs()
+            val player = start()
+            Thread.sleep(100)
+            until("it to be ready") { true }
+            player.setMediaItem(song("1").toMediaItem())
+            until("it to be saved") { true }
+            Thread.sleep(300)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun aServiceThatEndsBeforeTheQueueIsBackKeepsIt() {
+        leaveQueue("1", "2")
+        // Whether it was lost came down to which of two threads was faster.
+        repeat(10) {
+            start()
+            service!!.destroy()
+            service = null
+            until("everything to settle") { true }
+            Thread.sleep(50)
+        }
+        val player = start()
+        until("the queue to come back") { player.mediaItemCount == 2 }
+        assertEquals(1, player.currentMediaItemIndex)
+        assertEquals(5000, player.currentPosition)
+    }
+
+    @Test
+    fun whereItWasSurvivesTheServiceEnding() {
+        leaveQueue("1", "2", "3")
+        val player = start()
+        until("the queue to come back") { player.mediaItemCount == 3 }
+        player.seekTo(2, 42_000)
+        service!!.destroy()
+        service = null
+        until("everything to settle") { true }
+        Thread.sleep(300)
+        val again = start()
+        until("the queue to come back") { again.mediaItemCount == 3 }
+        assertEquals(2 to 42_000L, again.currentMediaItemIndex to again.currentPosition)
+    }
 }

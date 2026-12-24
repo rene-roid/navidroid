@@ -209,6 +209,7 @@ class MainActivity : ComponentActivity() {
         prefs.discoveryHistory = emptyList()
         forgetAccount()
         app.dir("queue.json").delete()
+        app.dir("queue_place.json").delete()
         app.api.clearSaved()
         if (left.list.isNotEmpty()) return app.restartAs(left)
         app.accounts = left
