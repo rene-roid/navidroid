@@ -464,7 +464,8 @@ class PlaybackService : MediaLibraryService() {
                 }
                 fade = sleepFade(left)
                 setVolume()
-                delay(if (left > SLEEP_FADE_MS + 1_000) 1_000 else 50)
+                // Small steps only to fade: paused near the end of a song, this would go on all night.
+                delay(if (left > SLEEP_FADE_MS + 1_000 || !player.isPlaying) 1_000 else 50)
             }
             Playback.sleep.value = null
         } finally {
