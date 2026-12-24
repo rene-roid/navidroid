@@ -416,10 +416,11 @@ class Offline(private val app: App) {
         var complete = true
         val gate = Semaphore(4)
         val collections = coroutineScope {
-            pins.value.map { p -> async { p to gate.withPermit { runCatching { app.api.collection(p.kind, p.id) }.getOrNull() } } }.awaitAll()
-        }.filter { (p, _) -> p in pins.value }.mapNotNull { (p, fresh) ->
-            fresh?.let(::saveSnapshot)
-            (fresh ?: snapshot(p.kind, p.id).also { complete = false })
+            pins.value.map { p -> async { p to gate.withPermit { runCatching { app.api.collection(p.kind, p.id) } } } }.awaitAll()
+        }.filter { (p, _) -> p in pins.value }.mapNotNull { (p, got) ->
+            got.getOrNull()?.let { c -> return@mapNotNull c.also(::saveSnapshot) }
+            // Deleted on the server, or no longer shared: what is on the phone stays as it was, and doesn't hold up the rest.
+            snapshot(p.kind, p.id).also { if (it == null || (got.exceptionOrNull() as? ApiException)?.gone != true) complete = false }
         }
         collections.forEach { c -> c.songs.filterNot { it.isExternal }.forEach { want.putIfAbsent(it.id, it) } }
 

@@ -304,7 +304,11 @@ data class Lyrics(val synced: Boolean, val lines: List<LyricLine>)
 /** An LRC header line like `[ti:Song]` or `[ar:Artist]`, which some servers pass through as if it were lyrics. */
 fun isLrcTag(line: String) = line.trim().matches(Regex("""\[[a-zA-Z#]+:[^\]]*]"""))
 
-class ApiException(message: String) : Exception(message)
+/** The server's answer to what it won't do; [code] is Subsonic's. */
+class ApiException(message: String, private val code: Int = 0) : Exception(message) {
+    /** What was asked for is no longer there, or not for this user, as opposed to something that may pass. */
+    val gone get() = code == 50 || code == 70
+}
 
 /** Makes [Api.call] answer only from what is saved on disk, to show a screen before the server answers. */
 class CacheOnly : AbstractCoroutineContextElement(CacheOnly) {
@@ -692,7 +696,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
             copy?.takeIf { it.exists() }?.readText() ?: throw e
         }
         val r = JSONObject(body).getJSONObject("subsonic-response")
-        if (r.optString("status") != "ok") throw ApiException(r.optJSONObject("error")?.optString("message") ?: "Server error")
+        if (r.optString("status") != "ok") throw r.optJSONObject("error").let { ApiException(it?.optString("message") ?: "Server error", it?.optInt("code") ?: 0) }
         if (fresh) copy?.save(body)
         r
     }

@@ -119,6 +119,20 @@ class OfflineTest : ServerTest() {
     }
 
     @Test
+    fun aPlaylistDeletedOnTheServerDoesNotHoldUpTheRest() {
+        on("getPlaylist") { ok(playlistJson(it["id"]!!, *if (it["id"] == "a") arrayOf("1", "2") else arrayOf("3"))) }
+        offline.pin(playlist("a", "1", "2"), playlist("b", "3"))
+        until("all three to be queued") { downloads() == setOf("1", "2", "3") }
+        settled()
+        app.prefs.lastSync = 0
+        on("getPlaylist") { if (it["id"] == "b") refused("Playlist not found") else ok(playlistJson("a", "1")) }
+        offline.sync()
+        until("the song that left the other playlist to go") { downloads() == setOf("1", "3") }
+        settled()
+        assertTrue("the sync counts as done", app.prefs.lastSync > 0)
+    }
+
+    @Test
     fun clearingTheSongCacheWhileOnePlaysDoesNotChangeItsQuality() {
         app.prefs.streamBitrateMobile = 0
         app.prefs.streamBitrateWifi = 0
@@ -137,5 +151,19 @@ class OfflineTest : ServerTest() {
         offline.states.value = mapOf("1" to Download.STATE_REMOVING)
         offline.pin(playlist("a", "1"))
         until("it to be queued anew") { offline.manager.currentDownloads.any { it.request.id == "1" } }
+    }
+
+    @Test
+    fun anAnswerThatMayPassDoesNotCountAsASync() {
+        on("getPlaylist") { ok(playlistJson("a", "1")) }
+        offline.pin(playlist("a", "1"))
+        until("it to be queued") { downloads() == setOf("1") }
+        settled()
+        app.prefs.lastSync = 0
+        on("getPlaylist") { MockResponse().setBody("""{"subsonic-response":{"status":"failed","error":{"code":40,"message":"Wrong username or password"}}}""") }
+        offline.sync()
+        settled()
+        assertEquals(0, app.prefs.lastSync)
+        assertEquals(setOf("1"), downloads())
     }
 }
