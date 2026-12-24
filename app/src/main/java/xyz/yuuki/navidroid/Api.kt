@@ -22,8 +22,11 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.FormBody
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -567,6 +570,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor(::keepForm)
         .build()
     private val pingHttp = http.newBuilder()
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -724,7 +728,27 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
 
     fun clearSaved() = saved.listFiles()?.forEach { it.delete() }
 
-    private fun get(url: String): String = http.newCall(Request.Builder().url(url).build()).execute().use {
+    /**
+     * Sent on to another address, such as from http to https, a form arrives there without its contents. So it is sent again,
+     * straight there, unless that is another server, as the login is in it.
+     */
+    private fun keepForm(chain: Interceptor.Chain): Response {
+        val asked = chain.request()
+        val r = chain.proceed(asked)
+        if (asked.method != "POST" || r.request.method == "POST" || r.request.url.host != asked.url.host) return r
+        r.close()
+        return chain.proceed(asked.newBuilder().url(r.request.url).build())
+    }
+
+    /** [url] as it is, or its parameters as a form when it is longer than proxies let through: around 8 KB, some 180 songs. */
+    private fun request(url: String): Request {
+        if (url.length < 6_000) return Request.Builder().url(url).build()
+        val u = url.toHttpUrl()
+        val form = FormBody.Builder().apply { for (i in 0 until u.querySize) add(u.queryParameterName(i), u.queryParameterValue(i).orEmpty()) }.build()
+        return Request.Builder().url(u.newBuilder().query(null).build()).post(form).build()
+    }
+
+    private fun get(url: String): String = http.newCall(request(url)).execute().use {
         if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
         val body = it.body!!.string()
         // A Wi-Fi's sign-in page or a proxy's own error, which come with a 200 too: as good as no answer.
