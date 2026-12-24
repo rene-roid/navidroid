@@ -153,7 +153,7 @@ data class Tile(
 )
 
 data class Section(val key: String, val title: String, val tiles: List<Tile>)
-data class Home(val greeting: String, val quick: List<Tile>, val sections: List<Section>)
+data class Home(val greeting: String, val quick: List<Tile>, val sections: List<Section>, val weekly: Playlist? = null)
 
 fun Playlist.tile() = Tile(Kind.Playlist, id, mix?.title ?: name, mix?.description ?: "${if (smart) "Smart playlist • " else ""}By $owner", coverArt, mix)
 fun Album.tile() = Tile(Kind.Album, id, name, listOfNotNull(year.takeIf { it > 0 }, artist.ifBlank { null }).joinToString(" • "), coverArt)
@@ -211,7 +211,7 @@ fun buildHome(
         "afternoon" -> "Good afternoon"
         else -> "Good evening"
     }
-    return Home(greeting, quick, sections)
+    return Home(greeting, quick, sections, playlists.firstOrNull { it.weekly && it.songCount > 0 })
 }
 
 /** Every part of Home that can be moved or hidden, as key to its name in Settings, in the order the app ships. */

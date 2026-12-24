@@ -139,6 +139,27 @@ radio, put widgets on your home screen, or share a link and let friends pick the
 - ⏯ **Persistent Queue**: picks up where you left off
 - 📶 **Quality Settings**: separate streaming quality for Wi-Fi and mobile data, ReplayGain, and a monthly data usage readout
 
+## Discover with Octo
+
+If your server runs Octo in front of Navidrome, use the Octo address for every connection
+to that account. The app checks for `octoAcquisitions` automatically. With a direct Navidrome
+connection, the familiar discovery shelves stay in Search.
+
+In **Discover**, open the weekly playlist, start a radio based on a song you play, or tap
+a recommendation. Search also groups songs outside your library under their own heading.
+The cloud means you can stream the song. Tap its heart to save it to the server. If the
+save fails, tap the retry arrow. The circled download arrow still means a copy on your phone.
+
+If Octo can't verify a recording, the heart turns amber and the song shows “Couldn't
+verify this version”. To keep that recording, tap its heart or choose **Save it anyway**
+from the song menu. Liking a selection skips tracks waiting for this decision.
+
+Servers running hibiki can also save a song after three listens. For an outside song,
+navidroid reports a play at 90% or when playback finishes. Browsing a list won't start
+streaming its outside songs.
+
+[See the phone and tablet screenshots](docs/screenshots/discover/README.md)
+
 ## Tech Stack
 
 | Layer | Choice |
@@ -192,6 +213,7 @@ navidroid/
 │   │   ├── MainActivity.kt     # Entry point
 │   │   ├── Library.kt          # Library filters, facets and sorting
 │   │   ├── Mixes.kt            # NaviBeat / Explo mix grouping, Home shelves
+│   │   ├── Discovery.kt        # Octo capabilities, server saves and radio rules
 │   │   ├── Offline.kt          # Downloads, pinned collection sync, automatic pins
 │   │   ├── PlaybackService.kt  # Media3 library service, scrobbling, autoplay, sleep timer
 │   │   ├── Browse.kt           # Browse tree for Android Auto and other media browsers

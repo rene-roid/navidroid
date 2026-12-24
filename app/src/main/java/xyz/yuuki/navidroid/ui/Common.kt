@@ -127,6 +127,7 @@ import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.CacheOnly
 import xyz.yuuki.navidroid.CoverArt
 import xyz.yuuki.navidroid.Kind
+import xyz.yuuki.navidroid.LibraryState
 import xyz.yuuki.navidroid.Mix
 import xyz.yuuki.navidroid.Playlist
 import xyz.yuuki.navidroid.Song
@@ -139,6 +140,7 @@ import xyz.yuuki.navidroid.Tile
 sealed interface Route {
     data object Home : Route
     data object Search : Route
+    data object Discover : Route
     data object Library : Route
     data object Settings : Route
     data object Downloads : Route
@@ -160,6 +162,7 @@ sealed interface Route {
 }
 
 class Nav {
+    var discovery by mutableStateOf(false)
     val stack = androidx.compose.runtime.mutableStateListOf<Route>(Route.Home)
 
     /** The colour a page wants behind it; in landscape the shell paints it under the rail and the player card too. */
@@ -295,10 +298,12 @@ object Likes {
     var playlists by mutableStateOf(App.it.prefs.savedPlaylists)
         private set
 
-    fun isLiked(s: Song) = isLiked(s.id, s.starred)
+    fun isLiked(s: Song) = if (s.isExternal) Saves.liked(s) else isLiked(s.id, s.starred)
     fun isLiked(id: String, starred: Boolean) = overrides[id] ?: starred
 
-    fun toggle(s: Song) = toggle(s.id, s.starred)
+    fun toggle(s: Song) {
+        if (s.isExternal) Saves.save(s) else toggle(s.id, s.starred)
+    }
 
     /** [param] as in [xyz.yuuki.navidroid.Api.setStarred]. */
     fun toggle(id: String, starred: Boolean, param: String = "id") {
@@ -338,6 +343,7 @@ object Likes {
 fun forgetAccount() {
     uiCache.clear()
     Likes.forget()
+    Saves.reset()
     Hidden.set(Hidden.playlists, false)
 }
 
@@ -455,10 +461,11 @@ fun SelectionBar(modifier: Modifier = Modifier) {
             action("Next", Icons.AutoMirrored.Rounded.PlaylistPlay) { withSongs { player?.playNext(it) } }
             action("Queue", Icons.AutoMirrored.Rounded.QueueMusic) { withSongs { player?.enqueue(it) } }
             action("Playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { withSongs { adding = it } }
-            if (tiles.isEmpty()) {
-                val all = songs.all(Likes::isLiked)
+            val likeable = songs.filterNot { Saves.state(it) == LibraryState.Held }
+            if (tiles.isEmpty() && likeable.isNotEmpty()) {
+                val all = likeable.all(Likes::isLiked)
                 action(if (all) "Unlike" else "Like", if (all) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) {
-                    songs.filter { Likes.isLiked(it) == all }.forEach(Likes::toggle)
+                    likeable.filter { Likes.isLiked(it) == all }.forEach(Likes::toggle)
                     Selection.clear()
                 }
             }
@@ -558,7 +565,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
                     ),
                 ),
             )
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(.28f).padding(horizontal = w * .07f), contentAlignment = Alignment.CenterStart) {
+            if (w >= 96.dp) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(.28f).padding(horizontal = w * .07f), contentAlignment = Alignment.CenterStart) {
                 Text(
                     mix.title, fontSize = sp(.10f), lineHeight = sp(.105f), fontWeight = FontWeight.W800, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
@@ -567,7 +574,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
         } else {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(color, darken(color)))))
             Cover(art, 300, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), alpha = .35f, colorFilter = grayscale)
-            Text(
+            if (w >= 96.dp) Text(
                 mix.title, fontSize = sp(.13f), lineHeight = sp(.135f), fontWeight = FontWeight.W800, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
                 modifier = Modifier.align(Alignment.BottomStart).padding(w * .07f),
@@ -676,12 +683,16 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
         }
         Column(Modifier.weight(1f)) {
             Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) Accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val held = Saves.state(song) == LibraryState.Held
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!held) ServerMark(song)
                 if (downloaded) DownloadedMark()
                 Text(song.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (held) ServerMark(song)
         }
-        if (Likes.isLiked(song)) LikedHeart(Modifier.size(16.dp), "Liked")
+        if (song.isExternal) SaveButton(song)
+        else if (Likes.isLiked(song)) LikedHeart(Modifier.size(16.dp), "Liked")
         SongMenu(song)
     } }
 }
@@ -744,14 +755,18 @@ fun SongMenu(song: Song, tint: Color = Sub, more: @Composable (close: () -> Unit
                 DropdownMenuItem({ Text(text) }, { open = false; action() }, leadingIcon = { Icon(icon, null) })
 
             val liked = Likes.isLiked(song)
-            item(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { Likes.toggle(song) }
-            item("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { player?.playNext(listOf(song)) }
-            item("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { player?.enqueue(listOf(song)) }
+            if (song.isExternal) {
+                val state = Saves.state(song)
+                DropdownMenuItem({ Text(state.action) }, { open = false; Saves.save(song) },
+                    enabled = state.canSave, leadingIcon = { Icon(Icons.Rounded.FavoriteBorder, null) })
+            } else item(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { Likes.toggle(song) }
+            item("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { player?.playNext(listOf(song)); toast("Playing next") }
+            item("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { player?.enqueue(listOf(song)); toast("Added to queue") }
             item("Start song radio", Icons.Rounded.Radio) { player?.playRadio(song) }
             item("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { pick = true }
             song.albumId?.let { id -> item("Go to album", Icons.Rounded.Album) { nav.go(Route.Open(Kind.Album, id)) } }
             if (song.artistId != null) item("Go to artist", Icons.Rounded.Person) { goToArtist(song) }
-            ShareItems(song.id, song.title) { open = false }
+            if (!song.isExternal) ShareItems(song.id, song.title) { open = false }
             more { open = false }
         }
     }

@@ -186,6 +186,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import xyz.yuuki.navidroid.Album
 import xyz.yuuki.navidroid.App
+import xyz.yuuki.navidroid.displayDescription
+import xyz.yuuki.navidroid.outsideSongs
+import xyz.yuuki.navidroid.LibraryState
 import xyz.yuuki.navidroid.Section
 import xyz.yuuki.navidroid.becauseShelf
 import xyz.yuuki.navidroid.jumpBackShelf
@@ -278,6 +281,7 @@ fun HomeScreen() {
         home.refresh()
         shelves.refresh()
     }
+    val weekly = home.data?.weekly?.takeIf { nav.discovery && online && it.id !in Hidden.playlists }
     val here = LocalPlayer.current?.song?.id
     // Polled only while Home is on screen; a server that won't say just shows nothing.
     val listeners by remember {
@@ -300,6 +304,7 @@ fun HomeScreen() {
                 }
             }
             if (!online || (home.data == null && home.error != null)) item("offline") { OfflineHome(pinnedTiles(pins)) }
+            if (weekly != null) item("weekly") { WeeklyCard(weekly) }
             home.data?.let { h ->
                 // Only the sections loaded with Home have a page of their own to open.
                 val pages = h.sections.map { it.key }
@@ -314,7 +319,7 @@ fun HomeScreen() {
                             }
                         }
                         else -> sections[key]?.let { s ->
-                            val tiles = s.tiles.filter(Hidden::shows)
+                            val tiles = s.tiles.filter(Hidden::shows).filterNot { it.kind == Kind.Playlist && it.id == weekly?.id }
                             if (tiles.isNotEmpty()) item(key) {
                                 SectionHeader(s.title, if (key in pages) ({ nav.go(Route.More(key)) }) else null)
                                 LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
@@ -364,7 +369,7 @@ private fun QuickGrid(tiles: List<Tile>, modifier: Modifier = Modifier.padding(h
                         )
                     }
                 }
-                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                if (cols > 2) repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -430,15 +435,32 @@ fun SearchScreen() {
     var searching by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf("All") }
-    LaunchedEffect(q) {
+    var showOutside by remember(q) { mutableStateOf(false) }
+    var extended by remember(q, nav.discovery) { mutableStateOf<xyz.yuuki.navidroid.SearchResult?>(null) }
+    var outsideFailed by remember(q, nav.discovery) { mutableStateOf(false) }
+    var outsideLoading by remember(q, nav.discovery) { mutableStateOf(false) }
+    LaunchedEffect(q, nav.discovery) {
+        if (!nav.discovery || q.isBlank()) return@LaunchedEffect
+        outsideLoading = true
+        delay(400)
+        try {
+            extended = api.search(q.trim())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            outsideFailed = true
+        }
+        outsideLoading = false
+    }
+    LaunchedEffect(q, nav.discovery) {
         failed = false
         searching = q.isNotBlank()
         // Typing on narrows what is already shown; any other change starts from nothing.
-        if (q.isBlank() || !q.startsWith(searched)) result = null
+        if (q.isBlank() || !q.startsWith(searched) || nav.discovery) result = null
         if (q.isBlank()) return@LaunchedEffect
         delay(250)
         try {
-            result = api.search(q.trim())
+            result = api.search(q.trim(), if (nav.discovery) 12 else 50)
             searched = q
         } catch (e: CancellationException) {
             throw e
@@ -450,7 +472,8 @@ fun SearchScreen() {
     }
     val genres = rememberLoad("genres") { api.genres() }
     val decades = rememberLoad("decades") { api.decades() }
-    LaunchedEffect(Unit) { if (discover == null) loadDiscover() }
+    LaunchedEffect(nav.discovery) { if (!nav.discovery && discover == null) loadDiscover() }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     var recents by remember { mutableStateOf(App.it.prefs.recentSearches) }
     fun save(v: List<Recent>) {
         recents = v
@@ -485,9 +508,8 @@ fun SearchScreen() {
     val imeVisible = androidx.compose.foundation.layout.WindowInsets.isImeVisible
     LaunchedEffect(imeVisible) { if (!imeVisible) focusManager.clearFocus() }
 
-    val wide = GridItemSpan(2)
-    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item(span = { wide }) {
+    LazyVerticalGrid(if (isWide()) GridCells.Adaptive(154.dp) else GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.statusBarsPadding()) {
                 Text("Search", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(vertical = 12.dp))
                 Row(
@@ -519,17 +541,20 @@ fun SearchScreen() {
         }
         if (q.isBlank()) {
             if (recents.isNotEmpty()) {
-                item(span = { wide }) { SearchHeader("Recent searches") { TextButton({ save(emptyList()) }) { Text("Clear all", color = Sub) } } }
-                items(recents, key = { "recent:${it.key}" }, span = { wide }) { r ->
+                item(span = { GridItemSpan(maxLineSpan) }) { SearchHeader("Recent searches") { TextButton({ save(emptyList()) }) { Text("Clear all", color = Sub) } } }
+                items(if (showAll) recents else recents.take(4), key = { "recent:${it.key}" }, span = { GridItemSpan(maxLineSpan) }) { r ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { ListRow(r.title, r.subtitle, { HitCover(r) }) { open(r) } }
                         IconButton({ save(recents - r) }) { Icon(Icons.Rounded.Close, "Remove", tint = Sub) }
                     }
                 }
+                if (recents.size > 4) item(span = { GridItemSpan(maxLineSpan) }) {
+                    TextButton({ showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all", color = Sub) }
+                }
             }
-            item(span = { wide }) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    val d = discover
+                    val d = discover.takeUnless { nav.discovery }
                     if (d != null && (d.albums + d.radios + d.playlists).isNotEmpty()) {
                         SearchHeader("Discover") { IconButton({ scope.launch { loadDiscover() } }) { Icon(Icons.Rounded.Refresh, "Refresh", tint = Sub) } }
                         @Composable
@@ -557,26 +582,29 @@ fun SearchScreen() {
                     }
                 }
             }
-            item(span = { wide }) { SearchHeader("Browse all") }
+
             val decades = decades.data.orEmpty()
-            if (decades.isNotEmpty()) item(span = { wide }) {
+            if (decades.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    Text("Decades", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                    SearchHeader("Decades")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(decades, key = { it.first }) { (start, art) -> BrowseCard("${start}s", art.ifEmpty { null }, Modifier.width(160.dp)) { nav.go(Route.Open(Kind.Decade, "$start")) } }
                     }
                 }
             }
+            if (!genres.data.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SearchHeader("Genres") }
             items(genres.data.orEmpty().take(60), key = { it.name }) { GenreCard(it) { nav.go(Route.Open(Kind.Genre, it.name)) } }
         } else {
-            val r = result
+            val r = result ?: extended
+            val allSongs = (r?.songs.orEmpty() + extended?.songs.orEmpty()).distinctBy { it.id }
+            val outside = outsideSongs(allSongs, emptySet()).filter { Saves.state(it) != LibraryState.Saved }
             val genreHits = rankHits(q, genres.data.orEmpty().filter { it.name.contains(q.trim(), ignoreCase = true) })
-            val songs = rankHits(q, r?.songs.orEmpty())
+            val songs = rankHits(q, allSongs.filter { !it.isExternal || Saves.state(it) == LibraryState.Saved })
             val artists = rankHits(q, r?.artists.orEmpty())
             val albums = rankHits(q, r?.albums.orEmpty())
             val lists = mapOf("Songs" to songs, "Artists" to artists, "Albums" to albums, "Genres" to genreHits).filterValues { it.isNotEmpty() }
             val shown = tab.takeIf { it in lists } ?: "All"
-            if (lists.isNotEmpty()) item(span = { wide }) {
+            if (lists.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 val chipColors = FilterChipDefaults.filterChipColors(containerColor = Tile, labelColor = Color.White, selectedContainerColor = Accent, selectedLabelColor = OnAccent)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (listOf("All") + lists.keys).forEach { t ->
@@ -584,17 +612,32 @@ fun SearchScreen() {
                     }
                 }
             }
-            if (failed || (lists.isEmpty() && r != null && !searching)) item(span = { wide }) {
+            if (outside.isEmpty() && !outsideLoading && (failed && extended == null || lists.isEmpty() && r != null && !searching && !outsideFailed)) item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     if (failed) "Couldn't search, check your connection" else "No results for \"${q.trim()}\"",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 24.dp),
                 )
             }
+            fun LazyGridScope.outsideResults() {
+                if (!nav.discovery || shown !in listOf("All", "Songs")) return
+                val collapse = !showOutside && shown == "All" && outside.size > 4 && (artists.isNotEmpty() || albums.isNotEmpty())
+                if (outsideLoading || outside.isNotEmpty() || outsideFailed) item(span = { GridItemSpan(maxLineSpan) }) {
+                    SearchHeader("Not in your library") {
+                        if (outsideLoading) CircularProgressIndicator(Modifier.size(18.dp), Accent, 2.dp)
+                        else if (collapse) TextButton({ showOutside = true }) { Text("See all", color = Sub) }
+                    }
+                }
+                if (outsideFailed) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text("Couldn't search outside your library", style = MaterialTheme.typography.bodySmall)
+                }
+                val hits = if (collapse) outside.take(4) else outside
+                items(hits.map(Recent::of), key = { "outside:${it.key}" }, span = { GridItemSpan(maxLineSpan) }) { hit -> HitRow(hit) { open(hit) } }
+            }
             if (shown == "Genres") items(genreHits.map(Recent::of), key = { it.key }) { g -> GenreCard(xyz.yuuki.navidroid.Genre(g.id, 0)) { open(g) } }
-            else if (shown != "All") items(lists.getValue(shown).map(Recent::of), key = { it.key }, span = { wide }) { h -> HitRow(h) { open(h) } }
+            else if (shown != "All") items(lists.getValue(shown).map(Recent::of), key = { it.key }, span = { GridItemSpan(maxLineSpan) }) { h -> HitRow(h) { open(h) } }
             else if (lists.isNotEmpty()) {
                 val top = Recent.of(rankHits(q, genreHits.take(4), artists, albums, songs).first())
-                item(span = { wide }) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Tile).clickable { open(top) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -609,18 +652,20 @@ fun SearchScreen() {
                     }
                 }
                 if (songs.isNotEmpty()) {
-                    item(span = { wide }) { SearchHeader("Songs") { if (songs.size > 4) TextButton({ tab = "Songs" }) { Text("See all", color = Sub) } } }
-                    items(songs.take(4).map(Recent::of), key = { it.key }, span = { wide }) { h -> HitRow(h) { open(h) } }
+                    item(span = { GridItemSpan(maxLineSpan) }) { SearchHeader(if (nav.discovery) "In your library" else "Songs") { if (songs.size > 4) TextButton({ tab = "Songs" }) { Text("See all", color = Sub) } } }
+                    items(songs.take(4).map(Recent::of), key = { it.key }, span = { GridItemSpan(maxLineSpan) }) { h -> HitRow(h) { open(h) } }
                 }
-                for ((title, list) in listOf("Artists" to artists, "Albums" to albums)) if (list.isNotEmpty()) item(span = { wide }) {
+                outsideResults()
+                for ((title, list) in listOf("Artists" to artists, "Albums" to albums)) if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         SearchHeader(title)
                         LazyRow { items(list.map(Recent::of), key = { it.key }) { h -> ShelfCard(h) { open(h) } } }
                     }
                 }
             }
+            if (lists.isEmpty() || shown != "All") outsideResults()
         }
-        item(span = { wide }) { BottomSpacer() }
+        item(span = { GridItemSpan(maxLineSpan) }) { BottomSpacer() }
     }
 }
 
@@ -754,16 +799,26 @@ fun LibraryScreen(column: Boolean = false) {
     val starred = rememberLoad("starred") { api.starred() }
     val albums = remember { mutableStateListOf<xyz.yuuki.navidroid.Album>() }
     var albumsDone by remember { mutableStateOf(false) }
+    var albumsFailed by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
     val list = rememberLazyGridState()
 
     // Albums page in as you scroll, or all the way through while searching so every album can match.
-    LaunchedEffect(filter) {
+    LaunchedEffect(filter, retry) {
+        albumsFailed = false
         if (filter.type != LibType.Albums || filter.facets.isNotEmpty()) return@LaunchedEffect
         snapshotFlow { if (!albumsDone && (query.isNotBlank() || (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= albums.size - 20)) albums.size else -1 }
             .filter { it >= 0 }
             .distinctUntilChanged()
             .collect {
-                val page = runCatching { api.albumList("alphabeticalByName", 100, albums.size) }.getOrNull() ?: return@collect
+                val page = try {
+                    api.albumList("alphabeticalByName", 100, albums.size)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    albumsFailed = true
+                    return@collect
+                }
                 albums += page.filter { a -> albums.none { it.id == a.id } }
                 if (page.size < 100) albumsDone = true
             }
@@ -903,6 +958,20 @@ fun LibraryScreen(column: Boolean = false) {
             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 4.dp else 0.dp),
         ) {
+            if (albumsFailed || playlists.error != null || artists.error != null || starred.error != null) {
+                item("retry", span = { GridItemSpan(maxLineSpan) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Couldn't load all of your library", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        TextButton({
+                            api.networkChanged(true)
+                            playlists.refresh()
+                            artists.refresh()
+                            starred.refresh()
+                            retry++
+                        }) { Text("Retry") }
+                    }
+                }
+            }
             val marks = @Composable { t: Tile ->
                 if (saved(t) && t.kind != Kind.Liked) FavoriteMark()
                 if (pinned(t)) DownloadedMark()
@@ -1242,7 +1311,7 @@ private fun CollectionInfo(kind: Kind, c: Collection?) {
         c?.title ?: "", style = MaterialTheme.typography.headlineMedium.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading),
         maxLines = 3, overflow = TextOverflow.Ellipsis,
     )
-    c?.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis) }
+    c?.displayDescription?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis) }
     if (c != null) FlowRow(Modifier.padding(top = 8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         c.by?.let { by ->
             Text(
@@ -1339,14 +1408,16 @@ private fun PinButton(c: Collection) {
     val pins by offline.pins.collectAsStateWithLifecycle()
     val states by offline.states.collectAsStateWithLifecycle()
     val pinned = Pin(c.kind, c.id) in pins
-    val done = c.songs.count { states[it.id] == Download.STATE_COMPLETED }
+    val total = c.songs.count { !it.isExternal }
+    if (!pinned && total == 0 && c.songs.isNotEmpty()) return
+    val done = c.songs.count { !it.isExternal && states[it.id] == Download.STATE_COMPLETED }
     IconButton({ if (pinned) offline.unpin(c.kind, c.id) else offline.pin(c) }) {
         Box(contentAlignment = Alignment.Center) {
-            if (pinned && done < c.songs.size) CircularProgressIndicator(
-                progress = { if (c.songs.isEmpty()) 0f else done / c.songs.size.toFloat() },
+            if (pinned && done < total) CircularProgressIndicator(
+                progress = { done / total.toFloat() },
                 Modifier.size(30.dp), color = Accent, strokeWidth = 2.dp, trackColor = Color.White.copy(alpha = .15f),
             )
-            Icon(Icons.Rounded.ArrowCircleDown, if (pinned) "Remove download" else "Download", Modifier.size(if (pinned && done < c.songs.size) 22.dp else 30.dp), tint = if (pinned) Accent else Sub)
+            Icon(Icons.Rounded.ArrowCircleDown, if (pinned) "Remove download" else "Download", Modifier.size(if (pinned && done < total) 22.dp else 30.dp), tint = if (pinned) Accent else Sub)
         }
     }
 }

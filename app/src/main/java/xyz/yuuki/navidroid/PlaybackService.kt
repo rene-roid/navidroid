@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.IntentCompat
 import android.os.Bundle
@@ -64,6 +65,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import xyz.yuuki.navidroid.ui.Likes
+import xyz.yuuki.navidroid.ui.Saves
+import xyz.yuuki.navidroid.ui.action
 import xyz.yuuki.navidroid.ui.coverRequest
 import java.io.IOException
 import kotlin.random.Random
@@ -74,7 +77,7 @@ fun Song.toMediaItem(auto: String? = null, jam: String? = null): MediaItem {
     val art = coverArt?.let { id -> app.offline.coverFile(id).takeIf { it.exists() }?.let(Uri::fromFile) ?: Uri.parse(app.api.coverUrl(id, 600)) }
     return MediaItem.Builder()
         .setMediaId(id)
-        .setUri(songUri(id))
+        .setUri(songUri(id, external = isExternal))
         .setCustomCacheKey(id)
         .setMediaMetadata(
             MediaMetadata.Builder()
@@ -114,6 +117,8 @@ object Playback {
 
     /** Queues the "songs" (a JSON array): with "next" right after the current one and the "after" sent before it, otherwise at the end of the user's own. */
     val ADD = SessionCommand("add", Bundle.EMPTY)
+
+    val CLEAR = SessionCommand("clearQueue", Bundle.EMPTY)
 
     fun setGain(mode: GainMode) {
         gain.value = mode
@@ -178,10 +183,11 @@ private fun <T> CoroutineScope.future(block: suspend () -> T): ListenableFuture<
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
+    private lateinit var autoplay: Autoplay
     /** The two things that turn the player down: the current song's ReplayGain and a sleep timer running out. */
     private var loudness: ReplayGain? = null
     private var fade = 1f
-    private var liked: Boolean? = null
+    private val heartSong = mutableStateOf<Song?>(null)
     private val scope = MainScope()
     private val queueFile by lazy { App.it.dir("queue.json") }
     private val buttons = Handler(Looper.getMainLooper())
@@ -218,7 +224,8 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         player.addListener(Scrobbler(player, scope))
-        player.addListener(Autoplay(player, scope))
+        autoplay = Autoplay(player, scope)
+        player.addListener(autoplay)
         player.addListener(WidgetFeed(app, player, scope))
         player.addListener(object : Player.Listener {
             private var retries = 0
@@ -228,7 +235,7 @@ class PlaybackService : MediaLibraryService() {
                 saveQueue(player)
                 loudness = item?.song?.gain
                 setVolume()
-                showLike()
+                heartSong.value = item?.song
                 // A queue that starts out shuffled got its order from the player; the shuffle button comes by below.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled) shuffleSmartly()
             }
@@ -242,19 +249,21 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onEvents(p: Player, events: Player.Events) {
-                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED)) {
                     val next = player.nextMediaItemIndex
                     val upNext = if (next != C.INDEX_UNSET) player.getMediaItemAt(next) else null
-                    app.offline.preload(upNext?.song)
+                    app.offline.preload(player.currentMediaItem?.mediaId, upNext?.song?.takeIf { !it.isExternal || player.playWhenReady })
                     app.offline.compact(setOfNotNull(player.currentMediaItem?.mediaId, upNext?.mediaId))
                 }
             }
 
             // A dead endpoint mid-song: switch to the next one and carry on from the same spot.
             override fun onPlayerError(error: PlaybackException) {
-                if (retries++ >= 3) return
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE || retries++ >= 3) return
                 scope.launch {
+                    val failed = player.currentMediaItem
                     app.api.pickFastest()
+                    if (player.currentMediaItem != failed || player.playerError == null) return@launch
                     player.prepare()
                     player.play()
                 }
@@ -269,21 +278,34 @@ class PlaybackService : MediaLibraryService() {
         scope.launch { Playback.sleep.collectLatest(::sleep) }
         scope.launch { Playback.gain.collect { setVolume() } }
         // The heart follows likes made in the app too.
-        scope.launch { snapshotFlow { player.currentMediaItem?.song?.let(Likes::isLiked) }.collect { showLike() } }
+        scope.launch {
+            snapshotFlow {
+                heartSong.value?.let { song ->
+                    val liked = Likes.isLiked(song)
+                    val label = if (song.isExternal) Saves.state(song).action
+                        else if (liked) "Remove from Liked Songs" else "Add to Liked Songs"
+                    liked to label
+                }
+            }.collect { showLike(it) }
+        }
 
         session = MediaLibrarySession.Builder(
             this, player,
             object : MediaLibrarySession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo) =
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).setAvailableSessionCommands(
-                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE).add(Playback.MOVE).add(Playback.ADD).build(),
+                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE).add(Playback.MOVE).add(Playback.ADD).add(Playback.CLEAR).build(),
                     ).build()
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                     when (command) {
-                        Playback.LIKE -> player.currentMediaItem?.song?.let {
-                            Likes.toggle(it)
-                            showLike()
+                        Playback.LIKE -> player.currentMediaItem?.song?.let { Likes.toggle(it) }
+                        Playback.CLEAR -> {
+                            autoplay.stop()
+                            val onlyAuto = args.getBoolean("auto")
+                            val ranges = clearRanges(player.playOrder(), player.currentMediaItemIndex) { !onlyAuto || player.getMediaItemAt(it).auto != null }
+                            ranges.forEach { player.removeMediaItems(it.first, it.last + 1) }
+                            saveQueue(player)
                         }
                         Playback.MOVE -> move(args.getInt("from"), args.getInt("to"), args.getString("auto"))
                         Playback.ADD -> add(JSONArray(args.getString("songs")).objects().map(Song::from), args.getBoolean("next"), args.getInt("after"))
@@ -294,7 +316,7 @@ class PlaybackService : MediaLibraryService() {
                 // The app's own songs arrive whole but for their URI, which controllers don't send across the binder and
                 // derives from the id. A browser sends only the id of a place in the tree, or what someone said to play.
                 override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>): ListenableFuture<List<MediaItem>> {
-                    fun own(it: MediaItem) = it.buildUpon().setUri(songUri(it.mediaId)).setCustomCacheKey(it.mediaId).build()
+                    fun own(it: MediaItem) = it.buildUpon().setUri(songUri(it.mediaId, external = it.song?.isExternal == true)).setCustomCacheKey(it.mediaId).build()
                     fun asked(it: MediaItem) = Node.parse(it.mediaId) != null || it.requestMetadata.searchQuery != null
                     if (items.none(::asked)) return Futures.immediateFuture(items.map(::own))
                     return scope.future {
@@ -432,16 +454,12 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun showLike() {
-        val on = player.currentMediaItem?.song?.let(Likes::isLiked)
-        if (on == liked) return
-        liked = on
-        session?.setMediaButtonPreferences(
-            if (on == null) emptyList() else listOf(
-                CommandButton.Builder(if (on) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
-                    .setDisplayName(if (on) "Remove from Liked Songs" else "Add to Liked Songs").setSessionCommand(Playback.LIKE).build(),
-            ),
-        )
+    private fun showLike(action: Pair<Boolean, String>?) {
+        val button = action?.let { (liked, label) ->
+            CommandButton.Builder(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+                .setDisplayName(label).setSessionCommand(Playback.LIKE).build()
+        }
+        session?.setMediaButtonPreferences(listOfNotNull(button))
     }
 
     /** The current song first, then the rest of the user's with their artists spread out, then what autoplay added, as it was. */
@@ -507,6 +525,7 @@ class PlaybackService : MediaLibraryService() {
             .put("position", player.currentPosition)
             .put("shuffle", player.shuffleModeEnabled)
             .put("repeat", player.repeatMode)
+            .put("mode", autoplay.mode.name)
             .put("from", player.playlistMetadata.title?.toString())
             .toString()
         scope.launch(Dispatchers.IO) { queueFile.writeText(json) }
@@ -517,11 +536,13 @@ class PlaybackService : MediaLibraryService() {
             val o = withContext(Dispatchers.IO) { runCatching { JSONObject(queueFile.readText()) }.getOrNull() } ?: return@launch
             val songs = o.getJSONArray("items").objects().map { Song.from(it).toMediaItem(it.s("auto"), it.s("jam")) }
             if (songs.isEmpty() || player.mediaItemCount > 0) return@launch
-            player.setMediaItems(songs, o.optInt("index").coerceIn(0, songs.lastIndex), o.optLong("position"))
+            val index = o.optInt("index").coerceIn(0, songs.lastIndex)
+            player.playlistMetadata = MediaMetadata.Builder().setTitle(o.s("from")).build()
+            autoplay.restoring = QueueMode.restore(o.optString("mode"), songs[index].song)
+            player.setMediaItems(songs, index, o.optLong("position"))
             player.shuffleModeEnabled = o.optBoolean("shuffle")
             player.repeatMode = o.optInt("repeat")
-            player.playlistMetadata = MediaMetadata.Builder().setTitle(o.s("from")).build()
-            player.prepare()
+            if (player.currentMediaItem?.song?.isExternal != true) player.prepare()
         }
 }
 
@@ -558,15 +579,78 @@ private class CoverLoader(private val app: App) : BitmapLoader {
 private class Autoplay(private val player: ExoPlayer, private val scope: CoroutineScope) : Player.Listener {
     private var asked: String? = null
     private var autos = 0
+    private var discovery: DiscoveryRadio? = null
+    private var previous: String? = null
+    private var refill: Job? = null
+    var restoring: QueueMode? = null
+    var mode = QueueMode.Standard
+        private set
+
+    fun stop() {
+        mode = QueueMode.Cleared
+        refill?.cancel()
+        discovery = null
+        asked = player.currentMediaItem?.mediaId
+    }
+
+    private fun refill(radio: DiscoveryRadio) {
+        if (!player.playWhenReady || player.repeatMode != Player.REPEAT_MODE_OFF || player.playerError != null) {
+            refill?.cancel()
+            return
+        }
+        if (refill?.isActive == true) return
+        fun seed(): String? {
+            val order = player.playOrder()
+            return radio.seed(order.lastIndex - order.indexOf(player.currentMediaItemIndex))
+        }
+        if (seed() == null) return
+        refill = scope.launch {
+            var wait = 5_000L
+            while (isActive && discovery === radio && player.playWhenReady) {
+                val id = seed() ?: return@launch
+                val result = runCatching { App.it.api.outsideRadio(id) }.getOrDefault(emptyList())
+                if (!isActive || discovery !== radio || seed() == null || player.repeatMode != Player.REPEAT_MODE_OFF) return@launch
+                val n = player.mediaItemCount
+                val order = player.playOrder()
+                val recent = order.drop((order.indexOf(player.currentMediaItemIndex) - 50).coerceAtLeast(0))
+                val ids = recent.map { player.getMediaItemAt(it).mediaId }.toSet()
+                val songs = outsideSongs(result, ids)
+                if (songs.isNotEmpty()) {
+                    val ended = player.playbackState == Player.STATE_ENDED
+                    player.insert(n, songs.map { it.toMediaItem(auto = "") })
+                    if (ended) {
+                        player.seekToNextMediaItem()
+                        player.prepare()
+                    }
+                    if (seed() == null) return@launch
+                }
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(60_000L)
+            }
+        }
+    }
 
     // A new queue asks afresh, even when it ends in the song the old one did.
     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) previous?.let { discovery?.finished(it) }
+        previous = item?.mediaId
         if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+        mode = restoring ?: QueueMode.start(item?.song)
+        restoring = null
+        refill?.cancel()
+        discovery = if (mode == QueueMode.Discovery && item != null) DiscoveryRadio(item.mediaId) else null
         asked = null
         autos = 0
     }
 
     override fun onEvents(p: Player, events: Player.Events) {
+        if (mode == QueueMode.Cleared) return
+        discovery?.let {
+            if (player.playbackState == Player.STATE_ENDED) previous?.let(it::finished)
+            if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) refill(it)
+            return
+        }
         if (!events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) return
         val app = App.it
         val current = player.currentMediaItem ?: return
@@ -590,7 +674,7 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
             val songs = runCatching { if (radio && seed != null) app.api.songRadio(seed, queue) else app.api.recommendations(seeds, queue) }.getOrNull().orEmpty()
                 .filter { app.api.online.value || app.offline.isDownloaded(it.id) }
             // The queue changed while asking; its own last song will ask again.
-            if (songs.isEmpty() || player.currentMediaItem?.mediaId != id || player.mediaItemCount != n) return@launch
+            if (mode != QueueMode.Standard || songs.isEmpty() || player.currentMediaItem?.mediaId != id || player.mediaItemCount != n) return@launch
             player.insert(n, songs.map { it.toMediaItem(auto = current.mediaMetadata.title?.toString().orEmpty()) })
         }
     }
@@ -598,7 +682,7 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
 
 /**
  * Reports "now playing" when a song starts and a scrobble once half of it (or 4 minutes) has
- * actually been heard, like Navidrome's web player. Works the same for downloaded songs; when
+ * actually been heard. External plays can trigger a server download, so require 90% or completion. When
  * offline the scrobble is queued with its original timestamp and sent later.
  */
 private class Scrobbler(private val player: Player, scope: CoroutineScope) : Player.Listener {
@@ -608,8 +692,10 @@ private class Scrobbler(private val player: Player, scope: CoroutineScope) : Pla
     private var startedAt = 0L
     private var heardMs = 0L
     private var since = 0L
+    private var speed = 1f
     private var announced = false
     private var submitted = false
+    private var external: Song? = null
 
     init {
         scope.launch {
@@ -621,7 +707,8 @@ private class Scrobbler(private val player: Player, scope: CoroutineScope) : Pla
     }
 
     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-        tick()
+        tick(ended = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+        external = item?.song?.takeIf { it.isExternal }
         id = item?.mediaId
         durationMs = item?.mediaMetadata?.durationMs ?: 0
         heardMs = 0
@@ -634,9 +721,16 @@ private class Scrobbler(private val player: Player, scope: CoroutineScope) : Pla
         if (id == null) onMediaItemTransition(player.currentMediaItem, 0) else tick()
     }
 
-    private fun tick() {
+    override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) = tick()
+
+    override fun onPlaybackStateChanged(state: Int) {
+        if (state == Player.STATE_ENDED) tick(ended = true)
+    }
+
+    private fun tick(ended: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (since > 0) heardMs += now - since
+        if (since > 0) heardMs += if (external == null) now - since else ((now - since) * speed).toLong()
+        speed = player.playbackParameters.speed
         since = if (player.isPlaying) now else 0
         val song = id ?: return
         if (player.isPlaying && !announced) {
@@ -644,10 +738,13 @@ private class Scrobbler(private val player: Player, scope: CoroutineScope) : Pla
             startedAt = System.currentTimeMillis()
             api.nowPlaying(song)
         }
-        val need = if (durationMs > 0) minOf(durationMs / 2, 240_000) else 240_000
-        if (!submitted && heardMs >= need) {
+        if (announced && !submitted && scrobbleDue(external != null, durationMs, heardMs, ended)) {
             submitted = true
             api.scrobble(song, startedAt)
+            external?.let { track ->
+                val prefs = App.it.prefs
+                prefs.discoveryHistory = recentSeeds(listOf(track), prefs.discoveryHistory)
+            }
         }
     }
 }

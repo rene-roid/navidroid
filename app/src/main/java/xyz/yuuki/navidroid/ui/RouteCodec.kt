@@ -12,6 +12,7 @@ fun Route.encode(): String = when (this) {
     is Route.Jam -> "Jam:$base"
     Route.Home -> "Home"
     Route.Search -> "Search"
+    Route.Discover -> "Discover"
     Route.Library -> "Library"
     Route.Settings -> "Settings"
     Route.Downloads -> "Downloads"
@@ -29,7 +30,7 @@ fun Route.encode(): String = when (this) {
 }
 
 private val simple = listOf(
-    Route.Home, Route.Search, Route.Library, Route.Settings, Route.Downloads, Route.Appearance, Route.HiddenPlaylists, Route.SongCache,
+    Route.Home, Route.Discover, Route.Search, Route.Library, Route.Settings, Route.Downloads, Route.Appearance, Route.HiddenPlaylists, Route.SongCache,
     Route.ImageCache, Route.SavedInfo, Route.Playback, Route.DownloadSettings, Route.Server, Route.Storage, Route.About, Route.Stats,
 ).associateBy { it.encode() }
 
