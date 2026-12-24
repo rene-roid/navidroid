@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -187,7 +188,8 @@ class MainActivity : ComponentActivity() {
         if (future != null) return
         val f = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         future = f
-        f.addListener({ player = PlayerState(f.get()) }, mainExecutor)
+        // Cancelled when the activity goes before the service answers, as when the phone turns dark mode on while the app opens.
+        f.addListener({ runCatching { f.get() }.onSuccess { player = PlayerState(it) }.onFailure { Log.w("navidroid", "no player", it) } }, mainExecutor)
     }
 
     private fun logout() {
