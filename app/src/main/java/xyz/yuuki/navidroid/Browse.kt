@@ -47,7 +47,7 @@ sealed interface Node {
                 "recent" -> Recent
                 "downloaded" -> Downloaded
                 "songs" -> songs(1)
-                "track" -> p.getOrNull(1)?.let { Track(dec(it), if (p.size > 2) songs(2) ?: return null else null) }
+                "track" -> p.getOrNull(1)?.let { Track(runCatching { dec(it) }.getOrNull() ?: return null, if (p.size > 2) songs(2) ?: return null else null) }
                 else -> null
             }
         }

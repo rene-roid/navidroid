@@ -12,6 +12,7 @@ import androidx.core.content.IntentCompat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -95,7 +96,8 @@ fun Song.toMediaItem(auto: String? = null, jam: String? = null): MediaItem {
         .build()
 }
 
-val MediaItem.song: Song? get() = mediaMetadata.extras?.getString("song")?.let { Song.from(JSONObject(it)) }
+/** Null as well for what another app sent in that isn't a song. */
+val MediaItem.song: Song? get() = mediaMetadata.extras?.getString("song")?.let { runCatching { Song.from(JSONObject(it)) }.getOrNull() }
 val MediaItem.auto: String? get() = mediaMetadata.extras?.getString("auto")
 val MediaItem.jam: String? get() = mediaMetadata.extras?.getString("jam")
 
@@ -290,9 +292,11 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(
             this, player,
             object : MediaLibrarySession.Callback {
+                // Any app may connect, like a car or a watch does. Rearranging the queue is only for the app's own screens.
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo) =
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).setAvailableSessionCommands(
-                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE).add(Playback.MOVE).add(Playback.ADD).add(Playback.CLEAR).build(),
+                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE)
+                            .apply { if (controller.uid == Process.myUid()) add(Playback.MOVE).add(Playback.ADD).add(Playback.CLEAR) }.build(),
                     ).build()
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
