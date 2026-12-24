@@ -314,6 +314,9 @@ class ApiException(message: String, private val code: Int = 0) : Exception(messa
     val gone get() = code == 50 || code == 70
 }
 
+/** A playlist can't be saved as edited without losing [count] songs of it that the server has no file for right now. */
+class MissingSongs(val count: Int) : Exception("$count songs are missing on the server")
+
 /** Makes [Api.call] answer only from what is saved on disk, to show a screen before the server answers. */
 class CacheOnly : AbstractCoroutineContextElement(CacheOnly) {
     companion object Key : CoroutineContext.Key<CacheOnly>
@@ -580,8 +583,10 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
-        .addInterceptor(::keepForm)
+        .addInterceptor { keepForm(it) }
         .build()
+    /** Never sends anything twice by itself, as [http] does when a connection it kept turns out to be dead. */
+    private val onceHttp by lazy { http.newBuilder().retryOnConnectionFailure(false).build() }
     private val pingHttp = http.newBuilder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .callTimeout(5, TimeUnit.SECONDS)
@@ -699,21 +704,28 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         } catch (e: IOException) {
             copy?.takeIf { it.exists() }?.readText() ?: throw e
         }
-        val r = JSONObject(body).getJSONObject("subsonic-response")
-        if (r.optString("status") != "ok") throw r.optJSONObject("error").let { ApiException(it?.optString("message") ?: "Server error", it?.optInt("code") ?: 0) }
+        val r = envelope(body)
         if (fresh) copy?.save(body)
         r
+    }
+
+    private fun envelope(body: String): JSONObject {
+        val r = JSONObject(body).getJSONObject("subsonic-response")
+        if (r.optString("status") != "ok") throw r.optJSONObject("error").let { ApiException(it?.optString("message") ?: "Server error", it?.optInt("code") ?: 0) }
+        return r
     }
 
     private suspend fun fetch(method: String, params: List<Pair<String, Any?>>): String {
         // Every endpoint just failed: answer at once so screens fall back to downloads without waiting on timeouts.
         if (System.currentTimeMillis() - lastFailedRace < 15_000) throw IOException("Server unreachable")
         val tried = active
+        // Songs are removed by position: asked twice, when only the first answer got lost, it takes the wrong ones too.
+        val once = params.any { it.first == "songIndexToRemove" }
         val body = try {
-            get(url(method, params))
+            get(url(method, params), if (once) onceHttp else http)
         } catch (e: IOException) {
             val next = pickFastest()
-            if (next == null || next == tried) throw e
+            if (next == null || next == tried || once) throw e
             get(url(method, params))
         }
         online.value = true
@@ -758,7 +770,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         return Request.Builder().url(u.newBuilder().query(null).build()).post(form).build()
     }
 
-    private fun get(url: String): String = http.newCall(request(url)).execute().use {
+    private fun get(url: String, by: OkHttpClient = http): String = by.newCall(request(url)).execute().use {
         if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
         val body = it.body!!.string()
         // A Wi-Fi's sign-in page or a proxy's own error, which come with a 200 too: as good as no answer.
@@ -1061,9 +1073,34 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         call("updatePlaylist", "playlistId" to playlistId, *songIds.map { "songIdToAdd" to it }.toTypedArray())
     }
 
-    /** Applies [draft] to playlist [id] the way [editPlan] says; one updatePlaylist call carries the rest. */
-    suspend fun editPlaylist(id: String, original: List<Song>, draft: EditDraft) {
-        val plan = editPlan(original, draft)
+    /**
+     * Applies [draft] to playlist [id] the way [editPlan] says; one updatePlaylist call carries the rest. [original]: its songs when
+     * editing began. Refuses when they have changed on the server since, as this would undo that change or remove other songs.
+     * Throws [MissingSongs] when the server holds songs it doesn't list, unless [dropMissing].
+     */
+    suspend fun editPlaylist(id: String, original: List<Song>, draft: EditDraft, dropMissing: Boolean = false) {
+        val before = original.map { it.id }
+        val wanted = draft.songs.map { it.id }
+        val plan = if (wanted == before) EditPlan(emptyList(), null) else {
+            // Straight from the server: the copy on disk may be the very one that is out of date.
+            suspend fun ask(method: String, vararg params: Pair<String, Any?>) = envelope(withContext(Dispatchers.IO) { fetch(method, params.toList()) })
+            val now = ask("getPlaylist", "id" to id).getJSONObject("playlist").list("entry").map(Song::from)
+            val ids = now.map { it.id }
+            // Navidrome leaves out of a playlist the songs whose file is gone, but still counts them in the list of playlists, and up to 0.64
+            // in the positions as well: taking out the second song shown can take out the first.
+            val held = ask("getPlaylists").optJSONObject("playlists")?.list("playlist").orEmpty().firstOrNull { it.s("id") == id }
+            val missing = (held?.optInt("songCount") ?: 0) - now.size
+            when {
+                // An earlier try got through and only its answer was lost.
+                ids == wanted -> EditPlan(emptyList(), null)
+                ids != before -> throw ApiException("it has changed on the server. Cancel and edit it again")
+                missing <= 0 -> editPlan(now, draft)
+                // Navidrome takes no songs at all for nothing to change.
+                dropMissing && wanted.isEmpty() -> EditPlan((0 until now.size + missing).toList(), null)
+                dropMissing -> EditPlan(emptyList(), wanted)
+                else -> throw MissingSongs(missing)
+            }
+        }
         // createPlaylist with an id replaces that playlist's songs and keeps its name and visibility.
         plan.rewrite?.let { ids -> call("createPlaylist", "playlistId" to id, *ids.map { "songId" to it }.toTypedArray()) }
         call(

@@ -90,12 +90,85 @@ class ApiTest : ServerTest() {
 
     private fun draft(vararg ids: String) = EditDraft("List p", "", false, ids.map(::song))
 
+    @Test
+    fun editingAPlaylistThatChangedMeanwhileLosesNothing() {
+        held = listOf("new", "1", "2", "3")
+        on("getPlaylist") { ok(playlistJson("p", *held.toTypedArray())) }
+        for (m in listOf("createPlaylist", "updatePlaylist")) on(m) { edit(it); ok() }
+        // Opened before "new" was added elsewhere. Then one song is dropped, or the rest are put in another order.
+        for (d in listOf(draft("1", "3"), draft("3", "2", "1"))) {
+            val saved = runCatching { run { app.api.editPlaylist("p", listOf("1", "2", "3").map(::song), d) } }
+            assertEquals(listOf("new", "1", "2", "3"), held)
+            assertTrue("it says so", saved.isFailure)
+        }
+    }
+
+    @Test
+    fun aRemovalWhoseAnswerGotLostTakesNoOtherSong() {
+        held = listOf("1", "2", "3", "4")
+        val songs = held.map(::song)
+        on("getPlaylist") { ok(playlistJson("p", *held.toTypedArray())) }
+        // Two addresses of the same server. The first one dies once the change is made, with its answer on the way.
+        val (first, second) = listOf("localhost", "127.0.0.1").map { "http://$it:${server.port}" }
+        app.prefs.endpoints = listOf(first, second)
+        app.api.endpoint.value = first
+        var dead = false
+        fun atFirst(r: Req) = r.http.getHeader("Host")!!.startsWith("localhost")
+        on("ping") { if (dead && atFirst(it)) MockResponse().setResponseCode(502) else ok() }
+        on("updatePlaylist") {
+            edit(it)
+            dead = true
+            if (atFirst(it)) MockResponse().setResponseCode(502) else ok()
+        }
+        runCatching { run { app.api.editPlaylist("p", songs, draft("1", "3", "4")) } }
+        assertEquals(listOf("1", "3", "4"), held)
+        // Saving again finds it done.
+        run { app.api.editPlaylist("p", songs, draft("1", "3", "4")) }
+        assertEquals(listOf("1", "3", "4"), held)
+    }
+
+    @Test
+    fun aRemovalOverADyingConnectionTakesNoOtherSong() {
+        held = listOf("1", "2", "3", "4")
+        val songs = held.map(::song)
+        on("getPlaylist") { ok(playlistJson("p", *held.toTypedArray())) }
+        on("updatePlaylist") { edit(it); if (it.http.sequenceNumber > 0) MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) else ok() }
+        // One request on the connection first, as OkHttp only sends again over one it kept.
+        run { app.api.collection(Kind.Playlist, "p") }
+        runCatching { run { app.api.editPlaylist("p", songs, draft("1", "3", "4")) } }
+        assertEquals(listOf("1", "3", "4"), held)
+    }
+
     /** Like Navidrome 0.64.2 with a file gone: the playlist comes without it, and only the list of playlists and the positions still count it. */
     private fun missingFirstSong() {
         held = listOf("gone", "1", "2")
         on("getPlaylist") { ok(playlistJson("p", "1", "2")) }
         on("getPlaylists") { ok(""""playlists":{"playlist":[{"id":"p","name":"List p","owner":"demo","songCount":${held.size}}]}""") }
         for (m in listOf("createPlaylist", "updatePlaylist")) on(m) { edit(it); ok() }
+    }
+
+    @Test
+    fun aSongTheServerHidesDoesNotShiftARemoval() {
+        missingFirstSong()
+        runCatching { run { app.api.editPlaylist("p", listOf("1", "2").map(::song), draft("1")) } }
+        assertEquals(listOf("gone", "1", "2"), held)
+    }
+
+    @Test
+    fun songsTheServerHidesGoOnlyWhenAgreedTo() {
+        missingFirstSong()
+        val songs = listOf("1", "2").map(::song)
+        val asks = runCatching { run { app.api.editPlaylist("p", songs, draft("1")) } }.exceptionOrNull()
+        assertEquals(1, (asks as MissingSongs).count)
+        run { app.api.editPlaylist("p", songs, draft("1"), dropMissing = true) }
+        assertEquals(listOf("1"), held)
+    }
+
+    @Test
+    fun emptyingAPlaylistTakesTheSongsTheServerHidesToo() {
+        missingFirstSong()
+        run { app.api.editPlaylist("p", listOf("1", "2").map(::song), draft(), dropMissing = true) }
+        assertEquals(emptyList<String>(), held)
     }
 
     @Test

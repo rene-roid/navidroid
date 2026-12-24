@@ -204,6 +204,7 @@ import xyz.yuuki.navidroid.Collection
 import xyz.yuuki.navidroid.Home
 import xyz.yuuki.navidroid.Kept
 import xyz.yuuki.navidroid.Kind
+import xyz.yuuki.navidroid.MissingSongs
 import xyz.yuuki.navidroid.Pin
 import xyz.yuuki.navidroid.Recent
 import xyz.yuuki.navidroid.Song
@@ -1225,9 +1226,17 @@ private class PlaylistEdit {
     var isPublic by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var asking by mutableStateOf(false)
+
+    /** How many songs saving would lose, as the server holds them without listing them; asked about when not 0. */
+    var missing by mutableIntStateOf(0)
     val rows = mutableStateListOf<Pair<Int, Song>>()
 
+    /** The songs when editing began. The page behind may load a newer list meanwhile, which [rows] knows nothing of. */
+    var original = emptyList<Song>()
+        private set
+
     fun start(c: Collection) {
+        original = c.songs
         name = c.title
         comment = c.description.orEmpty()
         isPublic = c.isPublic
@@ -1248,14 +1257,19 @@ private fun EditForm(e: PlaylistEdit, c: Collection) {
         e.busy = false
         toast("Couldn't $what: ${networkReason(t)}")
     }
-    fun save() {
+    fun save(dropMissing: Boolean = false) {
         val d = e.draft()
         if (d.name.isBlank() || e.busy) return
         e.busy = true
         scope.launch {
-            runCatching { api.editPlaylist(c.id, c.songs, d) }
+            runCatching { api.editPlaylist(c.id, e.original, d, dropMissing) }
                 .onSuccess { playlistsChanged(c.id); e.busy = false; e.on = false; toast("Saved") }
-                .onFailure { fail("save", it) }
+                .onFailure {
+                    if (it is MissingSongs) { e.busy = false; e.missing = it.count; return@launch }
+                    // The page behind loads again too, so cancelling shows what the server has now.
+                    playlistsChanged(c.id)
+                    fail("save", it)
+                }
         }
     }
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp, start = 16.dp, end = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1280,9 +1294,22 @@ private fun EditForm(e: PlaylistEdit, c: Collection) {
             TextButton({ e.asking = true }, enabled = !e.busy) { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.weight(1f))
             TextButton({ e.on = false }, enabled = !e.busy) { Text("Cancel", color = Sub) }
-            TextButton(::save, enabled = e.name.isNotBlank() && !e.busy) { Text("Save", color = Accent) }
+            TextButton({ save() }, enabled = e.name.isNotBlank() && !e.busy) { Text("Save", color = Accent) }
         }
     }
+    if (e.missing > 0) AlertDialog(
+        onDismissRequest = { e.missing = 0 },
+        containerColor = Elevated,
+        title = { Text(if (e.missing == 1) "One more song is missing" else "${e.missing} more songs are missing") },
+        text = {
+            Text(
+                if (e.missing == 1) "The server can't find its file right now, so it isn't listed here. Saving takes it out of the playlist for good."
+                else "The server can't find their files right now, so they aren't listed here. Saving takes them out of the playlist for good.",
+            )
+        },
+        confirmButton = { TextButton({ e.missing = 0; save(dropMissing = true) }) { Text("Save anyway", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ e.missing = 0 }) { Text("Cancel", color = Sub) } },
+    )
     if (e.asking) AlertDialog(
         onDismissRequest = { e.asking = false },
         containerColor = Elevated,
