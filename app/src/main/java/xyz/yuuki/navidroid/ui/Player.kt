@@ -90,6 +90,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,9 +103,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -119,6 +123,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.sp
@@ -267,10 +272,11 @@ class PlayerState(val c: MediaController) : Player.Listener {
 }
 
 @Composable
-private fun rememberPosition(p: PlayerState, everyMs: Long = 250): Long {
+private fun rememberPosition(p: PlayerState, everyMs: Long = 250): State<Long> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Only while on screen: with the screen off nobody sees it, and the polling would keep waking the phone.
-    val pos by produceState(p.c.currentPosition, p.song?.id) {
+    // Handed on unread: whoever reads it is drawn again every time, and here that would be the whole player.
+    return produceState(p.c.currentPosition, p.song?.id) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 value = p.c.currentPosition
@@ -278,7 +284,6 @@ private fun rememberPosition(p: PlayerState, everyMs: Long = 250): Long {
             }
         }
     }
-    return pos
 }
 
 @Composable
@@ -871,19 +876,20 @@ fun played(pos: Long, dur: Float) = if (dur > 0) (pos / dur).coerceIn(0f, 1f) el
 
 /** A thin, untouchable progress line along the bottom of the mini player and the bar. */
 @Composable
-private fun Progress(p: PlayerState, song: Song, pos: Long, modifier: Modifier) {
-    val dur = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
-    Box(modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = .25f))) {
-        Box(Modifier.fillMaxWidth(played(pos, dur)).height(2.dp).background(Color.White))
-    }
-}
+private fun Progress(p: PlayerState, song: Song, pos: State<Long>, modifier: Modifier) = Box(
+    modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = .25f)).drawBehind {
+        val dur = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
+        val w = size.width * played(pos.value, dur)
+        drawRect(Color.White, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f, 0f), Size(w, size.height))
+    },
+)
 
 @Composable
 private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = Sub, modifier = Modifier.padding(16.dp))
 
 @Composable
-private fun LyricLines(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long, modifier: Modifier, size: TextUnit = 18.sp) {
-    val current = if (l.synced) l.lines.indexOfLast { it.ms <= pos } else -1
+private fun LyricLines(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: State<Long>, modifier: Modifier, size: TextUnit = 18.sp) {
+    val current by remember(l, pos) { derivedStateOf { if (l.synced) l.lines.indexOfLast { it.ms <= pos.value } else -1 } }
     val list = rememberLazyListState()
     LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 1).coerceAtLeast(0)) }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
@@ -904,11 +910,11 @@ private fun LyricLines(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Seek(p: PlayerState, song: Song, pos: Long, inset: Dp = 16.dp, inline: Boolean = false, large: Boolean = false) {
+private fun Seek(p: PlayerState, song: Song, pos: State<Long>, inset: Dp = 16.dp, inline: Boolean = false, large: Boolean = false) {
     val time = MaterialTheme.typography.run { if (large) titleMedium else labelSmall }
     var dragging by remember { mutableStateOf<Float?>(null) }
     val dur = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
-    val value = dragging ?: played(pos, dur)
+    val value = dragging ?: played(pos.value, dur)
     val slider = @Composable { m: Modifier ->
         Slider(
             value = value,
@@ -984,8 +990,8 @@ private fun PlayPause(p: PlayerState, size: Dp) = Box(Modifier.size(size).clip(C
 }
 
 @Composable
-private fun LyricsCard(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long, color: Color) {
-    val current = if (l.synced) l.lines.indexOfLast { it.ms <= pos } else -1
+private fun LyricsCard(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: State<Long>, color: Color) {
+    val current by remember(l, pos) { derivedStateOf { if (l.synced) l.lines.indexOfLast { it.ms <= pos.value } else -1 } }
     val list = rememberLazyListState()
     LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 2).coerceAtLeast(0)) }
     Column(
