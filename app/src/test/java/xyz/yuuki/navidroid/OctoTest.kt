@@ -103,15 +103,18 @@ class OctoTest {
     }
 
     @Test fun radioStartsImmediatelyThenUsesOnlyTheLastCompletion() {
-        val radio = DiscoveryRadio("tap")
-        assertEquals("tap", radio.seed(0))
+        val tap = stream.copy(id = "tap").radioSeed
+        val first = stream.copy(id = "first").radioSeed
+        val second = stream.copy(id = "second").radioSeed
+        val radio = DiscoveryRadio(tap)
+        assertEquals(tap, radio.seed(0))
         assertNull(radio.seed(6))
-        radio.finished("first")
-        assertEquals("first", radio.seed(5))
-        assertEquals("first", radio.seed(1))
-        radio.finished("second")
+        radio.finished(first)
+        assertEquals(first, radio.seed(5))
+        assertEquals(first, radio.seed(1))
+        radio.finished(second)
         assertNull(radio.seed(25))
-        assertEquals("second", radio.seed(5))
+        assertEquals(second, radio.seed(5))
     }
 
     @Test fun radioRejectsOwnedQueuedAndDuplicateSongs() {

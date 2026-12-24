@@ -133,6 +133,7 @@ import xyz.yuuki.navidroid.Jam
 import androidx.compose.runtime.collectAsState
 import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.Song
+import xyz.yuuki.navidroid.hasNightcoreGenre
 import xyz.yuuki.navidroid.song
 import xyz.yuuki.navidroid.toMediaItem
 import kotlin.math.abs
@@ -200,19 +201,23 @@ class PlayerState(val c: MediaController) : Player.Listener {
         c.sendCustomCommand(Playback.MOVE, Bundle().apply { putInt("from", q.index); putInt("to", to.index); putString("auto", auto) })
     }
 
-    fun play(songs: List<Song>, start: Int = 0, shuffled: Boolean = false, from: String? = null, radio: Boolean = false) {
+    fun play(songs: List<Song>, start: Int = 0, shuffled: Boolean = false, from: String? = null, radioSeed: Song? = null) {
         if (songs.isEmpty()) return
         val index = if (shuffled) songs.indices.random() else start
         c.shuffleModeEnabled = shuffled
         // Before the songs, so the service knows what kind of queue they are when they arrive.
-        c.playlistMetadata = MediaMetadata.Builder().setTitle(from).setExtras(Bundle().apply { putBoolean("radio", radio) }).build()
+        val extras = Bundle().apply {
+            putBoolean("radio", radioSeed != null)
+            putBoolean("nightcoreOnly", radioSeed?.hasNightcoreGenre == true)
+        }
+        c.playlistMetadata = MediaMetadata.Builder().setTitle(from).setExtras(extras).build()
         c.setMediaItems(songs.map { it.toMediaItem() }, index, 0)
         c.prepare()
         c.play()
     }
 
     /** Plays [seed] at once; the service then queues songs like it behind it, and drops them if something else got started meanwhile. */
-    fun playRadio(seed: Song, from: String = "${seed.title} Radio") = play(listOf(seed), from = from, radio = true)
+    fun playRadio(seed: Song, from: String = "${seed.title} Radio") = play(listOf(seed), from = from, radioSeed = seed)
 
     fun clearQueue(onlyAuto: Boolean = false) {
         c.sendCustomCommand(Playback.CLEAR, Bundle().apply { putBoolean("auto", onlyAuto) })

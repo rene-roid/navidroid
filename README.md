@@ -139,6 +139,13 @@ radio, put widgets on your home screen, or share a link and let friends pick the
 - ⏯ **Persistent Queue**: picks up where you left off
 - 📶 **Quality Settings**: separate streaming quality for Wi-Fi and mobile data, ReplayGain, and a monthly data usage readout
 
+## Nightcore radio
+
+Start a radio from a song tagged **Nightcore** and each batch stays Nightcore, even after
+you reopen the app. Library tracks need the genre tag. For outside tracks, Navidroid
+looks for a Nightcore credit in the title or artist. If it runs out of matches, the radio
+ends instead of filling the queue with originals. A title alone never turns on this rule.
+
 ## Discover with Octo
 
 If your server runs Octo in front of Navidrome, use the Octo address for every connection

@@ -2,6 +2,7 @@ package xyz.yuuki.navidroid
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -59,6 +60,7 @@ data class Song(
     val playCount: Int = 0,
     val gain: ReplayGain? = null,
     val isExternal: Boolean = false,
+    val genres: List<String> = emptyList(),
 ) {
     /** Same field names as the Subsonic response, so [from] reads both API and saved JSON. */
     fun toJson(): JSONObject = JSONObject()
@@ -69,6 +71,7 @@ data class Song(
         .put("artists", JSONArray(artists.map { JSONObject().put("id", it.first).put("name", it.second) }))
         .put("replayGain", gain?.toJson())
         .put("isExternal", isExternal)
+        .apply { if (genres.isNotEmpty()) put("genres", JSONArray(genres.map { JSONObject().put("name", it) })) }
         .apply { if (starred) put("starred", "1") }
 
     companion object {
@@ -91,6 +94,15 @@ data class Song(
             playCount = o.optInt("playCount"),
             gain = o.optJSONObject("replayGain")?.let(ReplayGain::from),
             isExternal = o.optBoolean("isExternal"),
+            genres = o.optJSONArray("genres")?.run {
+                (0 until length()).mapNotNull { i ->
+                    when (val tag = opt(i)) {
+                        is JSONObject -> tag.s("name")
+                        is String -> tag
+                        else -> null
+                    }
+                }
+            }.orEmpty(),
         )
     }
 }
@@ -326,7 +338,8 @@ fun <T> interleave(own: List<T>, others: List<T>): List<T> {
  * [fresh]: songs never played come before played ones within each group.
  */
 fun radioMix(seed: Song, sources: List<List<Song>>, exclude: Set<String> = emptySet(), limit: Int = 40, fresh: Boolean = false): List<Song> {
-    val (own, others) = sources.flatten().filter { it.id != seed.id && it.id !in exclude }.distinctBy { it.id }
+    val (own, others) = seed.radioSeed.related(sources.flatten())
+        .filter { it.id != seed.id && it.id !in exclude }.distinctBy { it.id }
         .let { l -> if (fresh) l.sortedBy { it.playCount > 0 } else l }
         .partition { seed.artistId != null && it.artistId == seed.artistId }
     return interleave(own, others).take(limit)
@@ -881,14 +894,14 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
      * Up to 20 songs like [seeds] and not in [exclude], from the server's similar-artist data (Last.fm and the like);
      * random songs when it has none.
      */
-    suspend fun recommendations(seeds: List<String>, exclude: Set<String>): List<Song> = coroutineScope {
-        fun List<Song>.fresh() = filter { it.id !in exclude }.distinctBy { it.id }
-        val similar = seeds.map { id ->
-            async { runCatching { call("getSimilarSongs2", "id" to id, "count" to 10).optJSONObject("similarSongs2")?.list("song")?.map(Song::from) }.getOrNull().orEmpty() }
-        }.awaitAll().flatten().fresh()
-        similar.ifEmpty { call("getRandomSongs", "size" to 50).optJSONObject("randomSongs")?.list("song")?.map(Song::from).orEmpty().fresh() }
-            .shuffled().let { l -> if (prefs.radioFresh) l.sortedBy { it.playCount > 0 } else l }.take(20)
-    }
+    suspend fun recommendations(seeds: List<RadioSeed>, exclude: Set<String>): List<Song> =
+        autoplayPicks(seeds, exclude,
+            similar = { id -> songs("getSimilarSongs2", "similarSongs2", "id" to id, "count" to 10) },
+            random = { genre ->
+                if (genre == null) randomSongs(50)
+                else songs("getRandomSongs", "randomSongs", "size" to 50, "genre" to genre)
+            },
+        ).shuffled().let { l -> if (prefs.radioFresh) l.sortedBy { it.playCount > 0 } else l }.take(20)
 
     /** Everyone the server says is playing; servers that keep this to admins answer with an error, so callers treat a failure as nobody. */
     suspend fun listeners() = call("getNowPlaying").optJSONObject("nowPlaying")?.list("entry").orEmpty().map(Listener::from)
@@ -906,13 +919,14 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         val sources = mutableListOf<List<Song>>()
         val loaders = listOf<suspend () -> List<Song>>(
             { songs("getSimilarSongs2", "similarSongs2", "id" to seed.id, "count" to 50) },
+            { seed.radioSeed.versionQuery?.let { search(it).songs }.orEmpty() },
             {
                 val alike = seed.artistId?.let { call("getArtistInfo2", "id" to it, "count" to 8).optJSONObject("artistInfo2")?.list("similarArtist") }.orEmpty()
                 coroutineScope {
                     alike.map { a -> async { runCatching { songs("getTopSongs", "topSongs", "artist" to a.s("name"), "count" to 5) }.getOrDefault(emptyList()) } }.awaitAll()
                 }.flatten().shuffled()
             },
-            { seed.genre?.let { songs("getRandomSongs", "randomSongs", "size" to 40, "genre" to it) }.orEmpty() },
+            { (seed.radioSeed.requiredGenre ?: seed.genre)?.let { songs("getRandomSongs", "randomSongs", "size" to 40, "genre" to it) }.orEmpty() },
             {
                 songs("search3", "searchResult3", "query" to seed.artist, "artistCount" to 0, "albumCount" to 0, "songCount" to 50)
                     .filter { seed.artistId != null && it.artistId == seed.artistId }.shuffled()
@@ -936,9 +950,15 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         recentSeeds(prefs.discoveryHistory, played).ifEmpty { likedSongs(starred()).take(6) }
     }
 
-    suspend fun outsideRadio(id: String) = songs(
-        "getSimilarSongs2", "similarSongs2", "id" to id, "count" to 25, "octoOutsideOnly" to true,
-    )
+    suspend fun outsideRadio(seed: RadioSeed): List<Song> {
+        val similar = runCatching {
+            songs("getSimilarSongs2", "similarSongs2", "id" to seed.id, "count" to 25, "octoOutsideOnly" to true)
+        }.getOrElse {
+            if (it is CancellationException || seed.versionQuery == null) throw it
+            emptyList()
+        }
+        return seed.outsidePicks(similar) { query -> search(query).songs }
+    }
 
     suspend fun search(q: String, count: Int = 50): SearchResult {
         val r = call("search3", "query" to q, "artistCount" to 20, "albumCount" to 20, "songCount" to count)
