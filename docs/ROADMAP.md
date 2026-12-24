@@ -12,7 +12,8 @@ emulador contra un Navidrome real antes del merge. Abajo está qué hay, dónde 
   `http://10.0.2.2:4533`. La build `githubRelease` (R8) se prueba igual antes de cerrar.
 - Antes de publicar: instalar y abrir la build release, no solo compilarla, y pasar
   `scripts/check-release-ctors.sh` sobre el APK.
-- Cada PR: tests unitarios de la lógica pura (`./gradlew testGithubDebugUnitTest`, 84 tests) y un
+- Cada PR: tests unitarios (`./gradlew testGithubDebugUnitTest`), los de la lógica pura y los de
+  `ServerTest`, que arrancan la app entera contra un servidor simulado que falla cuando se le pide, y un
   verificador que recorre los escenarios en el emulador con capturas, sin leer el código.
 
 ## Hecho

@@ -231,7 +231,7 @@ navidroid/
 │   │   ├── Stats.kt            # Your stats
 │   │   ├── Levels.kt           # Loudness and beat detection for the aurora
 │   │   └── ui/                 # Screens, headers, player, aurora, settings, theme
-│   └── test/                   # JUnit tests
+│   └── test/                   # JUnit tests; the ones on ServerTest run the whole app against a mock server
 ├── design/                     # Landscape and tablet mockups
 ├── scripts/                    # check-release-ctors.sh
 └── docs/                       # ROADMAP.md and screenshots
