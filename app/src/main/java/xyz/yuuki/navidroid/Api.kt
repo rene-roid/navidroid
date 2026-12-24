@@ -58,6 +58,7 @@ data class Song(
     /** Times played by this user; the server leaves it out for songs never played. */
     val playCount: Int = 0,
     val gain: ReplayGain? = null,
+    val isExternal: Boolean = false,
 ) {
     /** Same field names as the Subsonic response, so [from] reads both API and saved JSON. */
     fun toJson(): JSONObject = JSONObject()
@@ -67,6 +68,7 @@ data class Song(
         .put("suffix", suffix).put("bitRate", bitRate).put("genre", genre).put("playCount", playCount)
         .put("artists", JSONArray(artists.map { JSONObject().put("id", it.first).put("name", it.second) }))
         .put("replayGain", gain?.toJson())
+        .put("isExternal", isExternal)
         .apply { if (starred) put("starred", "1") }
 
     companion object {
@@ -88,6 +90,7 @@ data class Song(
             genre = o.s("genre"),
             playCount = o.optInt("playCount"),
             gain = o.optJSONObject("replayGain")?.let(ReplayGain::from),
+            isExternal = o.optBoolean("isExternal"),
         )
     }
 }
@@ -366,6 +369,10 @@ class Prefs(account: String, open: (String) -> SharedPreferences) {
     var lastSync by long("lastSync")
     var autoplay by bool("autoplay", true, device)
 
+    var discoveryHistory: List<Song>
+        get() = p.getString("discoveryHistory", null)?.let(::JSONArray).objects().map(Song::from)
+        set(v) = p.edit().putString("discoveryHistory", JSONArray(v.map { it.toJson() }).toString()).apply()
+
     /** What was opened or played from search, newest first. */
     var recentSearches: List<Recent>
         get() = p.getString("recentSearches", null)?.let(::JSONArray).objects().map(Recent::from)
@@ -536,8 +543,8 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         .callTimeout(5, TimeUnit.SECONDS)
         .build()
 
-    @Volatile var active: String = prefs.active ?: prefs.endpoints.firstOrNull() ?: ""
-        private set
+    val endpoint = MutableStateFlow(prefs.active ?: prefs.endpoints.firstOrNull().orEmpty())
+    val active: String get() = endpoint.value
 
     /** Last measured round trip per endpoint, null when it did not answer. */
     val latency = MutableStateFlow<Map<String, Long?>>(emptyMap())
@@ -619,8 +626,8 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         online.value = w != null
         lastFailedRace = if (w == null) System.currentTimeMillis() else 0
         if (w != null && w != active) {
-            active = w
             prefs.active = w
+            endpoint.value = w
         }
         // Not awaited: a failing scrobble would wait on this very race.
         if (w != null) scope.launch { flushScrobbles() }
@@ -639,7 +646,8 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
     /** Calls [method] and returns the `subsonic-response` object; retries once on the next-best endpoint. */
     suspend fun call(method: String, vararg params: Pair<String, Any?>): JSONObject = withContext(Dispatchers.IO) {
         // Reads are kept on disk, and answer instead when asked to ([CacheOnly]) or when the server can't be reached.
-        val copy = if (method.startsWith("get") || method == "search3") File(saved, md5(method + params.joinToString { "${it.first}=${it.second}" })) else null
+        val live = method == "getAcquisitions" || method == "getOpenSubsonicExtensions"
+        val copy = if (!live && (method.startsWith("get") || method == "search3")) File(saved, md5(method + params.joinToString { "${it.first}=${it.second}" })) else null
         val fresh = coroutineContext[CacheOnly] == null
         val body = if (!fresh) copy?.takeIf { it.exists() }?.readText() ?: throw IOException("Not saved")
         else try {
@@ -918,8 +926,22 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         return radioMix(seed, sources, exclude, fresh = prefs.radioFresh)
     }
 
-    suspend fun search(q: String): SearchResult {
-        val r = call("search3", "query" to q, "artistCount" to 20, "albumCount" to 20, "songCount" to 50)
+    suspend fun discoverySeeds(): List<Song> = coroutineScope {
+        val albums = (albumList("recent", 10) + albumList("frequent", 10)).distinctBy { it.artist }.take(6)
+        val played = albums.map { album ->
+            async {
+                runCatching { collection(Kind.Album, album.id).songs.maxByOrNull { it.playCount } }.getOrNull()
+            }
+        }.awaitAll().filterNotNull()
+        recentSeeds(prefs.discoveryHistory, played).ifEmpty { likedSongs(starred()).take(6) }
+    }
+
+    suspend fun outsideRadio(id: String) = songs(
+        "getSimilarSongs2", "similarSongs2", "id" to id, "count" to 25, "octoOutsideOnly" to true,
+    )
+
+    suspend fun search(q: String, count: Int = 50): SearchResult {
+        val r = call("search3", "query" to q, "artistCount" to 20, "albumCount" to 20, "songCount" to count)
             .optJSONObject("searchResult3") ?: JSONObject()
         return SearchResult(r.list("artist").map(Artist::from), r.list("album").map(Album::from), r.list("song").map(Song::from))
     }

@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
@@ -89,6 +90,8 @@ import xyz.yuuki.navidroid.ui.DockedPlayer
 import xyz.yuuki.navidroid.ui.DownloadsScreen
 import xyz.yuuki.navidroid.ui.HomeTint
 import xyz.yuuki.navidroid.ui.HomeScreen
+import xyz.yuuki.navidroid.ui.DiscoverScreen
+import xyz.yuuki.navidroid.ui.ObserveDiscovery
 import xyz.yuuki.navidroid.ui.JamScreen
 import xyz.yuuki.navidroid.ui.LibraryScreen
 import xyz.yuuki.navidroid.ui.LocalNav
@@ -203,6 +206,7 @@ class MainActivity : ComponentActivity() {
         prefs.username = null
         prefs.active = null
         prefs.pendingScrobbles = emptyList()
+        prefs.discoveryHistory = emptyList()
         forgetAccount()
         app.dir("queue.json").delete()
         app.api.clearSaved()
@@ -221,6 +225,7 @@ class MainActivity : ComponentActivity() {
 private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Unit) {
     val nav = rememberSaveable(saver = Nav.Saver) { Nav() }
     val player = LocalPlayer.current
+    ObserveDiscovery(nav)
     ShortcutHandler(nav, player)
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
     var addingAccount by rememberSaveable { mutableStateOf(false) }
@@ -257,6 +262,7 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
                     val tab = nav.stack.first()
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = .35f)).padding(6.dp)) {
                         ColumnItem("Home", if (tab == Route.Home) Icons.Rounded.Home else Icons.Outlined.Home, tab == Route.Home) { nav.tab(Route.Home) }
+                        if (nav.discovery) ColumnItem("Discover", Icons.Rounded.Explore, tab == Route.Discover) { nav.tab(Route.Discover) }
                         ColumnItem("Search", Icons.Rounded.Search, tab == Route.Search) { nav.tab(Route.Search) }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = .35f)).padding(top = 8.dp)) {
@@ -287,6 +293,7 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
                             NavEntry(r) {
                                 when (r) {
                                     Route.Home -> HomeScreen()
+                                    Route.Discover -> DiscoverScreen()
                                     Route.Search -> SearchScreen()
                                     Route.Library -> LibraryScreen()
                                     Route.Settings -> SettingsScreen(onLogout) { addingAccount = true }
@@ -318,7 +325,7 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
                             val h = size.height + fade
                             drawRect(
                                 Brush.verticalGradient(
-                                    0f to Color.Transparent, fade * .4f / h to Color.Black.copy(alpha = .25f), fade / h to Color.Black.copy(alpha = .85f),
+                                    0f to Color.Transparent, fade * .4f / h to Color.Black.copy(alpha = .25f), fade / h to Color.Black,
                                     1f to Color.Black, startY = -fade, endY = size.height,
                                 ),
                                 topLeft = Offset(0f, -fade), size = Size(size.width, h),
@@ -364,6 +371,7 @@ private fun Tabs(nav: Nav, item: Modifier, rail: Boolean = false) {
     fun tab(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) =
         if (rail) RailItem(label, icon, selected, onClick) else TabItem(label, icon, selected, item, onClick)
     tab("Home", if (tab == Route.Home) Icons.Rounded.Home else Icons.Outlined.Home, tab == Route.Home) { nav.tab(Route.Home) }
+    if (nav.discovery) tab("Discover", Icons.Rounded.Explore, tab == Route.Discover) { nav.tab(Route.Discover) }
     tab("Search", Icons.Rounded.Search, tab == Route.Search) { nav.tab(Route.Search) }
     tab("Your Library", if (tab == Route.Library) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic, tab == Route.Library) { nav.tab(Route.Library) }
 }

@@ -30,7 +30,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -39,14 +41,15 @@ import okhttp3.Request
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 import java.io.File
+import java.io.InterruptedIOException
 import java.nio.file.Files
 import xyz.yuuki.navidroid.ui.coverRequest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Song URIs are resolved against whichever endpoint is active when the bytes are actually fetched. */
-fun songUri(id: String, downloadBitrate: Int? = null): Uri =
-    Uri.parse("navidroid://song/$id" + (downloadBitrate?.let { "?dl=$it" } ?: ""))
+fun songUri(id: String, downloadBitrate: Int? = null, external: Boolean = false): Uri =
+    Uri.parse("navidroid://song/$id" + (downloadBitrate?.let { "?dl=$it" } ?: if (external) "?external=1" else ""))
 
 data class Pin(val kind: Kind, val id: String) {
     override fun toString() = "$kind:$id"
@@ -90,7 +93,10 @@ class Offline(private val app: App) {
 
     private val upstream = ResolvingDataSource.Factory(
         // The API's client: songs reuse its warm connections instead of a fresh TCP and TLS handshake each.
-        OkHttpDataSource.Factory(app.api.http),
+        OkHttpDataSource.Factory(app.api.http).setContentTypePredicate { type ->
+            // Subsonic can return a JSON or XML error with HTTP 200. Never cache it as audio.
+            type == null || !type.contains("json", true) && !type.contains("xml", true) && !type.startsWith("text/", true)
+        },
     ) { spec ->
         val u = spec.uri
         if (u.scheme != "navidroid") spec
@@ -106,7 +112,12 @@ class Offline(private val app: App) {
      */
     private val streamed = CacheDataSource.Factory()
         .setCache(streamCache)
-        .setCacheKeyFactory { spec -> (spec.key ?: spec.uri.toString()).let { id -> compactKey(id).takeIf(::isWhole) ?: "$id@${app.streamBitrate}mp3" } }
+        .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+        .setCacheKeyFactory { spec ->
+            val id = spec.key ?: spec.uri.toString()
+            if (spec.uri.getQueryParameter("external") != null) "$id@stream"
+            else compactKey(id).takeIf(::isWhole) ?: "$id@${app.streamBitrate}mp3"
+        }
         .setUpstreamDataSourceFactory(upstream)
 
     private val compacted = CacheDataSource.Factory().setCache(streamCache).setUpstreamDataSourceFactory(upstream)
@@ -144,18 +155,38 @@ class Offline(private val app: App) {
     }
 
     /** Reads downloaded songs from disk, then songs already streamed or preloaded, and streams the rest. */
-    val playback: CacheDataSource.Factory = CacheDataSource.Factory()
+    private val cached = CacheDataSource.Factory()
         .setCache(cache)
         .setUpstreamDataSourceFactory(streamed)
         .setCacheWriteDataSinkFactory(null)
 
+    private val allowedStreams = MutableStateFlow<Set<String>>(emptySet())
+
+    // Media3 can buffer several short tracks inside its five-minute window. Wait on its loader
+    // thread before taking a cache lock, so skipping can cancel the wait and the next preload can run.
+    val playback = ResolvingDataSource.Factory(cached) { spec ->
+        val uri = spec.uri
+        if (uri.getQueryParameter("external") != null) {
+            val id = uri.lastPathSegment
+            try {
+                runBlocking { allowedStreams.first { id in it } }
+            } catch (_: InterruptedException) {
+                throw InterruptedIOException("Playback changed")
+            }
+        }
+        spec
+    }
+
     private var preloading: Pair<String, CacheWriter>? = null
 
     /** Fetches [song] into the stream cache in the background, so skipping to it starts instantly, even offline. */
-    fun preload(song: Song?) {
-        if (song == null || song.id == preloading?.first || isDownloaded(song.id)) return
+    fun preload(currentId: String?, song: Song?) {
+        allowedStreams.value = setOfNotNull(currentId, song?.id)
+        if (song != null && song.id == preloading?.first) return
         preloading?.second?.cancel()
-        val writer = CacheWriter(streamed.createDataSource(), DataSpec.Builder().setUri(songUri(song.id)).setKey(song.id).build(), null, null)
+        preloading = null
+        if (song == null || isDownloaded(song.id)) return
+        val writer = CacheWriter(streamed.createDataSource(), DataSpec.Builder().setUri(songUri(song.id, external = song.isExternal)).setKey(song.id).build(), null, null)
         preloading = song.id to writer
         app.scope.launch(Dispatchers.IO) { runCatching { writer.cache() } }
         // The notification, mini player and full player covers.
@@ -173,7 +204,7 @@ class Offline(private val app: App) {
     fun warm(songs: List<Song>) {
         val gen = ++warmGen
         warming?.cancel()
-        val todo = songs.take(5).filterNot { isDownloaded(it.id) }
+        val todo = songs.take(5).filterNot { it.isExternal || isDownloaded(it.id) }
         app.scope.launch(Dispatchers.IO) {
             for (s in todo) {
                 val w = CacheWriter(streamed.createDataSource(), DataSpec.Builder().setUri(songUri(s.id)).setKey(s.id).setLength(512 * 1024).build(), null, null)
@@ -300,7 +331,7 @@ class Offline(private val app: App) {
             fresh?.let(::saveSnapshot)
             (fresh ?: snapshot(p.kind, p.id).also { complete = false })
         }
-        collections.forEach { c -> c.songs.forEach { want.putIfAbsent(it.id, it) } }
+        collections.forEach { c -> c.songs.filterNot { it.isExternal }.forEach { want.putIfAbsent(it.id, it) } }
 
         ready.await()
         val pref = app.prefs.downloadBitrate

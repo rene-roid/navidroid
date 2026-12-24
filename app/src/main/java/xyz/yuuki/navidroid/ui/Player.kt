@@ -68,6 +68,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -146,6 +147,7 @@ class PlayerState(val c: MediaController) : Player.Listener {
 
     /** Wants to play but is still fetching audio. */
     var loading by mutableStateOf(false)
+    var failed by mutableStateOf(false)
     var shuffle by mutableStateOf(false)
     var repeat by mutableStateOf(Player.REPEAT_MODE_OFF)
     var from by mutableStateOf<String?>(null)
@@ -166,6 +168,7 @@ class PlayerState(val c: MediaController) : Player.Listener {
     override fun onEvents(player: Player, events: Player.Events) = sync(events)
 
     private fun sync(events: Player.Events?) {
+        failed = c.playerError != null
         isPlaying = c.isPlaying
         loading = c.playWhenReady && c.playbackState == Player.STATE_BUFFERING
         shuffle = c.shuffleModeEnabled
@@ -199,10 +202,11 @@ class PlayerState(val c: MediaController) : Player.Listener {
 
     fun play(songs: List<Song>, start: Int = 0, shuffled: Boolean = false, from: String? = null, radio: Boolean = false) {
         if (songs.isEmpty()) return
+        val index = if (shuffled) songs.indices.random() else start
         c.shuffleModeEnabled = shuffled
         // Before the songs, so the service knows what kind of queue they are when they arrive.
         c.playlistMetadata = MediaMetadata.Builder().setTitle(from).setExtras(Bundle().apply { putBoolean("radio", radio) }).build()
-        c.setMediaItems(songs.map { it.toMediaItem() }, if (shuffled) songs.indices.random() else start, 0)
+        c.setMediaItems(songs.map { it.toMediaItem() }, index, 0)
         c.prepare()
         c.play()
     }
@@ -210,8 +214,9 @@ class PlayerState(val c: MediaController) : Player.Listener {
     /** Plays [seed] at once; the service then queues songs like it behind it, and drops them if something else got started meanwhile. */
     fun playRadio(seed: Song, from: String = "${seed.title} Radio") = play(listOf(seed), from = from, radio = true)
 
-    /** Highest index first, so the rest keep theirs while going. */
-    fun remove(items: List<Queued>) = items.map { it.index }.sortedDescending().forEach(c::removeMediaItem)
+    fun clearQueue(onlyAuto: Boolean = false) {
+        c.sendCustomCommand(Playback.CLEAR, Bundle().apply { putBoolean("auto", onlyAuto) })
+    }
 
     fun queue() = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).song }
 
@@ -233,7 +238,16 @@ class PlayerState(val c: MediaController) : Player.Listener {
         }
     }
 
-    fun toggle() = if (c.isPlaying) c.pause() else {
+    fun skip(next: Boolean) {
+        val retry = failed
+        if (next) c.seekToNext() else c.seekToPrevious()
+        if (retry) {
+            c.prepare()
+            c.play()
+        }
+    }
+
+    fun toggle() = if (c.isPlaying || loading) c.pause() else {
         if (c.playbackState == Player.STATE_IDLE) c.prepare()
         c.play()
     }
@@ -263,6 +277,15 @@ private fun rememberPosition(p: PlayerState, everyMs: Long = 250): Long {
 }
 
 @Composable
+private fun PlayerSubtitle(p: PlayerState, song: Song) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!p.failed) ServerMark(song)
+        Text(if (p.failed) "Can't play · Tap play to retry" else song.artist, style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = .85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 fun MiniPlayer(p: PlayerState, onOpen: () -> Unit) {
     val song = p.song ?: return
     val color = rememberCoverColor(song.coverArt, Elevated)
@@ -275,9 +298,9 @@ fun MiniPlayer(p: PlayerState, onOpen: () -> Unit) {
             Cover(song.coverArt, 120, Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.basicMarquee())
-                Text(song.artist, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PlayerSubtitle(p, song)
             }
-            IconButton({ Likes.toggle(song) }) {
+            if (song.isExternal) SaveButton(song, 24.dp) else IconButton({ Likes.toggle(song) }) {
                 val liked = Likes.isLiked(song)
                 if (liked) LikedHeart(Modifier.size(24.dp), "Unlike") else Icon(Icons.Rounded.FavoriteBorder, "Like", tint = Color.White)
             }
@@ -306,6 +329,8 @@ fun NowPlaying(p: PlayerState, onClose: () -> Unit) {
 
     val list = rememberLazyListState()
     val queue = rememberQueueUi(p, list)
+    val scope = rememberCoroutineScope()
+    val queueIndex = if (lyricsFirst || lyrics.data == null) 6 else 7
 
     Box(Modifier.fillMaxSize().then(rememberPullToClose(onClose))) {
         Aurora(song.coverArt, null, modifier = Modifier.fillMaxSize(), plain = color)
@@ -316,6 +341,9 @@ fun NowPlaying(p: PlayerState, onClose: () -> Unit) {
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp, color = Color.White.copy(alpha = .8f))
                         Text(p.from ?: song.album, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton({ scope.launch { list.animateScrollToItem(queueIndex) } }) {
+                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Show queue")
                     }
                     PlayerMenu(p, song)
                 }
@@ -334,7 +362,7 @@ fun NowPlaying(p: PlayerState, onClose: () -> Unit) {
             item("controls") { if (large) Controls(p, play = 92.dp, skip = 56.dp, side = 34.dp) else Controls(p) }
             item("jam") { JamPill(Modifier.padding(top = 4.dp)) }
             if (!lyricsFirst) lyrics.data?.let { l -> item("lyrics") { LyricsCard(p, l, pos, color) } }
-            if (p.upNext.isNotEmpty() || p.history.isNotEmpty()) item("next") { QueueHeader(queue, Modifier.padding(start = 24.dp, top = 28.dp, end = 8.dp), MaterialTheme.typography.titleLarge) }
+            item("next") { QueueHeader(queue, Modifier.padding(start = 24.dp, top = 28.dp, end = 8.dp), MaterialTheme.typography.titleLarge) }
             queue(queue, start = 24.dp)
             item("bottom") {
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -359,7 +387,7 @@ private fun QueueHeader(ui: QueueUi, modifier: Modifier, style: TextStyle) {
         Box {
             IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Queue options", tint = Sub) }
             DropdownMenu(open, { open = false }, containerColor = Elevated) {
-                DropdownMenuItem({ Text("Clear queue") }, { open = false; p.remove(p.upNext) }, enabled = p.upNext.isNotEmpty())
+                DropdownMenuItem({ Text("Clear queue") }, { open = false; p.clearQueue() }, enabled = p.upNext.isNotEmpty())
                 DropdownMenuItem({ Text("Save queue as playlist") }, { open = false; saving = p.queue() })
                 DropdownMenuItem({ Text(if (Jam.session.collectAsState().value == null) "Start a Jam" else "Jam settings") }, { open = false; jam = true })
             }
@@ -462,6 +490,7 @@ private fun LazyListScope.queue(ui: QueueUi, start: Dp, cover: Dp = 44.dp) {
         return
     }
     val rows = ui.rows
+    if (rows.isEmpty()) item { Hint("Nothing queued yet") }
     val keys = queueKeys(rows)
     itemsIndexed(rows, key = { n, _ -> keys[n] }) { n, q ->
         val key = keys[n]
@@ -475,7 +504,7 @@ private fun LazyListScope.queue(ui: QueueUi, start: Dp, cover: Dp = 44.dp) {
                     if (q.auto.isEmpty()) "Autoplay" else "Autoplay · songs like ${q.auto}", style = MaterialTheme.typography.labelLarge, color = Sub,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
-                TextButton({ p.remove(p.upNext.filter { it.auto != null }) }) { Text("Clear", color = Sub) }
+                TextButton({ p.clearQueue(onlyAuto = true) }) { Text("Clear", color = Sub) }
             }
             QueueRow(p, q, start, cover, if (held) Modifier.background(Color.White.copy(alpha = .12f)) else Modifier) {
                 IconButton({ p.c.removeMediaItem(q.index) }) { Icon(Icons.Rounded.Close, "Remove", tint = Sub) }
@@ -506,14 +535,18 @@ private fun LazyListScope.queue(ui: QueueUi, start: Dp, cover: Dp = 44.dp) {
 @Composable
 private fun QueueRow(p: PlayerState, q: Queued, start: Dp, cover: Dp, modifier: Modifier, trailing: @Composable () -> Unit) {
     Row(
-        modifier.fillMaxWidth().clickable { p.c.seekTo(q.index, 0); p.c.play() }.padding(start = start, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().clickable { p.c.seekTo(q.index, 0); if (p.c.playbackState == Player.STATE_IDLE) p.c.prepare(); p.c.play() }.padding(start = start, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Cover(q.song.coverArt, 120, Modifier.size(cover))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(q.song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (q.jam != null) "${q.song.artist} · Added by ${q.jam}" else q.song.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ServerMark(q.song)
+                Text(if (q.jam != null) "${q.song.artist} · Added by ${q.jam}" else q.song.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
+        SongMenu(q.song)
         trailing()
     }
 }
@@ -579,6 +612,15 @@ private fun PickSheet(title: String, note: String, options: List<String>, picked
 }
 
 @Composable
+private fun PlaybackStatus(song: Song) {
+    val player = LocalPlayer.current ?: return
+    if (player.failed) {
+        Text("Couldn't play this song · Retry", Modifier.clickable { player.toggle() }.padding(vertical = 6.dp),
+            color = Color.White, style = MaterialTheme.typography.labelLarge)
+    } else ServerMark(song, full = true)
+}
+
+@Composable
 private fun SongInfo(song: Song, large: Boolean = false, cover: Boolean = false, onArtist: () -> Unit) = Row(
     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = if (cover) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -593,9 +635,10 @@ private fun SongInfo(song: Song, large: Boolean = false, cover: Boolean = false,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clickable(enabled = song.artistId != null, onClick = onArtist),
         )
+        PlaybackStatus(song)
     }
     val heart = if (large) 38.dp else 28.dp
-    IconButton({ Likes.toggle(song) }, Modifier.size(heart + 20.dp)) {
+    if (song.isExternal) SaveButton(song, heart) else IconButton({ Likes.toggle(song) }, Modifier.size(heart + 20.dp)) {
         val liked = Likes.isLiked(song)
         if (liked) LikedHeart(Modifier.size(heart), "Unlike") else Icon(Icons.Rounded.FavoriteBorder, "Like", Modifier.size(heart), tint = Color.White)
     }
@@ -705,10 +748,11 @@ fun DockedPlayer(p: PlayerState, modifier: Modifier = Modifier) {
                     song.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(enabled = song.artistId != null) { goToArtist(song) },
                 )
+                PlaybackStatus(song)
             }
             // Side by side on a tablet, where the head is only as tall as its small cover.
             val actions = @Composable {
-                HeartButton(Likes.isLiked(song), 24.dp) { Likes.toggle(song) }
+                if (song.isExternal) SaveButton(song, 24.dp) else HeartButton(Likes.isLiked(song), 24.dp) { Likes.toggle(song) }
                 PlayerMenu(p, song)
             }
             if (tablet) Row { actions() } else Column { actions() }
@@ -776,7 +820,7 @@ fun DockedPlayer(p: PlayerState, modifier: Modifier = Modifier) {
                 Cover(song.coverArt, 120, Modifier.size(48.dp).swipeToSkip(p, song), RoundedCornerShape(8.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.basicMarquee())
-                    Text(song.artist, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    PlayerSubtitle(p, song)
                 }
                 PlayPause(p, 40.dp)
                 SkipButton(p, next = true, 30.dp)
@@ -808,9 +852,9 @@ fun PlayerBar(p: PlayerState, onOpen: () -> Unit, modifier: Modifier = Modifier)
             Cover(song.coverArt, 120, Modifier.size(60.dp).swipeToSkip(p, song), RoundedCornerShape(10.dp))
             Column(Modifier.width(190.dp).padding(start = 14.dp)) {
                 Text(song.title, style = MaterialTheme.typography.titleSmall, fontSize = 15.sp, maxLines = 1, modifier = Modifier.basicMarquee())
-                Text(song.artist, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PlayerSubtitle(p, song)
             }
-            HeartButton(Likes.isLiked(song), 24.dp) { Likes.toggle(song) }
+            if (song.isExternal) SaveButton(song, 24.dp) else HeartButton(Likes.isLiked(song), 24.dp) { Likes.toggle(song) }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Controls(p, play = 48.dp, inset = 0.dp, vertical = 0.dp, modifier = Modifier.widthIn(max = 340.dp)) }
         }
         Progress(p, song, pos, Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp))
@@ -842,7 +886,7 @@ private fun LyricLines(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long,
                 color = when {
                     !l.synced || i == current -> Color.White
                     i < current -> Color.White.copy(alpha = .65f)
-                    else -> Color.White.copy(alpha = .4f)
+                    else -> Color.White.copy(alpha = .8f)
                 },
                 modifier = Modifier.fillMaxWidth().clickable(enabled = l.synced) { p.c.seekTo(line.ms) }.padding(vertical = 4.dp),
             )
@@ -921,7 +965,7 @@ private fun RepeatButton(p: PlayerState, size: Dp = 24.dp) = IconButton(p::cycle
 }
 
 @Composable
-private fun SkipButton(p: PlayerState, next: Boolean, icon: Dp) = IconButton({ if (next) p.c.seekToNext() else p.c.seekToPrevious() }, Modifier.size(maxOf(56.dp, icon + 16.dp))) {
+private fun SkipButton(p: PlayerState, next: Boolean, icon: Dp) = IconButton({ p.skip(next) }, Modifier.size(maxOf(56.dp, icon + 16.dp))) {
     Icon(if (next) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious, if (next) "Next" else "Previous", Modifier.size(icon))
 }
 
@@ -938,7 +982,7 @@ private fun LyricsCard(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long,
     LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 2).coerceAtLeast(0)) }
     Column(
         Modifier.padding(horizontal = 16.dp, vertical = 20.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .background(lerp(color, Color.White, .12f)).padding(16.dp),
+            .background(lerp(color, Color.Black, .45f)).padding(16.dp),
     ) {
         Text("Lyrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W700)
         Spacer(Modifier.height(12.dp))
@@ -951,7 +995,7 @@ private fun LyricsCard(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long,
                         !l.synced -> Color.White
                         i == current -> Color.White
                         i < current -> Color.White.copy(alpha = .55f)
-                        else -> Color.Black.copy(alpha = .55f)
+                        else -> Color.White.copy(alpha = .8f)
                     },
                     modifier = Modifier.fillMaxWidth().clickable(enabled = l.synced) { p.c.seekTo(line.ms) }.padding(vertical = 5.dp),
                 )

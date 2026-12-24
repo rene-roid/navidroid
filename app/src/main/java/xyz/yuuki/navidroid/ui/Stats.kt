@@ -110,7 +110,7 @@ fun StatsScreen() {
             if (s.songs.isNotEmpty()) item {
                 StatCard(5, Modifier.fillMaxWidth()) {
                     Big("Top songs", "Most played")
-                    s.songs.forEachIndexed { i, song -> RankRow(i + 1, song.coverArt, song.title, "${song.artist} • ${plays(song.playCount)}", false) { player?.play(s.songs, from = "Your top songs") } }
+                    s.songs.forEachIndexed { i, song -> RankRow(i + 1, song.coverArt, song.title, "${song.artist} • ${plays(song.playCount)}", false) { player?.play(s.songs, i, from = "Your top songs") } }
                 }
             }
             if (s.discovered.isNotEmpty()) item {
