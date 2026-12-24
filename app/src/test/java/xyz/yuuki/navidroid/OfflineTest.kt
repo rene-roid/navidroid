@@ -92,6 +92,33 @@ class OfflineTest : ServerTest() {
     private fun downloads() = offline.states.value.keys
 
     @Test
+    fun whatIsPinnedDuringASyncDownloadsToo() {
+        val covers = CountDownLatch(1)
+        on("getCoverArt") { covers.await(5, TimeUnit.SECONDS); cover(it["id"]!!) }
+        on("getPlaylist") { ok(playlistJson(it["id"]!!, if (it["id"] == "a") "1" else "2")) }
+        offline.pin(playlist("a", "1"))
+        until("the first sync to reach the covers") { asked.any { it.method == "getCoverArt" } }
+        offline.pin(playlist("b", "2"))
+        covers.countDown()
+        until("both to be queued") { downloads() == setOf("1", "2") }
+    }
+
+    @Test
+    fun whatIsUnpinnedDuringASyncStaysGone() {
+        val slow = CountDownLatch(1)
+        on("getPlaylist") { slow.await(5, TimeUnit.SECONDS); ok(playlistJson("a", "1")) }
+        offline.pin(playlist("a", "1"))
+        until("the sync to ask") { asked.any { it.method == "getPlaylist" } }
+        offline.unpinAll()
+        slow.countDown()
+        settled()
+        Thread.sleep(200)
+        settled()
+        assertEquals(null, offline.snapshot(Kind.Playlist, "a"))
+        assertEquals(emptySet<String>(), downloads())
+    }
+
+    @Test
     fun clearingTheSongCacheWhileOnePlaysDoesNotChangeItsQuality() {
         app.prefs.streamBitrateMobile = 0
         app.prefs.streamBitrateWifi = 0
@@ -100,5 +127,15 @@ class OfflineTest : ServerTest() {
         app.prefs.streamBitrateMobile = 96
         app.prefs.streamBitrateWifi = 96
         assertEquals(setOf(1.toByte()), ends { offline.clearStreamCache() })
+    }
+
+    @Test
+    fun whatIsPinnedAgainWhileItIsBeingRemovedComesBack() {
+        on("getPlaylist") { ok(playlistJson("a", "1")) }
+        until("the downloads to be read") { offline.manager.isInitialized }
+        // A long playlist takes a while to go, song by song.
+        offline.states.value = mapOf("1" to Download.STATE_REMOVING)
+        offline.pin(playlist("a", "1"))
+        until("it to be queued anew") { offline.manager.currentDownloads.any { it.request.id == "1" } }
     }
 }

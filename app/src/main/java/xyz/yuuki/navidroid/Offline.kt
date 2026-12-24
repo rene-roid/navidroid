@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.system.Os
+import android.util.Log
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.media3.common.C
@@ -322,32 +323,43 @@ class Offline(private val app: App) {
     fun isPinned(kind: Kind, id: String) = pins.value.contains(Pin(kind, id))
 
     fun pin(vararg cs: Collection) {
-        cs.forEach(::saveSnapshot)
-        setPins(pins.value + cs.map { Pin(it.kind, it.id) })
-        sync()
+        // Writing out a long playlist takes a moment, and this is called by a tap.
+        app.scope.launch(Dispatchers.IO) {
+            cs.forEach { snapshotFile(it.kind, it.id).save(it.toJson().toString()) }
+            setPins { pins -> pins + cs.map { Pin(it.kind, it.id) } }
+            sync()
+        }
     }
 
     fun unpin(kind: Kind, id: String) {
-        setPins(pins.value - Pin(kind, id))
-        File(snapshots, "$kind-$id.json").delete()
+        setPins { it - Pin(kind, id) }
+        snapshotFile(kind, id).delete()
         sync()
     }
 
     fun unpinAll() {
-        setPins(emptyList())
+        setPins { emptyList() }
         snapshots.listFiles()?.forEach { it.delete() }
         DownloadService.sendRemoveAllDownloads(app, DownloadSvc::class.java, false)
     }
 
-    private fun setPins(list: List<Pin>) {
-        pins.value = list.distinct()
+    private fun setPins(change: (List<Pin>) -> List<Pin>) = synchronized(pins) {
+        pins.value = change(pins.value).distinct()
         app.prefs.pins = pins.value.map { it.toString() }
     }
 
-    fun snapshot(kind: Kind, id: String): Collection? =
-        File(snapshots, "$kind-$id.json").takeIf { it.exists() }?.let { runCatching { Collection.from(JSONObject(it.readText())) }.getOrNull() }
+    private fun snapshotFile(kind: Kind, id: String) = File(snapshots, "$kind-$id.json")
 
-    private fun saveSnapshot(c: Collection) = File(snapshots, "${c.kind}-${c.id}.json").save(c.toJson().toString())
+    fun snapshot(kind: Kind, id: String): Collection? =
+        snapshotFile(kind, id).takeIf { it.exists() }?.let { runCatching { Collection.from(JSONObject(it.readText())) }.getOrNull() }
+
+    /** Brings the snapshot of a pinned collection up to date. */
+    private fun saveSnapshot(c: Collection) {
+        val f = snapshotFile(c.kind, c.id)
+        f.save(c.toJson().toString())
+        // Unpinned while this was on its way, which deleted the one before.
+        if (!isPinned(c.kind, c.id)) f.delete()
+    }
 
     fun pause() = DownloadService.sendPauseDownloads(app, DownloadSvc::class.java, false)
     fun resume() = DownloadService.sendResumeDownloads(app, DownloadSvc::class.java, false)
@@ -361,14 +373,24 @@ class Offline(private val app: App) {
         else DownloadService.start(app, DownloadSvc::class.java)
     }
 
+    /** Something was pinned, unpinned or set differently since the sync now running looked, so another has to follow it. */
+    @Volatile private var again = false
+
     fun sync() {
-        if (!syncing.compareAndSet(false, true)) return
+        synchronized(syncing) {
+            again = true
+            if (syncing.value) return
+            syncing.value = true
+        }
         app.scope.launch {
-            try {
-                doSync()
-            } finally {
-                syncing.value = false
-            }
+            while (nextSync()) runCatching { doSync() }.onFailure { Log.w("navidroid", "sync", it) }
+        }
+    }
+
+    private fun nextSync() = synchronized(syncing) {
+        again.also {
+            syncing.value = it
+            again = false
         }
     }
 
@@ -380,10 +402,12 @@ class Offline(private val app: App) {
         // Unreachable server: leave the pins as they are rather than drop every mix.
         if (prefs.keepMixes) want += (runCatching { app.api.playlists() }.getOrNull() ?: return).filter { it.mix?.kind in DAILY_MIX_KINDS }.map { Pin(Kind.Playlist, it.id) }
         val tracked = prefs.autoPins.map(Pin::parse)
-        val (next, nextTracked) = autoPinPlan(pins.value, tracked, want)
-        (pins.value - next.toSet()).forEach { File(snapshots, "${it.kind}-${it.id}.json").delete() }
-        prefs.autoPins = nextTracked.map { it.toString() }
-        if (next != pins.value) setPins(next)
+        setPins { pins ->
+            val (next, nextTracked) = autoPinPlan(pins, tracked, want)
+            (pins - next.toSet()).forEach { snapshotFile(it.kind, it.id).delete() }
+            prefs.autoPins = nextTracked.map { it.toString() }
+            next
+        }
     }
 
     private suspend fun doSync() {
@@ -393,7 +417,7 @@ class Offline(private val app: App) {
         val gate = Semaphore(4)
         val collections = coroutineScope {
             pins.value.map { p -> async { p to gate.withPermit { runCatching { app.api.collection(p.kind, p.id) }.getOrNull() } } }.awaitAll()
-        }.mapNotNull { (p, fresh) ->
+        }.filter { (p, _) -> p in pins.value }.mapNotNull { (p, fresh) ->
             fresh?.let(::saveSnapshot)
             (fresh ?: snapshot(p.kind, p.id).also { complete = false })
         }
@@ -411,11 +435,14 @@ class Offline(private val app: App) {
         }.toSet()
         // Straight to the manager this service runs, then one start, rather than a service intent per song.
         withContext(Dispatchers.Main) {
+            // Everything was removed while the server was answering.
+            if (pins.value.isEmpty()) want.clear()
             val have = states.value
             var changed = false
             for (song in want.values) {
                 val s = have[song.id]
-                if (s == null || s == Download.STATE_FAILED || song.id in stale) {
+                // One on its way out, as after unpinning and pinning again, downloads anew once it is gone.
+                if (s == null || s == Download.STATE_FAILED || s == Download.STATE_REMOVING || song.id in stale) {
                     // Removing first makes the manager wipe the old bytes before downloading again.
                     if (song.id in stale) manager.removeDownload(song.id)
                     val req = DownloadRequest.Builder(song.id, songUri(song.id, br(song)))
@@ -436,7 +463,8 @@ class Offline(private val app: App) {
         val coverIds = (collections.map { it.coverArt } + want.values.map { it.coverArt }).filterNotNull().distinct()
         coroutineScope {
             coverIds.filter { !coverFile(it).exists() }.map { id ->
-                async(Dispatchers.IO) { gate.withPermit { runCatching { fetchCover(id) } } }
+                // Songs waiting for the next sync go before the covers of this one.
+                async(Dispatchers.IO) { gate.withPermit { if (!again) runCatching { fetchCover(id) } } }
             }.awaitAll()
         }
         if (app.api.online.value) app.prefs.lastSync = System.currentTimeMillis()
