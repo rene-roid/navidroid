@@ -47,7 +47,8 @@ import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.LibraryState
 import xyz.yuuki.navidroid.Playlist
 import xyz.yuuki.navidroid.Song
-import xyz.yuuki.navidroid.outsideSongs
+import xyz.yuuki.navidroid.hasNightcoreGenre
+import xyz.yuuki.navidroid.radioSeed
 import xyz.yuuki.navidroid.weekly
 
 @Composable
@@ -84,16 +85,19 @@ fun DiscoverScreen() {
     val preview = weekly?.takeIf { first == null && !seeds.loading }?.let {
         rememberLoad("c:Playlist:${it.id}") { api.collection(Kind.Playlist, it.id) }
     }
-    val picks = first?.let { rememberLoad("outside:${it.id}") { api.outsideRadio(it.id) } }
-    val songs = outsideSongs(picks?.data.orEmpty(), emptySet()).filter { Saves.state(it) != LibraryState.Saved }
+    val picks = first?.let { rememberLoad("outside:${it.radioSeed}") { api.outsideRadio(it.radioSeed) } }
+    val songs = picks?.data.orEmpty().filter { Saves.state(it) != LibraryState.Saved }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val seed = radios.find { it.id == selected }
-    val station = if (seed != null && seed != first) rememberLoad("station:${seed.id}") { api.outsideRadio(seed.id) } else picks
+    val station = if (seed != null && seed != first) rememberLoad("station:${seed.radioSeed}") { api.outsideRadio(seed.radioSeed) } else picks
     LaunchedEffect(seed, station?.loading) {
         if (seed == null || station == null || station.loading) return@LaunchedEffect
-        val tracks = outsideSongs(station.data.orEmpty(), emptySet()).filter { Saves.state(it) != LibraryState.Saved }
-        if (tracks.isEmpty()) toast("Couldn't start this radio. Try again.")
-        else player?.play(tracks, from = "${seed.title} Radio")
+        val tracks = station.data.orEmpty().filter { Saves.state(it) != LibraryState.Saved }
+        when {
+            tracks.isNotEmpty() -> player?.play(tracks, from = "${seed.title} Radio", radioSeed = seed)
+            seed.hasNightcoreGenre && station.error == null -> toast("No new Nightcore versions found.")
+            else -> toast("Couldn't start this radio. Try again.")
+        }
         selected = null
     }
     val list = rememberLazyListState()
@@ -129,7 +133,12 @@ fun DiscoverScreen() {
                     Text(first.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            items(songs, key = { it.id }) { song -> TrackRow(song, { player?.playRadio(song) }) }
+            items(songs, key = { it.id }) { song ->
+                TrackRow(song, {
+                    if (first.hasNightcoreGenre) player?.play(listOf(song), from = "${first.title} Radio", radioSeed = first)
+                    else player?.playRadio(song)
+                })
+            }
         }
         if (seeds.loading && radios.isEmpty() || picks?.loading == true && songs.isEmpty()) item { Loading() }
         else if (seeds.error != null || picks?.error != null || playlists.error != null || preview?.error != null) item { ErrorText("Couldn't load all recommendations. Tap refresh to try again.") }

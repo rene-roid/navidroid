@@ -1,5 +1,9 @@
 package xyz.yuuki.navidroid
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 
 val Playlist.weekly get() = comment.startsWith(WEEKLY_PREFIX)
@@ -40,13 +44,79 @@ fun Song.libraryState(job: Acquisition?) =
 fun outsideSongs(songs: List<Song>, exclude: Set<String>) =
     songs.filter { it.isExternal && it.id !in exclude }.distinctBy { it.id }
 
+private const val NIGHTCORE = "Nightcore"
+
+private fun String.hasNightcoreTag() = split(';', ',', '/', '|').any { it.trim().equals(NIGHTCORE, ignoreCase = true) }
+
+private val nightcoreCredit = Regex("night[ -]?core", RegexOption.IGNORE_CASE)
+
+val Song.hasNightcoreGenre get() = genre?.hasNightcoreTag() == true || genres.any { it.hasNightcoreTag() }
+val Song.radioSeed get() = RadioSeed(id, hasNightcoreGenre, artist)
+
+// Octo's outside tracks have no genre. A version credit can qualify a result, never a seed.
+private fun Song.isNightcoreVersion() = if (isExternal) {
+    nightcoreCredit.containsMatchIn(title) || nightcoreCredit.containsMatchIn(artist) ||
+        artists.any { nightcoreCredit.containsMatchIn(it.second) }
+} else hasNightcoreGenre
+
+data class RadioSeed(val id: String, val nightcoreOnly: Boolean, val artist: String) {
+    val requiredGenre get() = NIGHTCORE.takeIf { nightcoreOnly }
+
+    fun related(songs: List<Song>) = if (nightcoreOnly) songs.filter { it.isNightcoreVersion() } else songs
+
+    val versionQuery: String? get() {
+        if (!nightcoreOnly) return null
+        val name = artistNames(artist).firstOrNull { !nightcoreCredit.matches(it) && it != "Unknown artist" }
+        return name?.let { "nightcore $it" }
+    }
+
+    suspend fun outsidePicks(similar: List<Song>, search: suspend (String) -> List<Song>): List<Song> {
+        val matches = outsideSongs(related(similar), setOf(id))
+        val query = versionQuery ?: return matches
+        if (matches.size >= 25) return matches
+        val results = try {
+            search(query)
+        } catch (e: Exception) {
+            if (e is CancellationException || matches.isEmpty()) throw e
+            return matches
+        }
+        val more = outsideSongs(related(results), matches.mapTo(mutableSetOf(id)) { it.id })
+        return (matches + more).take(25)
+    }
+}
+
+/** The current song governs the whole batch. Older songs constrain only their own contributions. */
+suspend fun autoplayPicks(
+    seeds: List<RadioSeed>,
+    exclude: Set<String>,
+    similar: suspend (String) -> List<Song>,
+    random: suspend (String?) -> List<Song>,
+): List<Song> = coroutineScope {
+    val current = seeds.firstOrNull() ?: return@coroutineScope emptyList()
+    fun eligible(songs: List<Song>) = current.related(songs).filter { it.id !in exclude }.distinctBy { it.id }
+    val picks = seeds.map { seed ->
+        async {
+            val songs = runCatching { similar(seed.id) }.getOrElse {
+                if (it is CancellationException) throw it
+                emptyList()
+            }
+            seed.related(songs)
+        }
+    }.awaitAll().flatten()
+    eligible(picks).ifEmpty { eligible(random(current.requiredGenre)) }
+}
+
 /** Only automatic transitions count. A manual skip or a failed stream must never change the seed. */
-class DiscoveryRadio(private val first: String) {
-    private var completed: String? = null
+class DiscoveryRadio(first: RadioSeed) {
+    private val nightcoreOnly = first.nightcoreOnly
+    private var latest = first
 
-    fun finished(id: String) { completed = id }
+    fun finished(seed: RadioSeed) { latest = seed }
 
-    fun seed(remaining: Int): String? = (completed ?: first).takeIf { remaining in 0..5 }
+    fun seed(remaining: Int): RadioSeed? {
+        if (remaining !in 0..5) return null
+        return latest.copy(nightcoreOnly = nightcoreOnly)
+    }
 }
 
 /** Remove contiguous runs from the end so earlier timeline indices stay valid, even with shuffle. */
@@ -87,5 +157,17 @@ enum class QueueMode {
     companion object {
         fun start(song: Song?) = if (song?.isExternal == true) Discovery else Standard
         fun restore(saved: String, song: Song?) = entries.firstOrNull { it.name == saved } ?: start(song)
+    }
+}
+
+/** A station keeps its starting genre rule. A regular queue uses each song's own tags for autoplay. */
+data class QueuePolicy(val mode: QueueMode, val nightcoreOnly: Boolean? = null) {
+    fun seed(song: Song) = RadioSeed(song.id, nightcoreOnly ?: song.hasNightcoreGenre, song.artist)
+
+    companion object {
+        fun restore(saved: JSONObject, song: Song?): QueuePolicy {
+            val mode = QueueMode.restore(saved.optString("mode"), song)
+            return QueuePolicy(mode, if (saved.isNull("nightcoreOnly")) null else saved.optBoolean("nightcoreOnly"))
+        }
     }
 }

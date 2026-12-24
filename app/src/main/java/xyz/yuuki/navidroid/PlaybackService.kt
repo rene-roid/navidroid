@@ -525,7 +525,8 @@ class PlaybackService : MediaLibraryService() {
             .put("position", player.currentPosition)
             .put("shuffle", player.shuffleModeEnabled)
             .put("repeat", player.repeatMode)
-            .put("mode", autoplay.mode.name)
+            .put("mode", autoplay.policy.mode.name)
+            .put("nightcoreOnly", autoplay.policy.nightcoreOnly)
             .put("from", player.playlistMetadata.title?.toString())
             .toString()
         scope.launch(Dispatchers.IO) { queueFile.writeText(json) }
@@ -538,7 +539,7 @@ class PlaybackService : MediaLibraryService() {
             if (songs.isEmpty() || player.mediaItemCount > 0) return@launch
             val index = o.optInt("index").coerceIn(0, songs.lastIndex)
             player.playlistMetadata = MediaMetadata.Builder().setTitle(o.s("from")).build()
-            autoplay.restoring = QueueMode.restore(o.optString("mode"), songs[index].song)
+            autoplay.restoring = QueuePolicy.restore(o, songs[index].song)
             player.setMediaItems(songs, index, o.optLong("position"))
             player.shuffleModeEnabled = o.optBoolean("shuffle")
             player.repeatMode = o.optInt("repeat")
@@ -580,14 +581,14 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
     private var asked: String? = null
     private var autos = 0
     private var discovery: DiscoveryRadio? = null
-    private var previous: String? = null
+    private var previous: RadioSeed? = null
     private var refill: Job? = null
-    var restoring: QueueMode? = null
-    var mode = QueueMode.Standard
+    var restoring: QueuePolicy? = null
+    var policy = QueuePolicy(QueueMode.Standard)
         private set
 
     fun stop() {
-        mode = QueueMode.Cleared
+        policy = QueuePolicy(QueueMode.Cleared)
         refill?.cancel()
         discovery = null
         asked = player.currentMediaItem?.mediaId
@@ -599,7 +600,7 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
             return
         }
         if (refill?.isActive == true) return
-        fun seed(): String? {
+        fun seed(): RadioSeed? {
             val order = player.playOrder()
             return radio.seed(order.lastIndex - order.indexOf(player.currentMediaItemIndex))
         }
@@ -607,14 +608,16 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
         refill = scope.launch {
             var wait = 5_000L
             while (isActive && discovery === radio && player.playWhenReady) {
-                val id = seed() ?: return@launch
-                val result = runCatching { App.it.api.outsideRadio(id) }.getOrDefault(emptyList())
-                if (!isActive || discovery !== radio || seed() == null || player.repeatMode != Player.REPEAT_MODE_OFF) return@launch
+                val requested = seed() ?: return@launch
+                val result = runCatching { App.it.api.outsideRadio(requested) }.getOrNull()
+                if (!isActive || discovery !== radio || player.repeatMode != Player.REPEAT_MODE_OFF) return@launch
+                if (seed() == null) return@launch
                 val n = player.mediaItemCount
                 val order = player.playOrder()
                 val recent = order.drop((order.indexOf(player.currentMediaItemIndex) - 50).coerceAtLeast(0))
                 val ids = recent.map { player.getMediaItemAt(it).mediaId }.toSet()
-                val songs = outsideSongs(result, ids)
+                val songs = outsideSongs(result.orEmpty(), ids)
+                if (requested.nightcoreOnly && result != null && songs.isEmpty()) return@launch
                 if (songs.isNotEmpty()) {
                     val ended = player.playbackState == Player.STATE_ENDED
                     player.insert(n, songs.map { it.toMediaItem(auto = "") })
@@ -633,18 +636,20 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
     // A new queue asks afresh, even when it ends in the song the old one did.
     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) previous?.let { discovery?.finished(it) }
-        previous = item?.mediaId
+        val song = item?.song
+        previous = song?.radioSeed
         if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
-        mode = restoring ?: QueueMode.start(item?.song)
+        val station = player.playlistMetadata.extras?.takeIf { it.getBoolean("radio") }
+        policy = restoring ?: QueuePolicy(QueueMode.start(song), station?.getBoolean("nightcoreOnly"))
         restoring = null
         refill?.cancel()
-        discovery = if (mode == QueueMode.Discovery && item != null) DiscoveryRadio(item.mediaId) else null
+        discovery = if (policy.mode == QueueMode.Discovery && song != null) DiscoveryRadio(policy.seed(song)) else null
         asked = null
         autos = 0
     }
 
     override fun onEvents(p: Player, events: Player.Events) {
-        if (mode == QueueMode.Cleared) return
+        if (policy.mode == QueueMode.Cleared) return
         discovery?.let {
             if (player.playbackState == Player.STATE_ENDED) previous?.let(it::finished)
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED,
@@ -667,14 +672,17 @@ private class Autoplay(private val player: ExoPlayer, private val scope: Corouti
         val shuffle = player.shuffleModeEnabled
         fun step(i: Int, next: Boolean) =
             (if (next) t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle) else t.getPreviousWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle)).takeIf { it != C.INDEX_UNSET }
-        val seeds = generateSequence(player.currentMediaItemIndex) { step(it, false) }.take(5).map { player.getMediaItemAt(it).mediaId }.toList()
+        val requestedPolicy = policy
+        val seeds = generateSequence(player.currentMediaItemIndex) { step(it, false) }.take(5).mapNotNull { i ->
+            player.getMediaItemAt(i).song?.let(requestedPolicy::seed)
+        }.toList()
         val queue = (0 until n).map { player.getMediaItemAt(it).mediaId }.toSet()
         val seed = current.song
         scope.launch {
             val songs = runCatching { if (radio && seed != null) app.api.songRadio(seed, queue) else app.api.recommendations(seeds, queue) }.getOrNull().orEmpty()
                 .filter { app.api.online.value || app.offline.isDownloaded(it.id) }
-            // The queue changed while asking; its own last song will ask again.
-            if (mode != QueueMode.Standard || songs.isEmpty() || player.currentMediaItem?.mediaId != id || player.mediaItemCount != n) return@launch
+            // A new station can have the same last ID and length but a different starting song.
+            if (policy !== requestedPolicy || songs.isEmpty() || player.currentMediaItem?.mediaId != id || player.mediaItemCount != n) return@launch
             player.insert(n, songs.map { it.toMediaItem(auto = current.mediaMetadata.title?.toString().orEmpty()) })
         }
     }
