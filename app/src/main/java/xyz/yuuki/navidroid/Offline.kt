@@ -465,7 +465,8 @@ class Offline(private val app: App) {
             // Never delete on a partial picture: an unreachable playlist would look empty.
             val gone = if (complete) have.keys - want.keys else emptySet()
             gone.forEach(manager::removeDownload)
-            if (changed || gone.isNotEmpty()) startDownloads()
+            // The ones the app was closed on wait for this too.
+            if (changed || gone.isNotEmpty() || have.values.any { it == Download.STATE_QUEUED || it == Download.STATE_DOWNLOADING }) startDownloads()
         }
         if (!complete) return
 

@@ -175,6 +175,20 @@ class OfflineTest : ServerTest() {
     }
 
     @Test
+    fun downloadsCutShortGoOnAtTheNextSync() {
+        on("getPlaylist") { ok(playlistJson("a", "1")) }
+        offline.pin(playlist("a", "1"))
+        until("it to be queued") { downloads() == setOf("1") }
+        settled()
+        // The app was closed before it could download, and is opened hours later.
+        val started = shadowOf(app)
+        while (started.nextStartedService != null) {}
+        offline.sync()
+        settled()
+        assertEquals(DownloadSvc::class.java.name, started.nextStartedService?.component?.className)
+    }
+
+    @Test
     fun clearingTheSongCacheWhileOnePlaysDoesNotChangeItsQuality() {
         app.prefs.streamBitrateMobile = 0
         app.prefs.streamBitrateWifi = 0
