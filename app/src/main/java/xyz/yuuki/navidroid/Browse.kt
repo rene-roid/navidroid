@@ -2,7 +2,8 @@ package xyz.yuuki.navidroid
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import xyz.yuuki.navidroid.ui.pinnedTiles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Calendar
@@ -87,7 +88,7 @@ suspend fun browseChildren(app: App, mediaId: String): List<MediaItem>? {
     return when (node) {
         Node.Home -> browseHome(app.api.playlists(), app.prefs.hiddenPlaylists, Calendar.getInstance().get(Calendar.HOUR_OF_DAY)).map { it.browsable() }
         Node.Recent -> app.api.albumList("recent", 30).map { it.tile().browsable() }
-        Node.Downloaded -> pinnedTiles(app.offline.pins.value).map { it.browsable() }
+        Node.Downloaded -> withContext(Dispatchers.IO) { app.offline.kept(app.offline.pins.value) }.map { it.tile.browsable() }
         is Node.Songs -> app.api.collection(node.kind, node.id).songs.map { it.browsable(node) }
         else -> null
     }

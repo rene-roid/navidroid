@@ -49,6 +49,7 @@ import java.io.File
 import java.io.InterruptedIOException
 import java.nio.file.Files
 import xyz.yuuki.navidroid.ui.coverRequest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -72,6 +73,9 @@ data class Pin(val kind: Kind, val id: String) {
  */
 /** The mix kinds "Keep your daily mixes downloaded" covers. */
 val DAILY_MIX_KINDS = setOf("dailymix", "discovery", "onrepeat")
+
+/** What lists show of a pinned collection, kept in memory: its snapshot holds every song in full, a megabyte for a long playlist. */
+class Kept(val tile: Tile, val artistId: String?, val songs: List<String>)
 
 /**
  * Pins after the automatic-download switches [want] them: adds what is missing and drops what an earlier run added
@@ -324,7 +328,7 @@ class Offline(private val app: App) {
     fun pin(vararg cs: Collection) {
         // Writing out a long playlist takes a moment, and this is called by a tap.
         app.scope.launch(Dispatchers.IO) {
-            cs.forEach { snapshotFile(it.kind, it.id).save(it.toJson().toString()) }
+            cs.forEach { snapshotFile(it.kind, it.id).save(it.toJson().toString()); keep(it) }
             setPins { pins -> pins + cs.map { Pin(it.kind, it.id) } }
             sync()
         }
@@ -348,6 +352,21 @@ class Offline(private val app: App) {
         app.prefs.pins = pins.value.map { it.toString() }
     }
 
+    private val kept = ConcurrentHashMap<Pin, Kept>()
+
+    private fun brief(c: Collection) = Kept(Tile(c.kind, c.id, c.title, "${c.songs.size} songs", c.coverArt, c.mix), c.artistId, c.songs.map { it.id })
+
+    private fun keep(c: Collection) = kept.set(Pin(c.kind, c.id), brief(c))
+
+    /** The pinned collections as lists show them, for when the server is unreachable. Reads each from disk the first time, so not for the main thread. */
+    fun kept(pins: List<Pin>): List<Kept> = pins.mapNotNull { p ->
+        // A sync may have brought a newer one meanwhile.
+        kept[p] ?: snapshot(p.kind, p.id)?.let(::brief)?.let { kept.putIfAbsent(p, it) ?: it }
+    }
+
+    /** Those of [kept] already read, at once. */
+    fun keptSoFar(pins: List<Pin>): List<Kept> = pins.mapNotNull(kept::get)
+
     private fun snapshotFile(kind: Kind, id: String) = File(snapshots, "$kind-$id.json")
 
     fun snapshot(kind: Kind, id: String): Collection? =
@@ -357,6 +376,7 @@ class Offline(private val app: App) {
     private fun saveSnapshot(c: Collection) {
         val f = snapshotFile(c.kind, c.id)
         f.save(c.toJson().toString())
+        keep(c)
         // Unpinned while this was on its way, which deleted the one before.
         if (!isPinned(c.kind, c.id)) f.delete()
     }

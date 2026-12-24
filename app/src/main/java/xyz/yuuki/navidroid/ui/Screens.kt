@@ -100,6 +100,7 @@ import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -150,6 +151,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.exoplayer.offline.Download
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -159,6 +161,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import xyz.yuuki.navidroid.Facet
 import xyz.yuuki.navidroid.ALWAYS
 import xyz.yuuki.navidroid.FACETS
@@ -199,6 +202,7 @@ import xyz.yuuki.navidroid.discoverPlaylists
 import xyz.yuuki.navidroid.discoverRadios
 import xyz.yuuki.navidroid.Collection
 import xyz.yuuki.navidroid.Home
+import xyz.yuuki.navidroid.Kept
 import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.Pin
 import xyz.yuuki.navidroid.Recent
@@ -261,10 +265,10 @@ suspend fun loadShelves(): List<Section> = coroutineScope {
     listOf(because, unplayed, throwback, jump).mapNotNull { runCatching { it.await() }.getOrNull() }.filter { it.tiles.isNotEmpty() }
 }
 
-/** Pinned collections as tiles, from their saved snapshots, for when the server is unreachable. */
-fun pinnedTiles(pins: List<Pin>) = pins.mapNotNull { p ->
-    offline.snapshot(p.kind, p.id)?.let { Tile(it.kind, it.id, it.title, "${it.songs.size} songs", it.coverArt, it.mix) }
-}
+/** The pinned collections, read off the main thread; [again] has them looked at again, as after a sync. Coming back they are there from the start, or the list would lose its place. */
+@Composable
+fun rememberKept(pins: List<Pin>, again: Any? = null): List<Kept> =
+    produceState(remember { offline.keptSoFar(pins) }, pins, again) { value = withContext(Dispatchers.IO) { offline.kept(pins) } }.value
 
 // ---- home -----------------------------------------------------------------------------------
 
@@ -303,7 +307,7 @@ fun HomeScreen() {
                     }
                 }
             }
-            if (!online || (home.data == null && home.error != null)) item("offline") { OfflineHome(pinnedTiles(pins)) }
+            if (!online || (home.data == null && home.error != null)) item("offline") { OfflineHome(rememberKept(pins).map { it.tile }) }
             if (weekly != null) item("weekly") { WeeklyCard(weekly) }
             home.data?.let { h ->
                 // Only the sections loaded with Home have a page of their own to open.
@@ -786,9 +790,10 @@ fun LibraryScreen(column: Boolean = false) {
     var query by rememberSaveable { mutableStateOf("") }
     fun hit(vararg text: String?) = query.isBlank() || text.any { it?.contains(query.trim(), ignoreCase = true) == true }
     val pins by offline.pins.collectAsStateWithLifecycle()
-    val downloaded = remember(pins) { pinnedTiles(pins) }
+    val kept = rememberKept(pins)
+    val downloaded = kept.map { it.tile }
     // An artist counts as downloaded when one of their albums or mixes is.
-    val pinnedArtists = remember(pins) { pins.mapNotNull { offline.snapshot(it.kind, it.id)?.artistId }.toSet() }
+    val pinnedArtists = remember(kept) { kept.mapNotNull { it.artistId }.toSet() }
     val playlists = rememberLoad("playlists") { api.playlists() }
     var creating by remember { mutableStateOf(false) }
     if (creating) NewPlaylist { id ->
