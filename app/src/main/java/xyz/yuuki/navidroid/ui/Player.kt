@@ -866,12 +866,15 @@ fun PlayerBar(p: PlayerState, onOpen: () -> Unit, modifier: Modifier = Modifier)
     }
 }
 
+/** How much of [dur] ms has gone by at [pos]; none of a song whose length nobody knows yet. */
+fun played(pos: Long, dur: Float) = if (dur > 0) (pos / dur).coerceIn(0f, 1f) else 0f
+
 /** A thin, untouchable progress line along the bottom of the mini player and the bar. */
 @Composable
 private fun Progress(p: PlayerState, song: Song, pos: Long, modifier: Modifier) {
     val dur = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
     Box(modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = .25f))) {
-        Box(Modifier.fillMaxWidth((pos / dur).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
+        Box(Modifier.fillMaxWidth(played(pos, dur)).height(2.dp).background(Color.White))
     }
 }
 
@@ -905,7 +908,7 @@ private fun Seek(p: PlayerState, song: Song, pos: Long, inset: Dp = 16.dp, inlin
     val time = MaterialTheme.typography.run { if (large) titleMedium else labelSmall }
     var dragging by remember { mutableStateOf<Float?>(null) }
     val dur = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
-    val value = dragging ?: (pos / dur).coerceIn(0f, 1f)
+    val value = dragging ?: played(pos, dur)
     val slider = @Composable { m: Modifier ->
         Slider(
             value = value,

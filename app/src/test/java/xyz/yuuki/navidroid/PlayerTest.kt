@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import xyz.yuuki.navidroid.ui.Queued
 import xyz.yuuki.navidroid.ui.draggedTo
+import xyz.yuuki.navidroid.ui.played
 import xyz.yuuki.navidroid.ui.queueKeys
 import kotlin.random.Random
 
@@ -145,5 +146,14 @@ class PlayerTest {
         assertEquals(1, queueEnd(listOf(false, true, true), at = 0))
         assertEquals(4, queueEnd(listOf(true, true, true, true), at = 3))
         assertEquals(5, queueEnd(listOf(false, false, false, false, false), at = 0))
+    }
+
+    @Test
+    fun aSongWithoutALengthHasNotStarted() {
+        // 0 of 0 is not a number, and the bar can't be that wide.
+        assertEquals(0f, played(0, 0f))
+        assertEquals(0f, played(5_000, 0f))
+        assertEquals(.5f, played(5_000, 10_000f))
+        assertEquals(1f, played(11_000, 10_000f))
     }
 }
