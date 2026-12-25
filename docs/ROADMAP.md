@@ -12,9 +12,10 @@ emulador contra un Navidrome real antes del merge. Abajo está qué hay, dónde 
   `http://10.0.2.2:4533`. La build `githubRelease` (R8) se prueba igual antes de cerrar.
 - Antes de publicar: instalar y abrir la build release, no solo compilarla, y pasar
   `scripts/check-release-ctors.sh` sobre el APK.
-- Cada PR: tests unitarios (`./gradlew testGithubDebugUnitTest`), los de la lógica pura y los de
-  `ServerTest`, que arrancan la app entera contra un servidor simulado que falla cuando se le pide, y un
-  verificador que recorre los escenarios en el emulador con capturas, sin leer el código.
+- Cada PR: la CI (`.github/workflows/checks.yml`) pasa los tests unitarios, los de la lógica pura y los de
+  `ServerTest`, que arrancan la app entera contra un servidor simulado que falla cuando se le pide, compila
+  la release, comprueba el APK y pasa lint. Aparte, un verificador recorre los escenarios en el
+  emulador con capturas, sin leer el código.
 
 ## Hecho
 
@@ -33,8 +34,8 @@ emulador contra un Navidrome real antes del merge. Abajo está qué hay, dónde 
 
 ## Sin verificar en un dispositivo
 
-- El árbol de Android Auto: tiene tests y el servicio está declarado, pero en el emulador no hay
-  ningún cliente que lo recorra. Se prueba con el Desktop Head Unit o activando "fuentes
+- El árbol de Android Auto en un coche: en el emulador lo ha recorrido una app de prueba que se conecta
+  como él, pero no el Android Auto de verdad. Se prueba con el Desktop Head Unit o activando "fuentes
   desconocidas" en Android Auto.
 - La pantalla trasera del Xiaomi con el nuevo `MediaLibraryService`, el móvil con letra grande y
   navegación de 3 botones, las vistas de tablet y los widgets en Android 9 a 11.
