@@ -203,6 +203,7 @@ fun OverlayHost(content: @Composable () -> Unit) {
 /** Shows [content] above the page for as long as this is composed. */
 @Composable
 private fun Above(enter: SpringSpec<Float>, exit: SpringSpec<Float>, content: @Composable (Overlay, Backdrop) -> Unit) {
+    if (!LocalFront.current) return // its page went under another, opened from a widget or a link
     val overlays = LocalOverlays.current ?: return
     val locals = currentCompositionLocalContext
     val latest by rememberUpdatedState(content)
