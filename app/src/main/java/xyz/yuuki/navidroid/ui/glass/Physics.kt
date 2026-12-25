@@ -20,6 +20,9 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -121,3 +124,16 @@ class IosBounce : OverscrollEffect {
 }
 
 data object IosBounceFactory : OverscrollFactory { override fun createOverscrollEffect() = IosBounce() }
+
+fun contrast(a: Color, b: Color): Float {
+    val (x, y) = a.luminance() to b.luminance()
+    return (maxOf(x, y) + .05f) / (minOf(x, y) + .05f)
+}
+
+/** The user's colour, moved only as far towards black or white as it takes to be read as text on a [dark] or light page. */
+fun readable(c: Color, dark: Boolean): Color {
+    val page = if (dark) Color.Black else Color.White
+    var x = c
+    repeat(20) { if (contrast(x, page) < 3.2f) x = lerp(x, if (dark) Color.White else Color.Black, .06f) }
+    return x
+}

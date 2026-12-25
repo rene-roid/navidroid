@@ -48,6 +48,9 @@ class PrefsTest {
         ana.libraryGrid = true
         ana.auroraCustom = "1,2,3,4"
         ana.flag("auroraStars", false)
+        assertEquals(STYLE_UNSET, ana.style)
+        ana.style = STYLE_CLASSIC
+        ana.glassTint = 80
 
         for (other in listOf(prefs("77aa"), prefs("default"))) {
             assertEquals(0xFF112233.toInt(), other.accent)
@@ -56,9 +59,11 @@ class PrefsTest {
             assertEquals(true, other.libraryGrid)
             assertEquals("1,2,3,4", other.auroraCustom)
             assertEquals(false, other.flag("auroraStars"))
+            assertEquals(STYLE_CLASSIC, other.style)
+            assertEquals(80, other.glassTint)
         }
         // In the file every install already has, so nothing moves on upgrade.
-        assertEquals(setOf("accent", "streamMobile", "wifiOnly", "libraryGrid", "auroraCustom", "auroraStars"), files["navidroid"]!!.map.keys)
+        assertEquals(setOf("accent", "streamMobile", "wifiOnly", "libraryGrid", "auroraCustom", "auroraStars", "style", "glassTint"), files["navidroid"]!!.map.keys)
     }
 
     @Test

@@ -12,8 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -25,20 +23,14 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.R
+import xyz.yuuki.navidroid.usesGlass
+import xyz.yuuki.navidroid.STYLE_GLASS
+import xyz.yuuki.navidroid.STYLE_CLASSIC
+import xyz.yuuki.navidroid.GLASS_SDK
 
 // ---- which style, and what only this one lets you choose --------------------------------------
 
-/** Values of `Prefs.style`; [STYLE_UNSET] until the user picks one. */
-const val STYLE_UNSET = -1
-const val STYLE_CLASSIC = 0
-const val STYLE_GLASS = 1
-
-/** The first Android with RuntimeShader, which the glass is made of. */
-const val GLASS_SDK = 33
 val glassSupported get() = Build.VERSION.SDK_INT >= GLASS_SDK
-
-/** Liquid Glass wherever it can be drawn, unless Classic was picked. */
-fun usesGlass(saved: Int, sdk: Int) = sdk >= GLASS_SDK && saved != STYLE_CLASSIC
 
 /** A setting that is read while drawing and saved as it changes. */
 class Kept<T>(first: T, private val save: (T) -> Unit) {
@@ -94,19 +86,6 @@ data class Palette(val dark: Boolean, val accent: Color) {
 }
 
 val LocalPalette = staticCompositionLocalOf { Palette(true, Color(0xFF0085FF)) }
-
-fun contrast(a: Color, b: Color): Float {
-    val (x, y) = a.luminance() to b.luminance()
-    return (maxOf(x, y) + .05f) / (minOf(x, y) + .05f)
-}
-
-/** The user's colour, moved only as far towards black or white as it takes to be read as text on a [dark] or light page. */
-fun readable(c: Color, dark: Boolean): Color {
-    val page = if (dark) Color.Black else Color.White
-    var x = c
-    repeat(20) { if (contrast(x, page) < 3.2f) x = lerp(x, if (dark) Color.White else Color.Black, .06f) }
-    return x
-}
 
 @Composable
 fun isDarkGlass() = when (appearance.value) {

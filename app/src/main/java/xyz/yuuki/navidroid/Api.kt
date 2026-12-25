@@ -370,6 +370,17 @@ fun shuffledRadio(songs: List<Song>, fresh: Boolean, rnd: Random = Random): List
 
 // ---- settings -------------------------------------------------------------------------------
 
+/** Values of `Prefs.style`; [STYLE_UNSET] until the user picks one. */
+const val STYLE_UNSET = -1
+const val STYLE_CLASSIC = 0
+const val STYLE_GLASS = 1
+
+/** The first Android with RuntimeShader, which the glass is made of. */
+const val GLASS_SDK = 33
+
+/** Liquid Glass wherever it can be drawn, unless Classic was picked. */
+fun usesGlass(saved: Int, sdk: Int) = sdk >= GLASS_SDK && saved != STYLE_CLASSIC
+
 class Prefs(account: String, open: (String) -> SharedPreferences) {
     constructor(ctx: Context, account: String) : this(account, { ctx.getSharedPreferences(it, Context.MODE_PRIVATE) })
 
