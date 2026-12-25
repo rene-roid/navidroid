@@ -167,7 +167,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                     val listening = player != null && (player.isPlaying || player.loading)
                     // Recorded once, and drawn by each page as its own background.
                     Box(Modifier.fillMaxSize().alpha(0f).layerBackdrop(sky)) {
-                        Aurora(player?.song?.coverArt?.takeIf { listening && !editing }, nav.tints[here], nav.arts[here], Modifier.fillMaxSize(), plain = nav.tints[here] ?: HomeTint.takeIf { here == Route.Home }, awake = { !sheet.covers })
+                        Aurora(player?.song?.coverArt?.takeIf { listening && !editing }, nav.tints[here], nav.arts[here], Modifier.fillMaxSize(), plain = nav.tints[here] ?: HomeTint.takeIf { here == Route.Home }, awake = { !sheet.covers && !coloured })
                     }
                 }
                 Box(Modifier.fillMaxSize().layerBackdrop(behind).nestedScroll(dock.onScroll)) { StackView(stack, active = !sheet.isOpen, covered = { sheet.covers }, page) }

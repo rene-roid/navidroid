@@ -1545,8 +1545,10 @@ fun AppearanceScreen() {
                             colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Ink.copy(alpha = .15f)),
                         )
                     }
-                    ChoiceRow("Colours come from", auroraMode, auroraModes) { auroraMode = it; prefs.auroraColors = it }
-                    auroraDetails.forEach { AuroraSwitch(it) }
+                    // An album or an artist has a colour of its own over the whole page in Liquid Glass, with no sky to match it.
+                    if (isGlass) ChoiceRow("Colours come from", if (auroraMode == 1) 0 else auroraMode, auroraModes.filter { it.first != 1 }) { auroraMode = it; prefs.auroraColors = it }
+                    else ChoiceRow("Colours come from", auroraMode, auroraModes) { auroraMode = it; prefs.auroraColors = it }
+                    auroraDetails.forEach { if (!isGlass || it !== auroraPage) AuroraSwitch(it) }
                 }
             }
         }
