@@ -626,6 +626,17 @@ internal fun PlayerMenu(p: PlayerState, song: Song) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PickSheet(title: String, note: String, options: List<String>, picked: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) = ModalBottomSheet(onDismiss, containerColor = Elevated) {
+    if (isGlass) return@ModalBottomSheet Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        SheetHead(title, onDismiss)
+        Text(note, Modifier.padding(horizontal = 22.dp).padding(bottom = 8.dp), style = glassText(15f, color = Sub, leading = 1.3f))
+        options.forEachIndexed { n, option ->
+            Row(Modifier.fillMaxWidth().selectable(n == picked, role = Role.RadioButton) { onPick(n); onDismiss() }.padding(horizontal = 22.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(option, Modifier.weight(1f), style = glassText(17f))
+                if (n == picked) Glyph(GlassIcons.Check, 18.dp, AccentInk)
+            }
+            if (n < options.lastIndex) Box(Modifier.padding(horizontal = 22.dp)) { Rule() }
+        }
+    }
     Column(Modifier.padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
         Text(note, style = MaterialTheme.typography.bodySmall, color = Sub, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp))
@@ -642,7 +653,7 @@ private fun PickSheet(title: String, note: String, options: List<String>, picked
 internal fun PlaybackStatus(song: Song) {
     val player = LocalPlayer.current ?: return
     if (player.failed) {
-        Text("Couldn't play this song · Retry", Modifier.clickable { player.toggle() }.padding(vertical = 6.dp),
+        Text("Couldn't play this song · Retry", Modifier.clickable(role = Role.Button) { player.toggle() }.padding(vertical = if (isGlass) 12.dp else 6.dp),
             color = Ink, style = MaterialTheme.typography.labelLarge)
     } else ServerMark(song, full = true)
 }

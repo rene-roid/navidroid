@@ -471,24 +471,27 @@ fun SelectionBar(modifier: Modifier = Modifier, behind: Backdrop? = null) {
             if (all.isNotEmpty()) action(all)
         }
     }
+    val glass = behind != null
     val pane = if (behind != null) Modifier.glass(behind, RoundedCornerShape(30.dp), tone = panelColor(), tint = panelTint).pointerInput(Unit) {} else Modifier.clip(RoundedCornerShape(16.dp)).background(Elevated)
-    Column(modifier.padding(horizontal = 8.dp).fillMaxWidth().then(pane).padding(bottom = 6.dp)) {
+    Column(modifier.padding(horizontal = if (glass) 12.dp else 8.dp).fillMaxWidth().then(pane).padding(start = if (glass) 6.dp else 0.dp, top = if (glass) 6.dp else 0.dp, end = if (glass) 6.dp else 0.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(Selection::clear) { Icon(Icons.Rounded.Close, "Cancel") }
-            Text("${items.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            IconButton(Selection::clear) { Icon(Icons.Rounded.Close, "Cancel", if (glass) Modifier.size(17.dp) else Modifier) }
+            Text("${items.size} selected", Modifier.weight(1f).semantics { if (glass) liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
             val pool = Selection.pool
             if (pool.isNotEmpty() && pool.first()::class == items.first()::class) {
-                if (!pool.all(Selection::has)) TextButton(Selection::selectAll) { Text("Select all", color = AccentInk) }
-                TextButton(Selection::clear) { Text("None", color = Sub) }
+                val all = pool.all(Selection::has)
+                if (!all) TextButton(Selection::selectAll) { Text("Select all", color = AccentInk) }
+                // One or the other in the glass, whose cross is right there too.
+                if (!glass || all) TextButton(Selection::clear) { Text("None", color = Sub) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             @Composable
             fun action(label: String, icon: ImageVector, onClick: () -> Unit) = Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.weight(1f).clip(RoundedCornerShape(if (glass) 20.dp else 8.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = if (glass) 8.dp else 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (glass) 3.dp else 0.dp),
             ) {
-                Icon(icon, null)
+                Icon(icon, null, if (glass) Modifier.size(22.dp) else Modifier)
                 val style = MaterialTheme.typography.labelSmall
                 // Shrinks rather than cut off with large fonts and six actions.
                 BasicText(label, Modifier.padding(top = 2.dp), style.copy(color = Ink), maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, style.fontSize))
@@ -859,7 +862,7 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
             Column {
                 choices.forEach { a ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { go(a.id) }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (isGlass) 12.dp else 4.dp)).clickable { go(a.id) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -877,6 +880,13 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
             if (all.size > 1) choices = all else (all.firstOrNull()?.id ?: song.artistId)?.let(::go)
         }
     }
+}
+
+/** How a sheet of Liquid Glass starts: its title, and what closes it. */
+@Composable
+internal fun SheetHead(title: String, onClose: () -> Unit) = Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text(title, Modifier.weight(1f).semantics { heading() }, style = glassText(26f, 800))
+    Box(Modifier.size(44.dp).tap("Close", onClick = onClose), Alignment.Center) { Box(Modifier.size(38.dp).background(LocalPalette.current.fill, CircleShape), Alignment.Center) { Glyph(GlassIcons.Close, 14.dp) } }
 }
 
 @Composable
@@ -910,6 +920,32 @@ fun AddToPlaylist(songs: List<Song>, onDone: () -> Unit) {
             },
         )
     }
+    fun pick(p: Playlist) = scope.launch {
+        val have = runCatching { App.it.api.collection(Kind.Playlist, p.id).songs }.getOrNull()
+        val (fresh, there) = if (have == null) songs to emptyList() else splitDuplicates(have, songs)
+        if (there.isEmpty()) add(p, songs) else dupes = Triple(p, fresh, there)
+    }
+    val mine = lists.data.orEmpty().filter { it.mix == null && !it.smart && it.owner == user && it.id !in Hidden.playlists }
+    if (isGlass) return GlassSheet(onDone) {
+        SheetHead("Add to playlist", onDone)
+        val c = LocalPalette.current
+        @Composable
+        fun row(title: String, note: String?, onClick: () -> Unit, cover: @Composable (Modifier) -> Unit) = Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 22.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                cover(Modifier.size(48.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = glassText(17f, color = if (note == null) c.accent else c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (note != null) Text(note, style = glassText(13.5f, color = c.text2), maxLines = 1)
+                }
+            }
+            Rule(60.dp)
+        }
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            item("new") { row("New playlist", null, { naming = true }) { Box(it.background(c.fill, RoundedCornerShape(7.dp)), Alignment.Center) { Glyph(GlassIcons.Add, 20.dp, c.accent) } } }
+            items(mine, key = Playlist::id) { p -> row(p.name, if (p.songCount == 1) "1 song" else "${p.songCount} songs", { pick(p) }) { Cover(p.coverArt, 120, it) } }
+            if (lists.data == null) item("wait") { if (lists.loading) Waiting() else Text(lists.error ?: "", Modifier.padding(22.dp), style = glassText(15f, color = c.text2)) }
+        }
+    }
     AlertDialog(
         onDismissRequest = onDone,
         containerColor = Elevated,
@@ -926,15 +962,9 @@ fun AddToPlaylist(songs: List<Song>, onDone: () -> Unit) {
                         Text("New playlist")
                     }
                 }
-                items(lists.data.orEmpty().filter { it.mix == null && !it.smart && it.owner == user && it.id !in Hidden.playlists }, key = Playlist::id) { p ->
+                items(mine, key = Playlist::id) { p ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable {
-                            scope.launch {
-                                val have = runCatching { App.it.api.collection(Kind.Playlist, p.id).songs }.getOrNull()
-                                val (fresh, there) = if (have == null) songs to emptyList() else splitDuplicates(have, songs)
-                                if (there.isEmpty()) add(p, songs) else dupes = Triple(p, fresh, there)
-                            }
-                        }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { pick(p) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
