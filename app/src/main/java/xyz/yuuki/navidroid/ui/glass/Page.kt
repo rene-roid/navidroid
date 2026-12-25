@@ -336,7 +336,7 @@ fun Modifier.pressable(label: String, onHold: (() -> Unit)? = null, holdLabel: S
     val e by animateFloatAsState(if (pressed) 0.965f else 1f, swiftSpring(0.3f, 0.7f), label = "press")
     val h = LocalHapticFeedback.current
     return graphicsLayer { scaleX = e; scaleY = e }.combinedClickable(
-        interactionSource = i, indication = null, onClickLabel = label, onLongClickLabel = if (onHold != null) holdLabel else null,
+        interactionSource = i, indication = FocusMark, onClickLabel = label, onLongClickLabel = if (onHold != null) holdLabel else null,
         onLongClick = onHold?.let { f -> { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.LongPress); f() } }, hapticFeedbackEnabled = false, onClick = onTap,
     )
 }

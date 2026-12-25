@@ -103,7 +103,7 @@ val DOCK_HEIGHT = BAR + GAP + MINI
 
 /** Two springs: the bar shrinks fast with the slightest bounce, the mini player comes down slower and without one. */
 @Stable
-class DockState(private val scope: CoroutineScope) {
+class DockState(private val scope: CoroutineScope, private val reading: () -> Boolean) {
     val bar = Animatable(0f)
     val mini = Animatable(0f)
     var small by mutableStateOf(false)
@@ -116,7 +116,8 @@ class DockState(private val scope: CoroutineScope) {
     var wide: Pair<Dp, Dp>? by mutableStateOf(null)
 
     fun shrink(on: Boolean) {
-        if (on == small) return
+        // Never with a screen reader on: what goes away couldn't be found.
+        if (on == small || on && reading()) return
         small = on
         scope.launch { bar.animateTo(if (on) 1f else 0f, swiftSpring(0.32f, 0.80f)) }
         scope.launch { mini.animateTo(if (on) 1f else 0f, swiftSpring(0.45f, 1f)) }
@@ -159,6 +160,8 @@ fun BoxScope.Dock(
     onTab: (Int) -> Unit, onOpen: () -> Unit, onPull: (Float) -> Unit, onLetGo: (Float) -> Unit,
 ) {
     val p = LocalPalette.current
+    // Over a dark cover the light glass goes grey, so the colour of the tab in use is darker than on a page.
+    val ink = if (p.dark) p.accent else remember(p.accent) { readable(p.accent, false, 5f) }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val pane = rememberLayerBackdrop()
@@ -204,7 +207,7 @@ fun BoxScope.Dock(
                 translationX = lens.value * step
                 alpha = (1f - lens.pressure) * (1f - ramp(0f, 0.25f, state.bar.value))
             }.clip(Capsule).size(pill, PILL_HEIGHT).background(if (p.dark) Color.Black.copy(0.34f) else Color(0xFF8E8E93).copy(0.16f)))
-            TabRow(state, tabs, tab, left, step, pill, { if (it == tab) lerp(p.accent, p.text, lens.pressure) else p.text }) {
+            TabRow(state, tabs, tab, left, step, pill, { if (it == tab) lerp(ink, p.text, lens.pressure) else p.text }) {
                 if (state.small) { state.shrink(false); if (it != tab) onTab(it) } else onTab(it)
             }
             // A copy in the accent colour, only seen through the lens.
@@ -247,7 +250,7 @@ internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: M
     Box(
         modifier.layout { m, c -> val q = m.measure(c); width = q.width.toFloat(); layout(q.width, q.height) { q.place(0, 0) } }.graphicsLayer { alpha = if (open() > 0.02f) 0f else 1f }
             .draggable(pull, Orientation.Vertical, onDragStopped = { onLetGo(it) }).draggable(sides, Orientation.Horizontal, onDragStopped = { letGo(it) })
-            .clip(Capsule).then(press.glow).then(press.gestures).tap("Open the player: ${song.title}, ${song.artist}", onClick = onOpen),
+            .clip(Capsule).then(press.glow).then(press.gestures).tap("Open the player: ${song.title}, ${if (player.failed) "can't play, tap play to retry" else song.artist}", onClick = onOpen),
     ) { MiniContent(state, player, song) { slide.value } }
 }
 
@@ -269,16 +272,17 @@ internal fun MiniContent(state: DockState, player: PlayerState, song: Song, with
             Text(song.title, style = glassText(fixed(14f), 600, leading = 1.18f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (player.failed) "Can't play · Tap play to retry" else song.artist, style = glassText(fixed(12f), color = p.text.copy(alpha = 0.62f), leading = 1.18f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        // Down in the row there's only room for play, as in iOS.
+        // Down in the phone's row there's only room for play, as in iOS.
+        val row = state.wide == null
         fun Modifier.goes() = layout { m, c ->
-            val q = 1f - ramp(0f, 0.5f, state.bar.value)
+            val q = if (row) 1f - ramp(0f, 0.5f, state.bar.value) else 1f
             val b = m.measure(c)
             layout((b.width * q).roundToInt(), b.height) { b.placeWithLayer(0, 0) { alpha = q } }
         }
         Box(Modifier.goes()) {
             if (song.isExternal) SaveButton(song, 22.dp) else {
                 val liked = Likes.isLiked(song)
-                Box(Modifier.size(38.dp, 44.dp).tap(if (liked) "Unlike" else "Like", enabled = !state.small) { Likes.toggle(song) }, Alignment.Center) {
+                Box(Modifier.size(38.dp, 44.dp).tap(if (liked) "Unlike" else "Like", enabled = !(row && state.small)) { Likes.toggle(song) }, Alignment.Center) {
                     Glyph(if (liked) GlassIcons.HeartFill else GlassIcons.Heart, 20.dp, if (liked) p.accent else p.text)
                 }
             }
@@ -286,7 +290,7 @@ internal fun MiniContent(state: DockState, player: PlayerState, song: Song, with
         Box(Modifier.size(40.dp, 44.dp).tap(if (player.isPlaying) "Pause" else "Play", onClick = player::toggle), Alignment.Center) {
             if (player.loading) Spinner(Modifier.size(22.dp)) else Glyph(if (player.isPlaying) GlassIcons.Pause else GlassIcons.Play, 23.dp)
         }
-        Box(Modifier.goes()) { Box(Modifier.size(40.dp, 44.dp).tap("Next", enabled = !state.small) { player.skip(true) }, Alignment.Center) { Glyph(GlassIcons.Next, 25.dp) } }
+        Box(Modifier.goes()) { Box(Modifier.size(40.dp, 44.dp).tap("Next", enabled = !(row && state.small)) { player.skip(true) }, Alignment.Center) { Glyph(GlassIcons.Next, 25.dp) } }
     }
 }
 
@@ -308,9 +312,9 @@ private fun TabRow(state: DockState, tabs: List<Tab>, tab: Int, left: Int, step:
                     scaleX = scale; scaleY = scale
                 }.size(pill, PILL_HEIGHT).then(
                     if (onTap == null) Modifier
-                    else if (state.small) { if (stays) Modifier.tap(t.name, Role.Tab) { onTap(i) } else Modifier.clearAndSetSemantics {} }
-                    // With the bar out the lens takes the touches; this is for screen readers.
-                    else Modifier.semantics(mergeDescendants = true) { role = Role.Tab; selected = i == tab; contentDescription = t.name; onClick { onTap(i); true } },
+                    else if (state.small && !stays) Modifier.clearAndSetSemantics {}
+                    // With the bar out the lens, which is above, takes the touches; this is for screen readers and keyboards.
+                    else Modifier.tap(t.name, Role.Tab) { onTap(i) }.semantics { selected = i == tab },
                 ),
                 Arrangement.Center, Alignment.CenterHorizontally,
             ) {

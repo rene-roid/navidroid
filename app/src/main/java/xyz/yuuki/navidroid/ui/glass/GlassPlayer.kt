@@ -279,9 +279,10 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
                 mix(small().height / 2, SCREEN_RADIUS.toPx(), q) * (1f - ramp(0.97f, 1f, q) * (1f - (s.pull / 24.dp.toPx()).coerceAtMost(1f)))
             }
 
+    val early by remember(s) { derivedStateOf { s.p.value < 0.45f } }
             // The mini's glass grows and, right away, gives way to the cover's colour.
-            if (s.p.value < 0.45f) WithPalette(mini) {
-                Box(Modifier.inRect { sheet() }.glass(behind, remember { liveRadius(::radius) })) {
+            if (early) WithPalette(mini) {
+                Box(Modifier.inRect { sheet() }.glass(behind, remember { liveRadius(::radius) }, tint = miniTint)) {
                     Box(Modifier.fillMaxWidth().height(if (dock.wide != null) WIDE_MINI else MINI).graphicsLayer { alpha = 1f - ramp(0f, 0.2f, s.p.value) }.clearAndSetSemantics {}) { MiniContent(dock, p, song, withArt = false) { 0f } }
                 }
             }

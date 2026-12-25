@@ -14,6 +14,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
@@ -21,12 +22,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -102,6 +109,9 @@ fun glassColor(p: Palette, tint: Float) =
 @Composable
 fun panelColor() = glassColor(LocalPalette.current, (glassTint + 0.24f).coerceAtMost(1f))
 
+/** The tint of the mini player where it isn't one of the dock's drops: enough to be read over any cover. */
+val miniTint get() = maxOf(glassTint, 0.7f)
+
 /** A pane of glass: refracts what's [behind], shines along its rim and stretches under [press]. */
 @Composable
 fun Modifier.glass(
@@ -170,32 +180,42 @@ class Press(private val scope: CoroutineScope) {
 @Composable
 fun rememberPress(): Press { val s = rememberCoroutineScope(); return remember(s) { Press(s) } }
 
-/** What a plain `clickable` shows in this style instead of Material's ripple: iOS' grey while held. */
-object Dim : IndicationNodeFactory {
+/** A grey over what's held, unless not [presses], and over what a keyboard is on. */
+private class Mark(private val presses: Boolean) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
         private val a = Animatable(0f)
+        private var focused by mutableStateOf(false)
         override fun onAttach() {
             coroutineScope.launch {
                 interactionSource.interactions.collect { i ->
-                    if (i is PressInteraction.Press) launch { a.animateTo(1f, spring(1f, 1500f)) } else if (i is PressInteraction.Release || i is PressInteraction.Cancel) launch { a.animateTo(0f, spring(1f, 300f)) }
+                    if (i is FocusInteraction) focused = i is FocusInteraction.Focus
+                    else if (!presses) return@collect
+                    else if (i is PressInteraction.Press) launch { a.animateTo(1f, spring(1f, 1500f)) } else if (i is PressInteraction.Release || i is PressInteraction.Cancel) launch { a.animateTo(0f, spring(1f, 300f)) }
                 }
             }
         }
 
         override fun ContentDrawScope.draw() {
             if (a.value > 0f) drawRect(currentValueOf(LocalPalette).text, alpha = 0.10f * a.value)
+            if (focused) drawRoundRect(currentValueOf(LocalPalette).text, alpha = 0.22f, cornerRadius = CornerRadius(minOf(12.dp.toPx(), size.minDimension / 2)))
             drawContent()
         }
     }
-    override fun hashCode() = -1
-    override fun equals(other: Any?) = other === this
+    override fun hashCode() = presses.hashCode()
+    override fun equals(other: Any?) = other is Mark && other.presses == presses
 }
+
+/** What a plain `clickable` shows in this style instead of Material's ripple: iOS' grey while held. */
+val Dim: IndicationNodeFactory = Mark(true)
+
+/** For what answers a finger in its own way: only a keyboard's focus is marked. */
+val FocusMark: IndicationNodeFactory = Mark(false)
 
 /** A click without a mark of its own, with iOS' touch feedback. */
 @Composable
 fun Modifier.tap(label: String? = null, role: Role = Role.Button, enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val h = LocalHapticFeedback.current
-    return clickable(interactionSource = null, indication = null, enabled = enabled, role = role) {
+    return clickable(interactionSource = null, indication = FocusMark, enabled = enabled, role = role) {
         if (haptics.value) h.performHapticFeedback(HapticFeedbackType.ContextClick)
         onClick()
     }.let { if (label != null) it.semantics { contentDescription = label } else it }
@@ -234,6 +254,7 @@ uniform float rim;
 layout(color) uniform half4 tint;
 uniform float2 finger;
 uniform float light;
+uniform float dark;
 
 float boxSd(float2 p, float4 b, float r) {
     float2 q = abs(p - b.xy) - b.zw + r;
@@ -270,6 +291,9 @@ half4 main(float2 c) {
     k.b = content.eval(c + o * 0.88).b;
     k.a = 1.0;
     k.rgb = mix(k.rgb, tint.rgb, tint.a);
+    // Whatever is behind, what's written on it can be read: dark glass never gets lighter than this, nor light glass darker.
+    half l = dot(k.rgb, half3(0.299, 0.587, 0.114));
+    k.rgb = dark > 0.5 ? k.rgb * min(1.0, 0.40 / max(l, 0.001)) : 1.0 - (1.0 - k.rgb) * min(1.0, 0.20 / max(1.0 - l, 0.001));
 
     // iOS 27's rim: a bright line above and below that fades inwards, and a dark edge on the sides.
     float line = smoothstep(0.75 * px, 0.0, abs(d + 0.5 * px)) + 0.34 * exp(d / (1.7 * px));
@@ -322,6 +346,7 @@ fun Modifier.drops(behind: Backdrop, exportTo: LayerBackdrop? = null, shapes: Dr
         s.setColorUniform("tint", glassColor(p, glassTint).toArgb())
         s.setFloatUniform("finger", drops.finger.x, drops.finger.y)
         s.setFloatUniform("light", drops.light)
+        s.setFloatUniform("dark", if (p.dark) 1f else 0f)
         effect(RenderEffect.createRuntimeShaderEffect(s, "content"))
     })
 }
@@ -336,11 +361,15 @@ half4 main(float2 p) {
 }"""
 
 @Composable
-fun Modifier.softEdge(behind: Backdrop, color: Color, bar: Dp, veil: Float = if (LocalPalette.current.dark) 0.58f else 0.73f, alpha: () -> Float = { 1f }): Modifier =
-    drawPlainBackdrop(behind, { RectangleShape }, effects = {
+fun Modifier.softEdge(behind: Backdrop, color: Color, bar: Dp, veil: Float = if (LocalPalette.current.dark) 0.58f else 0.73f, alpha: () -> Float = { 1f }): Modifier {
+    // At zero there's nothing to see, yet it would be blurred again each time the page changes.
+    val how by rememberUpdatedState(alpha)
+    val shown by remember { derivedStateOf { how() > 0f } }
+    return if (!shown) this else drawPlainBackdrop(behind, { RectangleShape }, effects = {
         blur(11.dp.toPx())
         val s = obtainRuntimeShader("Edge", EDGE)
-        s.setFloatUniform("bar", bar.toPx()); s.setFloatUniform("end", size.height); s.setFloatUniform("a", alpha()); s.setFloatUniform("veil", veil)
+        s.setFloatUniform("bar", bar.toPx()); s.setFloatUniform("end", size.height); s.setFloatUniform("a", how()); s.setFloatUniform("veil", veil)
         s.setColorUniform("tone", color.toArgb())
         effect(RenderEffect.createRuntimeShaderEffect(s, "content"))
     })
+}

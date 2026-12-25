@@ -1,5 +1,6 @@
 package xyz.yuuki.navidroid.ui.glass
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -57,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -97,8 +99,11 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
     val base = LocalPalette.current
     val focus = LocalFocusManager.current
     val stack = rememberPageStack(nav)
-    val dock = remember { DockState(scope) }
-    val sheet = remember { PlayerSheet(scope, nowPlaying) }
+    val ctx = LocalContext.current
+    val reader = remember { ctx.getSystemService(AccessibilityManager::class.java) }
+    val dock = remember { DockState(scope) { reader.isTouchExplorationEnabled } }
+    val up = player?.song != null // until playback is back there's no player to cover the page with
+    val sheet = remember { PlayerSheet(scope, nowPlaying && up) }
     val wide = isWide()
     val tabs = tabs(wide)
     val root = nav.stack.first()
@@ -167,7 +172,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                             val drop: Dp = lift + WIDE_MINI + 20.dp
                             Box(Modifier.fillMaxSize().graphicsLayer { translationY = away * drop.toPx() }) {
                                 val place = Modifier.inRect { dock.run { miniRect(size) } }
-                                Box(place.graphicsLayer { alpha = if (sheet.p.value > 0.02f) 0f else 1f }.glass(behind, Capsule))
+                                Box(place.graphicsLayer { alpha = if (sheet.p.value > 0.02f) 0f else 1f }.glass(behind, Capsule, tint = miniTint))
                                 Mini(dock, player, song, place, { sheet.p.value }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
                             }
                         }
