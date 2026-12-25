@@ -55,22 +55,32 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material3.AlertDialog
+import xyz.yuuki.navidroid.ui.glass.AlertDialog
+import xyz.yuuki.navidroid.ui.glass.GlassIcons
+import xyz.yuuki.navidroid.ui.glass.MenuShortcut
+import xyz.yuuki.navidroid.ui.glass.MenuShortcuts
+import xyz.yuuki.navidroid.ui.glass.SongMoreButton
+import xyz.yuuki.navidroid.ui.glass.glass
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.panelColor
+import xyz.yuuki.navidroid.ui.glass.panelTint
+import com.kyant.backdrop.Backdrop
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.OutlinedTextField
+import xyz.yuuki.navidroid.ui.glass.OutlinedTextField
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import xyz.yuuki.navidroid.ui.glass.DropdownMenu
+import xyz.yuuki.navidroid.ui.glass.DropdownMenuItem
+import xyz.yuuki.navidroid.ui.glass.Icon
+import xyz.yuuki.navidroid.ui.glass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import xyz.yuuki.navidroid.ui.glass.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -416,11 +426,11 @@ fun Modifier.pickable(item: Any, onClick: () -> Unit): Modifier {
     ).then(if (Selection.has(item)) Modifier.background(Accent.copy(alpha = .25f)) else Modifier)
 }
 
-private suspend fun songsOf(t: Tile) = with(App.it.api) { if (t.kind == Kind.Artist) artistSongs(artist(t.id)) else collection(t.kind, t.id).songs }
+internal suspend fun songsOf(t: Tile) = with(App.it.api) { if (t.kind == Kind.Artist) artistSongs(artist(t.id)) else collection(t.kind, t.id).songs }
 
 /** What can be done with everything picked; floats at the bottom of the page while picking. */
 @Composable
-fun SelectionBar(modifier: Modifier = Modifier) {
+fun SelectionBar(modifier: Modifier = Modifier, behind: Backdrop? = null) {
     val player = LocalPlayer.current
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf<List<Song>?>(null) }
@@ -437,13 +447,14 @@ fun SelectionBar(modifier: Modifier = Modifier) {
             if (all.isNotEmpty()) action(all)
         }
     }
-    Column(modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Elevated).padding(bottom = 6.dp)) {
+    val pane = if (behind != null) Modifier.glass(behind, RoundedCornerShape(30.dp), tone = panelColor(), tint = panelTint).pointerInput(Unit) {} else Modifier.clip(RoundedCornerShape(16.dp)).background(Elevated)
+    Column(modifier.padding(horizontal = 8.dp).fillMaxWidth().then(pane).padding(bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(Selection::clear) { Icon(Icons.Rounded.Close, "Cancel") }
             Text("${items.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             val pool = Selection.pool
             if (pool.isNotEmpty() && pool.first()::class == items.first()::class) {
-                if (!pool.all(Selection::has)) TextButton(Selection::selectAll) { Text("Select all", color = Accent) }
+                if (!pool.all(Selection::has)) TextButton(Selection::selectAll) { Text("Select all", color = AccentInk) }
                 TextButton(Selection::clear) { Text("None", color = Sub) }
             }
         }
@@ -456,7 +467,7 @@ fun SelectionBar(modifier: Modifier = Modifier) {
                 Icon(icon, null)
                 val style = MaterialTheme.typography.labelSmall
                 // Shrinks rather than cut off with large fonts and six actions.
-                BasicText(label, Modifier.padding(top = 2.dp), style.copy(color = Color.White), maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, style.fontSize))
+                BasicText(label, Modifier.padding(top = 2.dp), style.copy(color = Ink), maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, style.fontSize))
             }
             action("Play", Icons.Rounded.PlayArrow) {
                 withSongs { if (tiles.isEmpty() && it.size == 1) player?.playRadio(it[0]) else player?.play(it, from = tiles.singleOrNull()?.title) }
@@ -713,7 +724,7 @@ fun Modifier.moves(at: Int, size: Int, to: (Int) -> Unit) = semantics {
  * [onRight] or [onLeft]; the icon of that side ([right], [left]) shows how close it is, with a tick when it arms.
  */
 @Composable
-private fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> Unit, onLeft: () -> Unit, content: @Composable () -> Unit) {
+internal fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> Unit, onLeft: () -> Unit, content: @Composable () -> Unit) {
     val dx = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -754,35 +765,50 @@ private fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> U
 /** [more]: rows of the screen's own after the song's; they get what closes the menu. */
 @Composable
 fun SongMenu(song: Song, tint: Color = Sub, more: @Composable (close: () -> Unit) -> Unit = {}) {
-    val nav = LocalNav.current
-    val player = LocalPlayer.current
+    if (isGlass) return SongMoreButton(song, color = tint, more = more)
     var open by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf(false) }
     val goToArtist = rememberGoToArtist()
     Box {
         IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = tint) }
-        DropdownMenu(open, { open = false }, containerColor = Elevated) {
-            @Composable
-            fun item(text: String, icon: ImageVector, action: () -> Unit) =
-                DropdownMenuItem({ Text(text) }, { open = false; action() }, leadingIcon = { Icon(icon, null) })
-
-            val liked = Likes.isLiked(song)
-            if (song.isExternal) {
-                val state = Saves.state(song)
-                DropdownMenuItem({ Text(state.action) }, { open = false; Saves.save(song) },
-                    enabled = state.canSave, leadingIcon = { Icon(Icons.Rounded.FavoriteBorder, null) })
-            } else item(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { Likes.toggle(song) }
-            item("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { player?.playNext(listOf(song)); toast("Playing next") }
-            item("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { player?.enqueue(listOf(song)); toast("Added to queue") }
-            item("Start song radio", Icons.Rounded.Radio) { player?.playRadio(song) }
-            item("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { pick = true }
-            song.albumId?.let { id -> item("Go to album", Icons.Rounded.Album) { nav.go(Route.Open(Kind.Album, id)) } }
-            if (song.artistId != null) item("Go to artist", Icons.Rounded.Person) { goToArtist(song) }
-            if (!song.isExternal) ShareItems(song.id, song.title) { open = false }
-            more { open = false }
-        }
+        DropdownMenu(open, { open = false }, containerColor = Elevated) { SongMenuItems(song, { open = false }, { pick = true }, { goToArtist(song) }, more) }
     }
     if (pick) AddToPlaylist(listOf(song)) { pick = false }
+}
+
+/** What a song's menu offers, in either style. */
+@Composable
+internal fun ColumnScope.SongMenuItems(song: Song, close: () -> Unit, onAddToPlaylist: () -> Unit, onArtist: () -> Unit, more: @Composable (close: () -> Unit) -> Unit) {
+    val nav = LocalNav.current
+    val player = LocalPlayer.current
+    @Composable
+    fun item(text: String, icon: ImageVector, action: () -> Unit) =
+        DropdownMenuItem({ Text(text) }, { close(); action() }, leadingIcon = { Icon(icon, null) })
+
+    val liked = Likes.isLiked(song)
+    val next = { player?.playNext(listOf(song)); toast("Playing next") }
+    val queue = { player?.enqueue(listOf(song)); toast("Added to queue") }
+    if (isGlass) MenuShortcuts {
+        val state = Saves.state(song)
+        if (song.isExternal) MenuShortcut("Save", GlassIcons.Heart, state.canSave) { close(); Saves.save(song) }
+        else MenuShortcut(if (liked) "Unlike" else "Like", if (liked) GlassIcons.HeartFill else GlassIcons.Heart) { close(); Likes.toggle(song) }
+        MenuShortcut("Play next", GlassIcons.PlayNext) { close(); next() }
+        MenuShortcut("Queue", GlassIcons.PlayLast) { close(); queue() }
+    } else {
+        if (song.isExternal) {
+            val state = Saves.state(song)
+            DropdownMenuItem({ Text(state.action) }, { close(); Saves.save(song) },
+                enabled = state.canSave, leadingIcon = { Icon(Icons.Rounded.FavoriteBorder, null) })
+        } else item(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { Likes.toggle(song) }
+        item("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { next() }
+        item("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { queue() }
+    }
+    item("Start song radio", Icons.Rounded.Radio) { player?.playRadio(song) }
+    item("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { onAddToPlaylist() }
+    song.albumId?.let { id -> item("Go to album", Icons.Rounded.Album) { nav.go(Route.Open(Kind.Album, id)) } }
+    if (song.artistId != null) item("Go to artist", Icons.Rounded.Person) { onArtist() }
+    if (!song.isExternal) ShareItems(song.id, song.title, close)
+    more(close)
 }
 
 /** Opens a song's artist, or asks which one when it has several. [before] runs right before leaving (closes the player). */

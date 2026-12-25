@@ -13,8 +13,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
+import xyz.yuuki.navidroid.ui.glass.HorizontalDivider
+import xyz.yuuki.navidroid.ui.glass.ModalBottomSheet
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -30,9 +30,9 @@ import xyz.yuuki.navidroid.moved
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.TextButton
+import xyz.yuuki.navidroid.ui.glass.DropdownMenu
+import xyz.yuuki.navidroid.ui.glass.DropdownMenuItem
+import xyz.yuuki.navidroid.ui.glass.TextButton
 import androidx.compose.ui.text.TextStyle
 import xyz.yuuki.navidroid.auto
 import xyz.yuuki.navidroid.jam
@@ -83,8 +83,8 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import xyz.yuuki.navidroid.ui.glass.Icon
+import xyz.yuuki.navidroid.ui.glass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -275,7 +275,7 @@ class PlayerState(val c: MediaController) : Player.Listener {
 }
 
 @Composable
-private fun rememberPosition(p: PlayerState, everyMs: Long = 250): State<Long> {
+internal fun rememberPosition(p: PlayerState, everyMs: Long = 250): State<Long> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Only while on screen: with the screen off nobody sees it, and the polling would keep waking the phone.
     // Handed on unread: whoever reads it is drawn again every time, and here that would be the whole player.
@@ -410,7 +410,7 @@ private fun QueueHeader(ui: QueueUi, modifier: Modifier, style: TextStyle) {
 }
 
 /** What a queue list keeps between frames: whether it shows History, and the row being dragged up or down Up next. */
-private class QueueUi(val p: PlayerState, val list: LazyListState) {
+internal class QueueUi(val p: PlayerState, val list: LazyListState) {
     var history by mutableStateOf(false)
 
     /** Up next as dragged so far. It stays up after the drop until the player reports the move, so rows don't jump back in between. */
@@ -469,7 +469,7 @@ private class QueueUi(val p: PlayerState, val list: LazyListState) {
 }
 
 @Composable
-private fun rememberQueueUi(p: PlayerState, list: LazyListState): QueueUi {
+internal fun rememberQueueUi(p: PlayerState, list: LazyListState): QueueUi {
     val ui = remember(p, list) { QueueUi(p, list) }
     // The queue changed: the move arrived, or something else made the dragged copy stale.
     LaunchedEffect(p.upNext) {
@@ -590,14 +590,14 @@ private fun rememberSleepLeft(p: PlayerState): Long? {
 
 /** The song's menu, with the sleep timer and the playback speed after it. */
 @Composable
-private fun PlayerMenu(p: PlayerState, song: Song) {
+internal fun PlayerMenu(p: PlayerState, song: Song) {
     var sleep by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf(false) }
     val left = rememberSleepLeft(p)
-    SongMenu(song, Color.White) { close ->
+    SongMenu(song, Ink) { close ->
         HorizontalDivider()
-        DropdownMenuItem({ Text(if (left == null) "Sleep timer" else "Sleep timer · ${formatTime(left)} left") }, { close(); sleep = true }, leadingIcon = { Icon(Icons.Rounded.Bedtime, null, tint = if (left == null) Color.White else Accent) })
-        DropdownMenuItem({ Text("Speed · ${speedLabel(p.speed)}") }, { close(); speed = true }, leadingIcon = { Icon(Icons.Rounded.Speed, null, tint = if (p.speed == 1f) Color.White else Accent) })
+        DropdownMenuItem({ Text(if (left == null) "Sleep timer" else "Sleep timer · ${formatTime(left)} left") }, { close(); sleep = true }, leadingIcon = { Icon(Icons.Rounded.Bedtime, null, tint = if (left == null) Ink else AccentInk) })
+        DropdownMenuItem({ Text("Speed · ${speedLabel(p.speed)}") }, { close(); speed = true }, leadingIcon = { Icon(Icons.Rounded.Speed, null, tint = if (p.speed == 1f) Ink else AccentInk) })
     }
     if (sleep) {
         val timer = Playback.sleep.collectAsState().value
@@ -624,19 +624,19 @@ private fun PickSheet(title: String, note: String, options: List<String>, picked
         Text(note, style = MaterialTheme.typography.bodySmall, color = Sub, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp))
         options.forEachIndexed { n, option ->
             Row(Modifier.fillMaxWidth().clickable { onPick(n); onDismiss() }.padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(option, style = MaterialTheme.typography.bodyLarge, color = if (n == picked) Accent else Color.White, modifier = Modifier.weight(1f))
-                if (n == picked) Icon(Icons.Rounded.Check, null, tint = Accent)
+                Text(option, style = MaterialTheme.typography.bodyLarge, color = if (n == picked) AccentInk else Ink, modifier = Modifier.weight(1f))
+                if (n == picked) Icon(Icons.Rounded.Check, null, tint = AccentInk)
             }
         }
     }
 }
 
 @Composable
-private fun PlaybackStatus(song: Song) {
+internal fun PlaybackStatus(song: Song) {
     val player = LocalPlayer.current ?: return
     if (player.failed) {
         Text("Couldn't play this song · Retry", Modifier.clickable { player.toggle() }.padding(vertical = 6.dp),
-            color = Color.White, style = MaterialTheme.typography.labelLarge)
+            color = Ink, style = MaterialTheme.typography.labelLarge)
     } else ServerMark(song, full = true)
 }
 

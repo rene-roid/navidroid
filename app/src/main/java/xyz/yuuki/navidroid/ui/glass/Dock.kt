@@ -1,0 +1,317 @@
+package xyz.yuuki.navidroid.ui.glass
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import xyz.yuuki.navidroid.Song
+import xyz.yuuki.navidroid.ui.Cover
+import xyz.yuuki.navidroid.ui.Likes
+import xyz.yuuki.navidroid.ui.PlayerState
+import xyz.yuuki.navidroid.ui.Route
+import xyz.yuuki.navidroid.ui.SaveButton
+
+class Tab(val route: Route, val name: String, val icon: ImageVector)
+
+/** Search goes last: it's the drop that parts from the bar. */
+fun tabs(discovery: Boolean) = listOfNotNull(
+    Tab(Route.Home, "Home", GlassIcons.Home), Tab(Route.Discover, "Discover", GlassIcons.Discover).takeIf { discovery },
+    Tab(Route.Library, "Library", GlassIcons.Library), Tab(Route.Search, "Search", GlassIcons.Search),
+)
+
+// iOS 27's measures, on a 402 pt wide screen.
+private val SIDE = 21.dp
+private val BAR = 62.dp
+internal val MINI = 48.dp
+private val GAP = 8.dp
+
+// Shrunk, the three pieces part a little more from the edges and from each other.
+private val SIDE_SMALL = 28.dp
+private val GAP_SMALL = 14.dp
+private val PILL_HEIGHT = 54.dp
+
+/** From the bar's bottom to the mini player's top. */
+val DOCK_HEIGHT = BAR + GAP + MINI
+
+/** Two springs: the bar shrinks fast with the slightest bounce, the mini player comes down slower and without one. */
+@Stable
+class DockState(private val scope: CoroutineScope) {
+    val bar = Animatable(0f)
+    val mini = Animatable(0f)
+    var small by mutableStateOf(false)
+        private set
+
+    /** From the bottom of the screen: clear of the system's navigation. */
+    var lift by mutableStateOf(SIDE)
+
+    /** On wide screens there's no bar, and the mini player floats in the middle of the page, between these two. */
+    var wide: Pair<Dp, Dp>? by mutableStateOf(null)
+
+    fun shrink(on: Boolean) {
+        if (on == small) return
+        small = on
+        scope.launch { bar.animateTo(if (on) 1f else 0f, swiftSpring(0.32f, 0.80f)) }
+        scope.launch { mini.animateTo(if (on) 1f else 0f, swiftSpring(0.45f, 1f)) }
+    }
+
+    /** It shrinks on the way down, and only comes back at the very top or when touched, not at the first step back. */
+    val onScroll = object : NestedScrollConnection {
+        private var sum = 0f
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            sum = if (consumed.y < 0f) sum + consumed.y else 0f
+            if (sum < -40f) shrink(true) else if (available.y > 0.5f) shrink(false)
+            return Offset.Zero
+        }
+    }
+
+    internal fun Density.liftSmall() = maxOf(SIDE_SMALL, lift).toPx()
+
+    /** The mini player on a screen of [size]. */
+    fun Density.miniRect(size: Size): Rect {
+        wide?.let { (start, end) ->
+            val room = size.width - start.toPx() - end.toPx()
+            val w = minOf(room - 32.dp.toPx(), 460.dp.toPx())
+            return Rect(Offset(start.toPx() + (room - w) / 2, size.height - lift.toPx() - WIDE_MINI.toPx()), Size(w, WIDE_MINI.toPx()))
+        }
+        val x = mix(SIDE.toPx(), (SIDE_SMALL + MINI + GAP_SMALL).toPx(), bar.value)
+        val bottom = mix((lift + BAR + GAP).toPx(), liftSmall(), mini.value)
+        return Rect(Offset(x, size.height - bottom - MINI.toPx()), Size(size.width - 2 * x, MINI.toPx()))
+    }
+}
+
+internal val WIDE_MINI = 56.dp
+
+/**
+ * Tab bar, search drop and mini player: one glass that parts and melts together. [open] is how far the player has grown
+ * out of the mini, and [away] how far everything is off the bottom, for the bar of a selection.
+ */
+@Composable
+fun BoxScope.Dock(
+    state: DockState, tabs: List<Tab>, tab: Int, left: Int, size: Size, behind: Backdrop, player: PlayerState?, open: () -> Float, away: () -> Float,
+    onTab: (Int) -> Unit, onOpen: () -> Unit, onPull: (Float) -> Unit, onLetGo: (Float) -> Unit,
+) {
+    val p = LocalPalette.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val pane = rememberLayerBackdrop()
+    val copy = rememberLayerBackdrop()
+    val last = tabs.lastIndex
+    val pill = with(density) { ((size.width - 2 * SIDE.toPx() - GAP.toPx()) / tabs.size).toDp().coerceIn(77.dp, 112.dp) }
+    val step = with(density) { (size.width - 2 * SIDE.toPx() - GAP.toPx() - pill.toPx()) / last }
+    val pick by rememberUpdatedState(onTab)
+    val lens = remember(step) {
+        val half = with(density) { (4.dp + pill / 2).toPx() }
+        LensDrag(
+            scope, tab.toFloat(), 0f..last.toFloat(), pressedScale = 80f / 54f, pressedScaleX = 1.18f, onStart = { follow((it.x - half) / step) },
+            onRelease = { target.roundToInt().let { travel(it.toFloat()); pick(it) } }, onMove = { d -> follow(target + d.x / step) },
+        )
+    }
+    LaunchedEffect(tab, lens) { if (lens.target.roundToInt() != tab) lens.travel(tab.toFloat()) }
+    val song = player?.song
+    val lift = state.lift
+    fun Density.down() = (ramp(0f, 0.45f, open()) + away()) * 190.dp.toPx()
+
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(DOCK_HEIGHT + lift + 24.dp)) {
+        // 1. All the glass in one pass.
+        Box(Modifier.fillMaxSize().drops(behind, pane) { t ->
+            val b = state.bar.value
+            val h = mix(BAR.toPx(), MINI.toPx(), b)
+            val side = mix(SIDE.toPx(), SIDE_SMALL.toPx(), b)
+            val y = t.height - mix(lift.toPx(), state.run { liftSmall() }, b) - h + down()
+            val grow = 16.dp.toPx() * lens.pressure
+            val w = mix(t.width - 2 * SIDE.toPx(), MINI.toPx(), b)
+            drop(side - grow / 2, y - grow * 0.09f, w + grow, h + grow * 0.18f)
+            drop(t.width - side - h, y, h, h)
+            if (song != null && open() < 0.02f) state.run { miniRect(size) }.let { drop(it.left, it.top - (size.height - t.height) + away() * 190.dp.toPx(), it.width, it.height) }
+            // They only pull at each other while moving: at rest each piece is its own.
+            merge = 34.dp.toPx() * (sin(PI.toFloat() * b.coerceIn(0f, 1f)).coerceAtLeast(0f) + sin(PI.toFloat() * state.mini.value.coerceIn(0f, 1f)) * 0.5f).coerceAtMost(1f)
+            light = lens.pressure * 0.6f
+            finger = Offset(SIDE.toPx() + (4.dp + pill / 2).toPx() + lens.value * step, y + h / 2)
+        })
+
+        // 2. The tabs.
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = down() }) {
+            val place = Modifier.align(Alignment.BottomStart).padding(start = SIDE + 4.dp, bottom = lift + 4.dp)
+            Box(place.graphicsLayer {
+                translationX = lens.value * step
+                alpha = (1f - lens.pressure) * (1f - ramp(0f, 0.25f, state.bar.value))
+            }.clip(Capsule).size(pill, PILL_HEIGHT).background(if (p.dark) Color.Black.copy(0.34f) else Color(0xFF8E8E93).copy(0.16f)))
+            TabRow(state, tabs, tab, left, step, pill, { if (it == tab) lerp(p.accent, p.text, lens.pressure) else p.text }) {
+                if (state.small) { state.shrink(false); if (it != tab) onTab(it) } else onTab(it)
+            }
+            // A copy in the accent colour, only seen through the lens.
+            Box(Modifier.fillMaxSize().clearAndSetSemantics {}.alpha(0f).layerBackdrop(copy)) { TabRow(state, tabs, tab, left, step, pill, { p.accent }, 1.18f, null) }
+            if (!state.small) {
+                Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = SIDE).padding(bottom = lift).fillMaxWidth().height(BAR).then(lens.gestures))
+                Box(place.graphicsLayer { translationX = lens.value * step; alpha = ramp(0f, 0.12f, lens.pressure) }
+                    .lensOf(rememberCombinedBackdrop(behind, pane, copy), lens, Color.Transparent, thickness = 11.dp, strength = 15.dp).size(pill, PILL_HEIGHT))
+            }
+        }
+
+        // 3. The mini player.
+        if (player != null && song != null) Mini(state, player, song, Modifier.inRect { state.run { miniRect(size) }.translate(0f, (DOCK_HEIGHT + lift + 24.dp).toPx() - size.height + away() * 190.dp.toPx()) }, open, onOpen, onPull, onLetGo)
+    }
+}
+
+/** The mini player's content and gestures; the glass under it is drawn by whoever places it. */
+@Composable
+internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: Modifier, open: () -> Float, onOpen: () -> Unit, onPull: (Float) -> Unit, onLetGo: (Float) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val press = rememberPress()
+    val pull = rememberDraggableState { onPull(it) }
+    // Sideways goes to another song: what's shown leaves on one side and comes in from the other.
+    val slide = remember { Animatable(0f) }
+    var width by remember { mutableStateOf(1f) }
+    val sides = rememberDraggableState { d -> scope.launch { slide.snapTo(slide.value + d) } }
+    fun letGo(v: Float) = scope.launch {
+        val to = when {
+            (slide.value < -width * 0.22f || v < -1200f) && player.c.hasNextMediaItem() -> -1
+            (slide.value > width * 0.22f || v > 1200f) && player.c.hasPreviousMediaItem() -> 1
+            else -> 0
+        }
+        if (to != 0) {
+            // Touched again halfway, the song still changes.
+            try { slide.animateTo(to * width * 0.75f, swiftSpring(0.18f, threshold = 1f)) } finally { if (to < 0) player.c.seekToNextMediaItem() else player.c.seekToPreviousMediaItem() }
+            slide.snapTo(-to * width * 0.75f)
+        }
+        slide.animateTo(0f, swiftSpring(0.32f, 0.85f))
+    }
+    Box(
+        modifier.layout { m, c -> val q = m.measure(c); width = q.width.toFloat(); layout(q.width, q.height) { q.place(0, 0) } }.graphicsLayer { alpha = if (open() > 0.02f) 0f else 1f }
+            .draggable(pull, Orientation.Vertical, onDragStopped = { onLetGo(it) }).draggable(sides, Orientation.Horizontal, onDragStopped = { letGo(it) })
+            .clip(Capsule).then(press.glow).then(press.gestures).tap("Open the player: ${song.title}, ${song.artist}", onClick = onOpen),
+    ) { MiniContent(state, player, song) { slide.value } }
+}
+
+/** Where the cover is in the mini player: the big one flies out of it. */
+internal val MINI_ART = 30.dp
+internal val MINI_INSET = 16.dp
+
+@Composable
+internal fun MiniContent(state: DockState, player: PlayerState, song: Song, withArt: Boolean = true, slide: () -> Float) {
+    // The capsule can't grow, so its text grows only a little.
+    val density = LocalDensity.current
+    fun fixed(size: Float) = with(density) { size.dp.toSp().value * fontScale.coerceIn(1f, 1.15f) }
+    val p = LocalPalette.current
+    val art = if (state.wide != null) MINI_ART + 6.dp else MINI_ART
+    Row(Modifier.fillMaxSize().padding(start = MINI_INSET, end = 6.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+        fun Modifier.slides() = graphicsLayer { translationX = slide(); alpha = 1f - (abs(slide()) / (size.width + 120.dp.toPx())).coerceAtMost(1f) }
+        if (withArt) Cover(song.coverArt, 120, Modifier.slides().size(art), RoundedCornerShape(7.dp)) else Spacer(Modifier.size(art))
+        Column(Modifier.weight(1f).slides().clearAndSetSemantics {}) {
+            Text(song.title, style = glassText(fixed(14f), 600, leading = 1.18f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (player.failed) "Can't play · Tap play to retry" else song.artist, style = glassText(fixed(12f), color = p.text.copy(alpha = 0.62f), leading = 1.18f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // Down in the row there's only room for play, as in iOS.
+        fun Modifier.goes() = layout { m, c ->
+            val q = 1f - ramp(0f, 0.5f, state.bar.value)
+            val b = m.measure(c)
+            layout((b.width * q).roundToInt(), b.height) { b.placeWithLayer(0, 0) { alpha = q } }
+        }
+        Box(Modifier.goes()) {
+            if (song.isExternal) SaveButton(song, 22.dp) else {
+                val liked = Likes.isLiked(song)
+                Box(Modifier.size(38.dp, 44.dp).tap(if (liked) "Unlike" else "Like", enabled = !state.small) { Likes.toggle(song) }, Alignment.Center) {
+                    Glyph(if (liked) GlassIcons.HeartFill else GlassIcons.Heart, 20.dp, if (liked) p.accent else p.text)
+                }
+            }
+        }
+        Box(Modifier.size(40.dp, 44.dp).tap(if (player.isPlaying) "Pause" else "Play", onClick = player::toggle), Alignment.Center) {
+            if (player.loading) Spinner(Modifier.size(22.dp)) else Glyph(if (player.isPlaying) GlassIcons.Pause else GlassIcons.Play, 23.dp)
+        }
+        Box(Modifier.goes()) { Box(Modifier.size(40.dp, 44.dp).tap("Next", enabled = !state.small) { player.skip(true) }, Alignment.Center) { Glyph(GlassIcons.Next, 25.dp) } }
+    }
+}
+
+@Composable
+private fun TabRow(state: DockState, tabs: List<Tab>, tab: Int, left: Int, step: Float, pill: Dp, color: (Int) -> Color, scale: Float = 1f, onTap: ((Int) -> Unit)?) {
+    val density = LocalDensity.current
+    val last = tabs.lastIndex
+    Box(Modifier.fillMaxSize()) {
+        tabs.forEachIndexed { i, t ->
+            // Shrunk, only the tab in use and Search stay.
+            val stays = i == left || i == last
+            Column(
+                Modifier.align(Alignment.BottomStart).padding(start = SIDE + 4.dp, bottom = state.lift + 4.dp).graphicsLayer {
+                    val b = state.bar.value
+                    val centre = if (i == last) size.width / 2 + last * step + (pill / 2 + 4.dp - MINI / 2 - (SIDE_SMALL - SIDE)).toPx() else (MINI / 2 - 4.dp + SIDE_SMALL - SIDE).toPx()
+                    translationX = mix(i * step, centre - size.width / 2, if (stays) b else b * 0.6f)
+                    translationY = mix(0f, (BAR - MINI).toPx() / 2 - (state.run { liftSmall() } - state.lift.toPx()), b)
+                    alpha = if (stays) 1f else 1f - ramp(0f, 0.30f, b)
+                    scaleX = scale; scaleY = scale
+                }.size(pill, PILL_HEIGHT).then(
+                    if (onTap == null) Modifier
+                    else if (state.small) { if (stays) Modifier.tap(t.name, Role.Tab) { onTap(i) } else Modifier.clearAndSetSemantics {} }
+                    // With the bar out the lens takes the touches; this is for screen readers.
+                    else Modifier.semantics(mergeDescendants = true) { role = Role.Tab; selected = i == tab; contentDescription = t.name; onClick { onTap(i); true } },
+                ),
+                Arrangement.Center, Alignment.CenterHorizontally,
+            ) {
+                Glyph(t.icon, 25.dp, color(i), Modifier.graphicsLayer { translationY = state.bar.value * 6.5.dp.toPx() })
+                BasicText(
+                    t.name, Modifier.graphicsLayer { alpha = 1f - ramp(0f, 0.35f, state.bar.value) }.padding(top = 1.dp).height(13.dp).clearAndSetSemantics {},
+                    glassText(with(density) { 10.dp.toSp().value }, 600, color(i)), maxLines = 1,
+                )
+            }
+        }
+    }
+}

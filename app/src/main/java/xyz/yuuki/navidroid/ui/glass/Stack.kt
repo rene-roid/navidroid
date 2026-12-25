@@ -1,0 +1,203 @@
+package xyz.yuuki.navidroid.ui.glass
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import xyz.yuuki.navidroid.ui.Nav
+import xyz.yuuki.navidroid.ui.Route
+import xyz.yuuki.navidroid.ui.encode
+
+/** One page of the stack, and what it tells the bar above it. The page fills it in. */
+@Stable
+class Page(val key: String, val route: Route) {
+    /** The title the bar shows once the page's own has scrolled under it, as far as [under] says: 0 to 1. */
+    var title by mutableStateOf("")
+    var under: () -> Float by mutableStateOf({ 0f })
+
+    /** The page has a colour of its own under the bar, where text is always light. */
+    var coloured by mutableStateOf(false)
+
+    /** What the bar shows at its end; gets the backdrop its glass reads. */
+    var trailing: (@Composable (Backdrop) -> Unit)? by mutableStateOf(null)
+
+    /** The page draws the whole bar itself, as Search does with its field. */
+    var ownBar by mutableStateOf(false)
+
+    /** What a tap on the active tab does at the root. */
+    var toTop: suspend () -> Unit = {}
+}
+
+val LocalPage = staticCompositionLocalOf { Page("", Route.Home) }
+
+/** Whether this page is the one in front. The one under it stays composed, for the way back. */
+val LocalFront = compositionLocalOf { true }
+
+/**
+ * `Nav`'s stack with its transitions. [Nav] is the only truth: this follows it, and animates what changed. [shown] is how
+ * far in the page on top is, and can be caught and turned around at any point.
+ */
+@Stable
+class PageStack(private val nav: Nav, private val scope: CoroutineScope, internal val holder: SaveableStateHolder) {
+    val pages = mutableStateListOf<Page>().apply { nav.stack.forEachIndexed { i, r -> add(page(i, r)) } }
+    val shown = Animatable(1f)
+    private var leaving: Page? = null
+    private var job: Job? = null
+    private var velocity = 0f
+
+    // The depth is part of it: the same album can be twice in one stack.
+    private fun page(i: Int, r: Route) = Page("$i:${r.encode()}", r)
+
+    internal fun follow(target: List<Route>) {
+        val now = pages.filter { it !== leaving }
+        val same = now.zip(target).takeWhile { (p, r) -> p.route == r }.size
+        if (target.isEmpty() || same == now.size && same == target.size) return
+        settle()
+        when {
+            // One or more in front.
+            same == now.size -> {
+                target.drop(same).forEachIndexed { i, r -> pages += page(same + i, r) }
+                job = scope.launch { shown.snapTo(0f); shown.animateTo(1f, swiftSpring(0.42f)) }
+            }
+            // Back, maybe past several: only the one in front is seen leaving.
+            same == target.size -> {
+                while (pages.size > target.size + 1) drop(target.size)
+                val top = pages.last()
+                leaving = top
+                val v = velocity
+                job = scope.launch { shown.animateTo(0f, swiftSpring(0.40f), v); if (leaving === top) { leaving = null; drop(pages.lastIndex); shown.snapTo(1f) } }
+            }
+            // Another tab.
+            else -> {
+                while (pages.size > same) drop(pages.lastIndex)
+                target.drop(same).forEachIndexed { i, r -> pages += page(same + i, r) }
+                job = scope.launch { shown.snapTo(1f) }
+            }
+        }
+        velocity = 0f
+    }
+
+    /** A page on its way out when something else is asked for is taken as gone. */
+    private fun settle() {
+        job?.cancel()
+        val left = leaving ?: return
+        leaving = null
+        drop(pages.indexOf(left))
+        job = scope.launch { shown.snapTo(1f) }
+    }
+
+    /** Tabs keep their place for when they come back; a page above one starts afresh next time. */
+    private fun drop(i: Int) {
+        val p = pages.removeAt(i)
+        if (!p.key.startsWith("0:")) holder.removeState(p.key)
+    }
+
+    val canGoBack get() = nav.stack.size > 1
+
+    fun drag(by: Float) {
+        if (leaving == null && canGoBack) scope.launch { shown.snapTo((shown.value + by).coerceIn(0f, 1f)) }
+    }
+
+    fun release(v: Float) {
+        if (leaving != null || !canGoBack) return
+        if (v < -1.2f || (shown.value < 0.6f && v < 0.8f)) back(v) else job = scope.launch { shown.animateTo(1f, swiftSpring(0.38f), v) }
+    }
+
+    fun back(v: Float = 0f) {
+        velocity = v
+        nav.back()
+    }
+
+    /** The page that fills most of the screen: whose colours the glass above takes. */
+    val seen get() = if (shown.value > 0.5f || pages.size < 2) pages.last() else pages[pages.size - 2]
+}
+
+@Composable
+fun rememberPageStack(nav: Nav): PageStack {
+    val scope = rememberCoroutineScope()
+    val holder = rememberSaveableStateHolder()
+    val stack = remember(nav) { PageStack(nav, scope, holder) }
+    LaunchedEffect(stack) { snapshotFlow { nav.stack.toList() }.collect(stack::follow) }
+    return stack
+}
+
+@Composable
+fun StackView(stack: PageStack, active: Boolean, content: @Composable (Route) -> Unit) {
+    PredictiveBackHandler(active && stack.canGoBack) { gesture ->
+        try {
+            var before = 0f
+            gesture.collect { stack.drag((before - it.progress) * 0.35f); before = it.progress }
+            stack.back()
+        } catch (e: CancellationException) {
+            stack.release(1f)
+            throw e
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val width = constraints.maxWidth.toFloat()
+        val drag = rememberDraggableState { stack.drag(-it / width) }
+        val n = stack.pages.size
+        stack.pages.forEachIndexed { i, page ->
+            if (i < n - 2) return@forEachIndexed
+            key(page.key) {
+                val front = i == n - 1
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val a = stack.shown.value
+                        if (front) {
+                            translationX = (1f - a) * size.width
+                            if (a < 1f) { clip = true; shape = RoundedCornerShape(SCREEN_RADIUS * ramp(0f, 0.06f, 1f - a)) }
+                        } else {
+                            translationX = -0.3f * a * size.width
+                            alpha = if (a >= 1f) 0f else 1f // Covered whole, it isn't drawn.
+                        }
+                    }.drawWithContent {
+                        drawContent()
+                        if (!front) drawRect(Color.Black, alpha = (0.10f * stack.shown.value).coerceIn(0f, 1f))
+                    }
+                        // From anywhere, unless a carousel or a row claims the drag.
+                        .draggable(drag, Orientation.Horizontal, enabled = front && n > 1, onDragStopped = { stack.release(-it / width) })
+                        .then(if (front) Modifier else Modifier.clearAndSetSemantics {}),
+                ) {
+                    CompositionLocalProvider(LocalPage provides page, LocalFront provides front) { stack.holder.SaveableStateProvider(page.key) { content(page.route) } }
+                    if (front && n > 1) Box(Modifier.fillMaxHeight().width(18.dp).draggable(drag, Orientation.Horizontal, onDragStopped = { stack.release(-it / width) }))
+                }
+            }
+        }
+    }
+}
