@@ -7,7 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import xyz.yuuki.navidroid.ui.glass.OVER_COLOUR
 import xyz.yuuki.navidroid.ui.glass.contrast
+import xyz.yuuki.navidroid.ui.glass.discStarts
 import xyz.yuuki.navidroid.ui.glass.readable
+import xyz.yuuki.navidroid.ui.glass.underWhite
 
 class StyleTest {
     @Test
@@ -33,5 +35,20 @@ class StyleTest {
             assertTrue("$c on a coloured page", contrast(readable(c, dark = true, OVER_COLOUR), Color(0xFF463C4B)) >= 2.8f)
         }
         assertEquals(Color(0xFF0085FF), readable(Color(0xFF0085FF), dark = true))
+    }
+
+    @Test
+    fun whiteCanBeReadOnAnyCoversColour() {
+        for (c in listOf(Color.White, Color.Black, Color.Yellow, Color(0xFF1ED760))) assertTrue("white on $c", contrast(Color.White, underWhite(c)) >= 7f)
+    }
+
+    @Test
+    fun aDiscStartsWhereTheTrackNumbersGoBack() {
+        fun starts(vararg tracks: Int) = discStarts(tracks.map { Song("s$it", "t", "a", null, "al", null, null, 0, it, 0, false, null, 0) })
+        assertEquals(listOf(0, 3, 5), starts(1, 2, 3, 1, 2, 1))
+        assertEquals(emptyList<Int>(), starts(1, 2, 3))
+        // Without numbers there's nothing to tell them by.
+        assertEquals(emptyList<Int>(), starts(1, 0, 0))
+        assertEquals(emptyList<Int>(), starts())
     }
 }

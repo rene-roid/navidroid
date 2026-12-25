@@ -227,7 +227,8 @@ fun ColourPage(
         page.toTop = { state.animateScrollToItem(0) }
     }
     val accent = LocalPalette.current.accent
-    WithDark(remember(accent) { OnColour.copy(accent = readable(accent, true, OVER_COLOUR)) }) {
+    // White where the accent wouldn't stand out, as iOS has all its text on covers' colours.
+    WithDark(remember(accent, color) { OnColour.copy(accent = readable(accent, true, OVER_COLOUR).takeIf { contrast(it, color) >= 3f } ?: Color.White) }) {
         Box(Modifier.fillMaxSize().background(color)) {
             LazyColumn(Modifier.fillMaxSize().layerBackdrop(here).background(color), state, PaddingValues(bottom = edges.bottom), flingBehavior = IosFling, overscrollEffect = bounce) {
                 item("head") {
@@ -528,7 +529,7 @@ fun SongRow(song: Song, onPlay: () -> Unit, modifier: Modifier = Modifier, numbe
                 }
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(song.title, style = glassText(16f, color = if (current) p.accent else p.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (note != "" || downloaded || song.isExternal && !held) Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!held) ServerMark(song)
                         if (downloaded) Glyph(GlassIcons.Downloaded, 13.dp, p.text2, Modifier.padding(end = 1.dp))
                         Text(note ?: song.artist, Modifier.padding(start = if (downloaded) 4.dp else 0.dp), style = glassText(13.5f, color = p.text2), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -539,7 +540,7 @@ fun SongRow(song: Song, onPlay: () -> Unit, modifier: Modifier = Modifier, numbe
                 SongMoreButton(song)
             }
         }
-        if (!last) Row { Spacer(Modifier.inPage(end = 0.dp)); Rule(if (number != null) 38.dp else side + 12.dp) }
+        if (!last) Row { Spacer(Modifier.width(LocalEdges.current.start + MARGIN)); Rule(if (number != null) 38.dp else side + 12.dp) }
     }
     SongMenuAt(song, open, { open = false }, a, preview = { Lifted { Cover(song.coverArt, 120, Modifier.size(side), shape); Titles(song.title, song.artist) } })
 }

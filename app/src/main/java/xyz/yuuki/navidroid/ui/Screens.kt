@@ -79,6 +79,8 @@ import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import xyz.yuuki.navidroid.ui.glass.GlassArtist
+import xyz.yuuki.navidroid.ui.glass.GlassCollection
 import xyz.yuuki.navidroid.ui.glass.GlassHome
 import xyz.yuuki.navidroid.ui.glass.GlassLibrary
 import xyz.yuuki.navidroid.ui.glass.GlassMore
@@ -1154,22 +1156,15 @@ private val MIX_SECTIONS = listOf(
 
 @Composable
 fun CollectionScreen(kind: Kind, id: String) {
+    if (isGlass) return GlassCollection(kind, id)
     val player = LocalPlayer.current
     val load = rememberLoad("c:$kind:$id") { api.collection(kind, id) }
     val c = load.data
-    LaunchedEffect(c) { c?.let { App.it.offline.warm(it.songs) } }
-    val color = c?.mix?.let { Color(it.color) }
-        ?: if (kind == Kind.Liked) Color(0xFF5038A0) else if (kind == Kind.Genre || kind == Kind.Decade) rememberCoverColor(c?.coverArt, Color(xyz.yuuki.navidroid.paletteColor(id))) else rememberCoverColor(c?.coverArt)
     val list = rememberLazyListState()
     val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 600 } }
     val wide = isWide()
-    val nav = LocalNav.current
-    LaunchedEffect(color) { nav.tints[Route.Open(kind, id)] = color }
-    // Mixes paint their own colour instead of the cover's.
-    LaunchedEffect(c) { c?.coverArt?.takeIf { c.mix == null }?.let { nav.arts[Route.Open(kind, id)] = it } }
-
     val playingThis = player?.isPlaying == true && player.from == c?.title
-    LaunchedEffect(playingThis) { if (playingThis && c != null) xyz.yuuki.navidroid.recordRecent(c) }
+    val color = collectionColor(kind, id, c, playingThis)
     val artistMix = kind == Kind.ArtistMix || kind == Kind.ArtistRadio
     DisposableEffect(c) {
         Selection.pool = c?.songs.orEmpty()
@@ -1180,21 +1175,6 @@ fun CollectionScreen(kind: Kind, id: String) {
     val edit = remember(id) { PlaylistEdit() }
     val scope = rememberCoroutineScope()
     val canEdit = c?.editableBy(App.it.prefs.username) == true
-    var dragKey by remember { mutableStateOf<String?>(null) }
-    var dragDy by remember { mutableFloatStateOf(0f) }
-    fun drag(dy: Float) {
-        val key = dragKey ?: return
-        dragDy += dy
-        val vis = list.layoutInfo.visibleItemsInfo
-        val me = vis.find { it.key == key } ?: return
-        val mid = me.offset + me.size / 2 + dragDy
-        vis.find { it.key != key && (it.key as? String)?.startsWith("r") == true && mid >= it.offset && mid <= it.offset + it.size }?.let { over ->
-            edit.rows.add(edit.rows.indexOfFirst { "r${it.first}" == over.key }, edit.rows.removeAt(edit.rows.indexOfFirst { "r${it.first}" == key }))
-            dragDy -= over.offset - me.offset
-        }
-        val edge = 160f
-        if (mid < edge || mid > list.layoutInfo.viewportEndOffset - edge) scope.launch { dragDy += list.scrollBy(if (mid < edge) -24f else 24f) }
-    }
 
     val backdrop = rememberGraphicsLayer()
     Box(Modifier.fillMaxSize()) {
@@ -1274,10 +1254,10 @@ fun CollectionScreen(kind: Kind, id: String) {
             if (c == null) item("loading") { if (load.error != null) ErrorText(load.error) else Loading() }
             if (edit.on) itemsIndexed(edit.rows, key = { _, r -> "r${r.first}" }) { at, (n, s) ->
                 val key = "r$n"
-                val dragging = dragKey == key
+                val dragging = edit.dragKey == key
                 Row(
                     Modifier.fillMaxWidth().then(
-                        if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = dragDy }.background(Elevated) else Modifier.animateItem(),
+                        if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = edit.dragDy }.background(Elevated) else Modifier.animateItem(),
                     ).padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1292,10 +1272,10 @@ fun CollectionScreen(kind: Kind, id: String) {
                         Icons.Rounded.DragHandle, "Hold and drag to reorder",
                         Modifier.pointerInput(key) {
                             detectDragGesturesAfterLongPress(
-                                onDragStart = { dragKey = key; dragDy = 0f },
-                                onDrag = { ch, d -> ch.consume(); drag(d.y) },
-                                onDragEnd = { dragKey = null; dragDy = 0f },
-                                onDragCancel = { dragKey = null; dragDy = 0f },
+                                onDragStart = { edit.hold(key) },
+                                onDrag = { ch, d -> ch.consume(); edit.drag(list, scope, d.y) },
+                                onDragEnd = { edit.hold(null) },
+                                onDragCancel = { edit.hold(null) },
                             )
                         }.moves(at, edit.rows.size) { edit.rows.add(it, edit.rows.removeAt(at)) }.padding(horizontal = 12.dp, vertical = 8.dp).size(28.dp),
                         tint = Sub,
@@ -1310,7 +1290,21 @@ fun CollectionScreen(kind: Kind, id: String) {
     }
 }
 
-private class PlaylistEdit {
+/** What opening a collection's page does in either style, and the colour it gets. Its songs' downloads are looked up ahead, and playing it makes it recent. */
+@Composable
+internal fun collectionColor(kind: Kind, id: String, c: Collection?, playing: Boolean): Color {
+    LaunchedEffect(c) { c?.let { App.it.offline.warm(it.songs) } }
+    val color = c?.mix?.let { Color(it.color) }
+        ?: if (kind == Kind.Liked) Color(0xFF5038A0) else if (kind == Kind.Genre || kind == Kind.Decade) rememberCoverColor(c?.coverArt, Color(xyz.yuuki.navidroid.paletteColor(id))) else rememberCoverColor(c?.coverArt)
+    val nav = LocalNav.current
+    LaunchedEffect(color) { nav.tints[Route.Open(kind, id)] = color }
+    // Mixes paint their own colour instead of the cover's.
+    LaunchedEffect(c) { c?.coverArt?.takeIf { c.mix == null }?.let { nav.arts[Route.Open(kind, id)] = it } }
+    LaunchedEffect(playing) { if (playing && c != null) xyz.yuuki.navidroid.recordRecent(c) }
+    return color
+}
+
+internal class PlaylistEdit {
     var on by mutableStateOf(false)
     var name by mutableStateOf("")
     var comment by mutableStateOf("")
@@ -1325,6 +1319,34 @@ private class PlaylistEdit {
     /** The songs when editing began. The page behind may load a newer list meanwhile, which [rows] knows nothing of. */
     var original = emptyList<Song>()
         private set
+    private var first: EditDraft? = null
+    val changed get() = draft() != first
+
+    /** The key of the row held by its handle, and how far it is from its place. */
+    var dragKey by mutableStateOf<String?>(null)
+        private set
+    var dragDy by mutableFloatStateOf(0f)
+        private set
+
+    fun hold(key: String?) {
+        dragKey = key
+        dragDy = 0f
+    }
+
+    /** Moves the held row, trading places with the one it's over. Near an end of [list], it scrolls. */
+    fun drag(list: LazyListState, scope: CoroutineScope, dy: Float) {
+        val key = dragKey ?: return
+        dragDy += dy
+        val vis = list.layoutInfo.visibleItemsInfo
+        val me = vis.find { it.key == key } ?: return
+        val mid = me.offset + me.size / 2 + dragDy
+        vis.find { it.key != key && (it.key as? String)?.startsWith("r") == true && mid >= it.offset && mid <= it.offset + it.size }?.let { over ->
+            rows.add(rows.indexOfFirst { "r${it.first}" == over.key }, rows.removeAt(rows.indexOfFirst { "r${it.first}" == key }))
+            dragDy -= over.offset - me.offset
+        }
+        val edge = 160f
+        if (mid < edge || mid > list.layoutInfo.viewportEndOffset - edge) scope.launch { dragDy += list.scrollBy(if (mid < edge) -24f else 24f) }
+    }
 
     fun start(c: Collection) {
         original = c.songs
@@ -1333,15 +1355,16 @@ private class PlaylistEdit {
         isPublic = c.isPublic
         rows.clear()
         rows += c.songs.mapIndexed { i, s -> i to s }
+        first = draft()
         on = true
     }
 
     fun draft() = EditDraft(name, comment, isPublic, rows.map { it.second })
 }
 
-/** Name, description, visibility, save and delete for a playlist being edited; the songs below it carry the drag handles. */
+/** Saves a playlist being edited, and asks what has to be asked: about songs saving would lose, and before deleting it. Returns what saves. */
 @Composable
-private fun EditForm(e: PlaylistEdit, c: Collection) {
+internal fun playlistSaver(e: PlaylistEdit, c: Collection): () -> Unit {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     fun fail(what: String, t: Throwable) {
@@ -1361,31 +1384,6 @@ private fun EditForm(e: PlaylistEdit, c: Collection) {
                     playlistsChanged(c.id)
                     fail("save", it)
                 }
-        }
-    }
-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp, start = 16.dp, end = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Edit playlist", style = MaterialTheme.typography.headlineSmall)
-        OutlinedTextField(
-            e.name, { e.name = it }, Modifier.fillMaxWidth(), singleLine = true, shape = fieldShape, colors = fieldColors, placeholder = { Text("Name") }, isError = e.name.isBlank(),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        )
-        OutlinedTextField(
-            e.comment, { e.comment = it }, Modifier.fillMaxWidth(), maxLines = 4, shape = fieldShape, colors = fieldColors, placeholder = { Text("Description") },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Public")
-                Text("Anyone on this server can see and play it", style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(e.isPublic, { e.isPublic = it })
-        }
-        Text("Hold a handle to drag a song to a new place.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ e.asking = true }, enabled = !e.busy) { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.weight(1f))
-            TextButton({ e.on = false }, enabled = !e.busy) { Text("Cancel", color = Sub) }
-            TextButton({ save() }, enabled = e.name.isNotBlank() && !e.busy) { Text("Save", color = AccentInk) }
         }
     }
     if (e.missing > 0) AlertDialog(
@@ -1424,6 +1422,38 @@ private fun EditForm(e: PlaylistEdit, c: Collection) {
         },
         dismissButton = { TextButton({ e.asking = false }) { Text("Cancel", color = Sub) } },
     )
+    return { save() }
+}
+
+/** Name, description, visibility, save and delete for a playlist being edited; the songs below it carry the drag handles. */
+@Composable
+private fun EditForm(e: PlaylistEdit, c: Collection) {
+    val save = playlistSaver(e, c)
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp, start = 16.dp, end = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Edit playlist", style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(
+            e.name, { e.name = it }, Modifier.fillMaxWidth(), singleLine = true, shape = fieldShape, colors = fieldColors, placeholder = { Text("Name") }, isError = e.name.isBlank(),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        OutlinedTextField(
+            e.comment, { e.comment = it }, Modifier.fillMaxWidth(), maxLines = 4, shape = fieldShape, colors = fieldColors, placeholder = { Text("Description") },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Public")
+                Text("Anyone on this server can see and play it", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(e.isPublic, { e.isPublic = it })
+        }
+        Text("Hold a handle to drag a song to a new place.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ e.asking = true }, enabled = !e.busy) { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }
+            Spacer(Modifier.weight(1f))
+            TextButton({ e.on = false }, enabled = !e.busy) { Text("Cancel", color = Sub) }
+            TextButton({ save() }, enabled = e.name.isNotBlank() && !e.busy) { Text("Save", color = AccentInk) }
+        }
+    }
 }
 
 @Composable
@@ -1526,16 +1556,28 @@ private fun TopBar(title: String, color: Color, solid: Boolean, backdrop: Graphi
     }
 }
 
-/** Keep a collection downloaded; it re-syncs on every app start so rotating mixes stay fresh. */
+/** Whether a collection is kept downloaded, and how many of its songs are already. */
+internal class Pinned(private val c: Collection, val on: Boolean, val done: Int, val total: Int) {
+    fun toggle() = if (on) offline.unpin(c.kind, c.id) else offline.pin(c)
+}
+
+/** Null when none of its songs can be downloaded. */
 @Composable
-private fun PinButton(c: Collection) {
+internal fun pinnedOf(c: Collection): Pinned? {
     val pins by offline.pins.collectAsStateWithLifecycle()
     val states by offline.states.collectAsStateWithLifecycle()
     val pinned = Pin(c.kind, c.id) in pins
     val total = c.songs.count { !it.isExternal }
-    if (!pinned && total == 0 && c.songs.isNotEmpty()) return
-    val done = c.songs.count { !it.isExternal && states[it.id] == Download.STATE_COMPLETED }
-    IconButton({ if (pinned) offline.unpin(c.kind, c.id) else offline.pin(c) }) {
+    if (!pinned && total == 0 && c.songs.isNotEmpty()) return null
+    return Pinned(c, pinned, c.songs.count { !it.isExternal && states[it.id] == Download.STATE_COMPLETED }, total)
+}
+
+/** Keep a collection downloaded; it re-syncs on every app start so rotating mixes stay fresh. */
+@Composable
+private fun PinButton(c: Collection) {
+    val p = pinnedOf(c) ?: return
+    val (pinned, done, total) = Triple(p.on, p.done, p.total)
+    IconButton({ p.toggle() }) {
         Box(contentAlignment = Alignment.Center) {
             if (pinned && done < total) M3CircularProgress(
                 progress = { done / total.toFloat() },
@@ -1550,21 +1592,17 @@ private fun PinButton(c: Collection) {
 
 @Composable
 fun ArtistScreen(id: String) {
+    if (isGlass) return GlassArtist(id)
     val player = LocalPlayer.current
     val load = rememberLoad("artist:$id") { api.artist(id) }
     val a = load.data
-    LaunchedEffect(a) { a?.let { App.it.offline.warm(it.top) } }
     val list = rememberLazyListState()
     val collapsed by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     val image = a?.image
-    val color = rememberCoverColor(image)
+    val color = artistColor(id, a)
     val scope = rememberCoroutineScope()
-    val nav = LocalNav.current
-    LaunchedEffect(color) { nav.tints[Route.Open(Kind.Artist, id)] = color }
-    LaunchedEffect(image) { image?.let { nav.arts[Route.Open(Kind.Artist, id)] = it } }
     val wide = isWide()
-    // Songs they share the credit on, wherever they came out, newest first.
-    val collabs = remember(a) { a?.songs.orEmpty().filter { it.withOthers(id) }.sortedByDescending { it.year } }
+    val collabs = remember(a) { a?.collabs().orEmpty() }
     val similar = rememberLoad("similar:$id") { api.similarArtists(id) }
     var allTop by rememberSaveable { mutableStateOf(false) }
     var allCollabs by rememberSaveable { mutableStateOf(false) }
@@ -1626,9 +1664,7 @@ fun ArtistScreen(id: String) {
                     SectionHeader(title)
                     LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
                         // Their own name under each would only repeat the page's.
-                        items(releases, key = { it.id }) { r ->
-                            Card(r.tile().copy(subtitle = listOfNotNull(r.year.takeIf { it > 0 }?.toString(), count(r.songCount, "song")).joinToString(" • ")))
-                        }
+                        items(releases, key = { it.id }) { Card(it.release()) }
                     }
                 }
                 if (!similar.data.isNullOrEmpty()) item("similar") {
@@ -1657,8 +1693,26 @@ fun ArtistScreen(id: String) {
     }
 }
 
+/** What opening an artist's page does in either style, and the colour it gets. */
+@Composable
+internal fun artistColor(id: String, a: xyz.yuuki.navidroid.ArtistPage?): Color {
+    LaunchedEffect(a) { a?.let { App.it.offline.warm(it.top) } }
+    val image = a?.image
+    val color = rememberCoverColor(image)
+    val nav = LocalNav.current
+    LaunchedEffect(color) { nav.tints[Route.Open(Kind.Artist, id)] = color }
+    LaunchedEffect(image) { image?.let { nav.arts[Route.Open(Kind.Artist, id)] = it } }
+    return color
+}
+
+/** Songs they share the credit on, wherever they came out, newest first. */
+internal fun xyz.yuuki.navidroid.ArtistPage.collabs() = songs.filter { it.withOthers(artist.id) }.sortedByDescending { it.year }
+
+/** One of their releases on their own page, by its year and size. */
+internal fun xyz.yuuki.navidroid.Album.release() = tile().copy(subtitle = listOfNotNull(year.takeIf { it > 0 }?.toString(), count(songCount, "song")).joinToString(" • "))
+
 /** "3 albums"; null for none. */
-private fun count(n: Int, what: String) = if (n <= 0) null else "$n $what${if (n == 1) "" else "s"}"
+internal fun count(n: Int, what: String) = if (n <= 0) null else "$n $what${if (n == 1) "" else "s"}"
 
 @Composable
 private fun SeeMore(open: Boolean, onClick: () -> Unit) = TextButton(onClick, Modifier.padding(start = 6.dp)) {
