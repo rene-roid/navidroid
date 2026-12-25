@@ -314,11 +314,12 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
                 translationX = q.left; translationY = q.top; scaleX = e; scaleY = e; transformOrigin = TransformOrigin(0f, 0f)
                 clip = true; shape = RectShape(Rect(0f, 0f, w, q.height / e), radius() / e)
             }) {
+                val drag = Modifier.draggable(pull, Orientation.Vertical, onDragStopped = { s.letGo(it, h) })
+                Content(s, p, song, lyrics.data, lyrics.loading, at, drag)
                 Box(
-                    Modifier.align(Alignment.TopCenter).padding(top = if (wide) 8.dp else at.top + 3.dp).semantics { contentDescription = "Close the player"; role = Role.Button; onClick { s.close(); true } }
+                    Modifier.align(Alignment.TopCenter).then(drag).tap("Close the player", onClick = s::close).padding(start = 20.dp, top = if (wide) 8.dp else at.top + 3.dp, end = 20.dp, bottom = 10.dp)
                         .background(Color.White.copy(0.45f), Capsule).size(60.dp, 4.dp),
                 )
-                Content(s, p, song, lyrics.data, lyrics.loading, at, Modifier.draggable(pull, Orientation.Vertical, onDragStopped = { s.letGo(it, h) }))
             }
 
             Art(s, p, song, at, small = ::small, wide = dock.wide != null, Modifier.draggable(pull, Orientation.Vertical, enabled = s.isOpen, onDragStopped = { s.letGo(it, h) }))
