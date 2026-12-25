@@ -994,7 +994,7 @@ private fun AccountsSheet(onDismiss: () -> Unit, onAdd: () -> Unit) {
         trailing()
     }
     ModalBottomSheet(onDismiss, containerColor = Elevated) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text("Switch account", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
             accounts.list.forEach { a ->
                 val active = a.id == app.account
@@ -1155,7 +1155,7 @@ private fun AddAddressSheet(known: List<String>, onDismiss: () -> Unit, onAdd: (
     val field = remember { ServerField() }
     val found = field.found
     ModalBottomSheet(onDismiss, containerColor = Elevated) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Add address", style = MaterialTheme.typography.titleLarge)
             Text("Another way to reach the same server. It is checked as you type.", style = MaterialTheme.typography.bodySmall)
             ProbeField(field, "Server address", hint = "music.example.com or 192.168.1.10:4533", none = "No server at this address", found = { "$it found" }) {

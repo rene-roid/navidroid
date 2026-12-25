@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.platform.LocalConfiguration
 import xyz.yuuki.navidroid.ui.glass.AlertDialog
 import xyz.yuuki.navidroid.ui.glass.Button
 import androidx.compose.material3.ButtonDefaults
@@ -280,11 +281,11 @@ private fun GlassJamSheet(onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf(s.name) }
     val live = session
-    val wide = isWide()
+    val wide = LocalConfiguration.current.run { screenWidthDp > maxOf(screenHeightDp, 560) || screenWidthDp >= 600 } // not in half a phone's screen
     GlassSheet(onDismiss) {
         val p = LocalPalette.current
-        SheetHead(if (live == null) "Start a Jam" else "Your Jam", onDismiss)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 22.dp), Arrangement.spacedBy(18.dp)) {
+        // The title scrolls too: on a phone on its side there's only room for the field over the keyboard.
+        Column(Modifier.verticalScroll(rememberScrollState())) { SheetHead(if (live == null) "Start a Jam" else "Your Jam", onDismiss); Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 22.dp), Arrangement.spacedBy(18.dp)) {
             if (live == null) Text("Friends on your Wi-Fi open a link and pick songs for your queue. They don't need the app.", style = glassText(15f, color = p.text2, leading = 1.3f))
             else {
                 val code = remember(live.url) { qrCode(live.url) }
@@ -343,7 +344,7 @@ private fun GlassJamSheet(onDismiss: () -> Unit) {
             error?.let { Text(it, style = glassText(15f, color = p.danger)) }
             if (live == null) SheetButton(null, "Start Jam", Accent, OnAccent, Modifier.fillMaxWidth()) { scope.launch { error = Jam.start() } }
             else SheetButton(null, "End Jam", p.fill, p.danger, Modifier.fillMaxWidth()) { Jam.stop(); onDismiss() }
-        }
+        } }
     }
 }
 
