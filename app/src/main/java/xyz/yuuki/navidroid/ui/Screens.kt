@@ -48,6 +48,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -79,7 +80,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import xyz.yuuki.navidroid.ui.glass.GlassHome
+import xyz.yuuki.navidroid.ui.glass.GlassLibrary
 import xyz.yuuki.navidroid.ui.glass.GlassMore
+import xyz.yuuki.navidroid.ui.glass.GlassSearch
 import xyz.yuuki.navidroid.ui.glass.LocalFront
 import xyz.yuuki.navidroid.ui.glass.isGlass
 import xyz.yuuki.navidroid.ui.glass.Icon
@@ -108,6 +111,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -158,6 +162,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.exoplayer.offline.Download
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -420,12 +425,13 @@ fun BackTitle(title: String) = Row(Modifier.statusBarsPadding().padding(vertical
 // ---- search ---------------------------------------------------------------------------------
 
 /** The Search tab's Discover shelves. Kept while the app runs, so they don't change at every visit. */
-private class Discover(val albums: List<xyz.yuuki.navidroid.Album>, val radios: List<Tile>, val playlists: List<Tile>)
+internal class Discover(val albums: List<xyz.yuuki.navidroid.Album>, val radios: List<Tile>, val playlists: List<Tile>)
 
-private var discover by mutableStateOf<Discover?>(null)
+internal var discover by mutableStateOf<Discover?>(null)
+    private set
 
 /** A shelf that fails is left empty; the others still show. With all of them failed it keeps what it had, and the next visit tries again. */
-private suspend fun loadDiscover() = coroutineScope {
+internal suspend fun loadDiscover() = coroutineScope {
     val albums = async { runCatching { unplayedShelf(api.albumList("random", 40)) }.getOrNull().orEmpty() }
     val radios = async { runCatching { discoverRadios(api.albumList("recent", 20), api.albumList("frequent", 20)) }.getOrNull().orEmpty() }
     val playlists = async {
@@ -434,23 +440,18 @@ private suspend fun loadDiscover() = coroutineScope {
     Discover(albums.await(), radios.await(), playlists.await()).takeIf { (it.albums + it.radios + it.playlists).isNotEmpty() }?.let { discover = it }
 }
 
+/** What a search has brought so far: [result] from the library and, in discovery, [extended] with what's outside it too. */
+internal class Found(
+    val result: xyz.yuuki.navidroid.SearchResult?, val extended: xyz.yuuki.navidroid.SearchResult?, val searching: Boolean, val failed: Boolean, val outsideLoading: Boolean, val outsideFailed: Boolean,
+)
+
 @Composable
-fun SearchScreen() {
+internal fun rememberFound(q: String): Found {
     val nav = LocalNav.current
-    val player = LocalPlayer.current
-    val scope = rememberCoroutineScope()
-    var field by rememberSaveable(stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue()) }
-    val q = field.text
-    // Focusing the box selects what's there so typing replaces it. The tap that focuses it then
-    // places the cursor, so the first selection-only change after focus is turned back into select-all.
-    var selectOnFocus by remember { mutableStateOf(false) }
-    fun selectAll(v: androidx.compose.ui.text.input.TextFieldValue) = v.copy(selection = androidx.compose.ui.text.TextRange(0, v.text.length))
     var result by remember { mutableStateOf<xyz.yuuki.navidroid.SearchResult?>(null) }
     var searched by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableStateOf("All") }
-    var showOutside by remember(q) { mutableStateOf(false) }
     var extended by remember(q, nav.discovery) { mutableStateOf<xyz.yuuki.navidroid.SearchResult?>(null) }
     var outsideFailed by remember(q, nav.discovery) { mutableStateOf(false) }
     var outsideLoading by remember(q, nav.discovery) { mutableStateOf(false) }
@@ -485,18 +486,43 @@ fun SearchScreen() {
         }
         searching = false
     }
-    val genres = rememberLoad("genres") { api.genres() }
-    val decades = rememberLoad("decades") { api.decades() }
-    LaunchedEffect(nav.discovery) { if (!nav.discovery && discover == null) loadDiscover() }
-    var showAll by rememberSaveable { mutableStateOf(false) }
-    var recents by remember { mutableStateOf(App.it.prefs.recentSearches) }
+    return Found(result, extended, searching, failed, outsideLoading, outsideFailed)
+}
+
+/** A search's hits by kind, best first. */
+internal class Hits(q: String, found: Found, allGenres: List<xyz.yuuki.navidroid.Genre>) {
+    private val r = found.result ?: found.extended
+    private val every = (r?.songs.orEmpty() + found.extended?.songs.orEmpty()).distinctBy { it.id }
+    val outside = outsideSongs(every, emptySet()).filter { Saves.state(it) != LibraryState.Saved }
+    val genres = rankHits(q, allGenres.filter { it.name.contains(q.trim(), ignoreCase = true) })
+    val songs = rankHits(q, every.filter { !it.isExternal || Saves.state(it) == LibraryState.Saved })
+    val artists = rankHits(q, r?.artists.orEmpty())
+    val albums = rankHits(q, r?.albums.orEmpty())
+    val lists = mapOf("Songs" to songs, "Artists" to artists, "Albums" to albums, "Genres" to genres).filterValues { it.isNotEmpty() }
+
+    /** The best of all; only there when [lists] has something. */
+    val top by lazy { Recent.of(rankHits(q, genres.take(4), artists, albums, songs).first()) }
+
+    /** Nothing was found, or nobody answered. */
+    val none = outside.isEmpty() && !found.outsideLoading && (found.failed && found.extended == null || lists.isEmpty() && r != null && !found.searching && !found.outsideFailed)
+
+    /** Whether [outside] is cut short among the rest, so that it doesn't push it off the screen. */
+    val long = outside.size > 4 && (artists.isNotEmpty() || albums.isNotEmpty())
+}
+
+/** What was last opened from search, saved as it changes, and how each thing opens. */
+internal class Recents(private val nav: Nav, private val player: PlayerState?, private val scope: CoroutineScope) {
+    var list by mutableStateOf(App.it.prefs.recentSearches)
+        private set
+
     fun save(v: List<Recent>) {
-        recents = v
+        list = v
         App.it.prefs.recentSearches = v
     }
+
     /** A song starts its radio; anything else opens its page, or with [play] starts playing. */
     fun open(r: Recent, play: Boolean = false) {
-        save(Recent.add(recents, r))
+        save(Recent.add(list, r))
         val kind = r.kind
         when {
             r.song != null -> player?.playRadio(r.song)
@@ -510,6 +536,36 @@ fun SearchScreen() {
             }
         }
     }
+}
+
+@Composable
+internal fun rememberRecents(): Recents {
+    val nav = LocalNav.current
+    val player = LocalPlayer.current
+    val scope = rememberCoroutineScope()
+    return remember(nav, player, scope) { Recents(nav, player, scope) }
+}
+
+@Composable
+fun SearchScreen() {
+    if (isGlass) return GlassSearch()
+    val nav = LocalNav.current
+    val player = LocalPlayer.current
+    val scope = rememberCoroutineScope()
+    var field by rememberSaveable(stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue()) }
+    val q = field.text
+    // Focusing the box selects what's there so typing replaces it. The tap that focuses it then
+    // places the cursor, so the first selection-only change after focus is turned back into select-all.
+    var selectOnFocus by remember { mutableStateOf(false) }
+    fun selectAll(v: androidx.compose.ui.text.input.TextFieldValue) = v.copy(selection = androidx.compose.ui.text.TextRange(0, v.text.length))
+    var tab by rememberSaveable { mutableStateOf("All") }
+    var showOutside by remember(q) { mutableStateOf(false) }
+    val found = rememberFound(q)
+    val recents = rememberRecents()
+    val genres = rememberLoad("genres") { api.genres() }
+    val decades = rememberLoad("decades") { api.decades() }
+    LaunchedEffect(nav.discovery) { if (!nav.discovery && discover == null) loadDiscover() }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     // Tapping the Search tab again jumps into the search box.
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -550,20 +606,20 @@ fun SearchScreen() {
                 }
                 // Always takes its room, so results don't jump when a search starts or ends.
                 Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(2.dp)) {
-                    if (searching) M3LinearProgress(Modifier.fillMaxSize(), color = AccentInk, trackColor = Color.Transparent)
+                    if (found.searching) M3LinearProgress(Modifier.fillMaxSize(), color = AccentInk, trackColor = Color.Transparent)
                 }
             }
         }
         if (q.isBlank()) {
-            if (recents.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) { SearchHeader("Recent searches") { TextButton({ save(emptyList()) }) { Text("Clear all", color = Sub) } } }
-                items(if (showAll) recents else recents.take(4), key = { "recent:${it.key}" }, span = { GridItemSpan(maxLineSpan) }) { r ->
+            if (recents.list.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) { SearchHeader("Recent searches") { TextButton({ recents.save(emptyList()) }) { Text("Clear all", color = Sub) } } }
+                items(if (showAll) recents.list else recents.list.take(4), key = { "recent:${it.key}" }, span = { GridItemSpan(maxLineSpan) }) { r ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { ListRow(r.title, r.subtitle, { HitCover(r) }) { open(r) } }
-                        IconButton({ save(recents - r) }) { Icon(Icons.Rounded.Close, "Remove", tint = Sub) }
+                        Box(Modifier.weight(1f)) { ListRow(r.title, r.subtitle, { HitCover(r) }) { recents.open(r) } }
+                        IconButton({ recents.save(recents.list - r) }) { Icon(Icons.Rounded.Close, "Remove", tint = Sub) }
                     }
                 }
-                if (recents.size > 4) item(span = { GridItemSpan(maxLineSpan) }) {
+                if (recents.list.size > 4) item(span = { GridItemSpan(maxLineSpan) }) {
                     TextButton({ showAll = !showAll }) { Text(if (showAll) "Show less" else "Show all", color = Sub) }
                 }
             }
@@ -610,14 +666,8 @@ fun SearchScreen() {
             if (!genres.data.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SearchHeader("Genres") }
             items(genres.data.orEmpty().take(60), key = { it.name }) { GenreCard(it) { nav.go(Route.Open(Kind.Genre, it.name)) } }
         } else {
-            val r = result ?: extended
-            val allSongs = (r?.songs.orEmpty() + extended?.songs.orEmpty()).distinctBy { it.id }
-            val outside = outsideSongs(allSongs, emptySet()).filter { Saves.state(it) != LibraryState.Saved }
-            val genreHits = rankHits(q, genres.data.orEmpty().filter { it.name.contains(q.trim(), ignoreCase = true) })
-            val songs = rankHits(q, allSongs.filter { !it.isExternal || Saves.state(it) == LibraryState.Saved })
-            val artists = rankHits(q, r?.artists.orEmpty())
-            val albums = rankHits(q, r?.albums.orEmpty())
-            val lists = mapOf("Songs" to songs, "Artists" to artists, "Albums" to albums, "Genres" to genreHits).filterValues { it.isNotEmpty() }
+            val hits = Hits(q, found, genres.data.orEmpty())
+            val lists = hits.lists
             val shown = tab.takeIf { it in lists } ?: "All"
             if (lists.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 val chipColors = FilterChipDefaults.filterChipColors(containerColor = Tile, labelColor = Color.White, selectedContainerColor = Accent, selectedLabelColor = OnAccent)
@@ -627,34 +677,34 @@ fun SearchScreen() {
                     }
                 }
             }
-            if (outside.isEmpty() && !outsideLoading && (failed && extended == null || lists.isEmpty() && r != null && !searching && !outsideFailed)) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (hits.none) item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    if (failed) "Couldn't search, check your connection" else "No results for \"${q.trim()}\"",
+                    if (found.failed) "Couldn't search, check your connection" else "No results for \"${q.trim()}\"",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 24.dp),
                 )
             }
             fun LazyGridScope.outsideResults() {
                 if (!nav.discovery || shown !in listOf("All", "Songs")) return
-                val collapse = !showOutside && shown == "All" && outside.size > 4 && (artists.isNotEmpty() || albums.isNotEmpty())
-                if (outsideLoading || outside.isNotEmpty() || outsideFailed) item(span = { GridItemSpan(maxLineSpan) }) {
+                val collapse = !showOutside && shown == "All" && hits.long
+                if (found.outsideLoading || hits.outside.isNotEmpty() || found.outsideFailed) item(span = { GridItemSpan(maxLineSpan) }) {
                     SearchHeader("Not in your library") {
-                        if (outsideLoading) CircularProgressIndicator(Modifier.size(18.dp), Accent, 2.dp)
+                        if (found.outsideLoading) CircularProgressIndicator(Modifier.size(18.dp), Accent, 2.dp)
                         else if (collapse) TextButton({ showOutside = true }) { Text("See all", color = Sub) }
                     }
                 }
-                if (outsideFailed) item(span = { GridItemSpan(maxLineSpan) }) {
+                if (found.outsideFailed) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("Couldn't search outside your library", style = MaterialTheme.typography.bodySmall)
                 }
-                val hits = if (collapse) outside.take(4) else outside
-                items(hits.map(Recent::of), key = { "outside:${it.key}" }, span = { GridItemSpan(maxLineSpan) }) { hit -> HitRow(hit) { open(hit) } }
+                val outside = if (collapse) hits.outside.take(4) else hits.outside
+                items(outside.map(Recent::of), key = { "outside:${it.key}" }, span = { GridItemSpan(maxLineSpan) }) { hit -> HitRow(hit) { recents.open(hit) } }
             }
-            if (shown == "Genres") items(genreHits.map(Recent::of), key = { it.key }) { g -> GenreCard(xyz.yuuki.navidroid.Genre(g.id, 0)) { open(g) } }
-            else if (shown != "All") items(lists.getValue(shown).map(Recent::of), key = { it.key }, span = { GridItemSpan(maxLineSpan) }) { h -> HitRow(h) { open(h) } }
+            if (shown == "Genres") items(hits.genres.map(Recent::of), key = { it.key }) { g -> GenreCard(xyz.yuuki.navidroid.Genre(g.id, 0)) { recents.open(g) } }
+            else if (shown != "All") items(lists.getValue(shown).map(Recent::of), key = { it.key }, span = { GridItemSpan(maxLineSpan) }) { h -> HitRow(h) { recents.open(h) } }
             else if (lists.isNotEmpty()) {
-                val top = Recent.of(rankHits(q, genreHits.take(4), artists, albums, songs).first())
+                val top = hits.top
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Tile).clickable { open(top) }.padding(16.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Tile).clickable { recents.open(top) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         HitCover(top, 92.dp)
@@ -663,18 +713,18 @@ fun SearchScreen() {
                             Text(top.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(top.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        PlayButton(false, 48.dp) { open(top, play = true) }
+                        PlayButton(false, 48.dp) { recents.open(top, play = true) }
                     }
                 }
-                if (songs.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { SearchHeader(if (nav.discovery) "In your library" else "Songs") { if (songs.size > 4) TextButton({ tab = "Songs" }) { Text("See all", color = Sub) } } }
-                    items(songs.take(4).map(Recent::of), key = { it.key }, span = { GridItemSpan(maxLineSpan) }) { h -> HitRow(h) { open(h) } }
+                if (hits.songs.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { SearchHeader(if (nav.discovery) "In your library" else "Songs") { if (hits.songs.size > 4) TextButton({ tab = "Songs" }) { Text("See all", color = Sub) } } }
+                    items(hits.songs.take(4).map(Recent::of), key = { it.key }, span = { GridItemSpan(maxLineSpan) }) { h -> HitRow(h) { recents.open(h) } }
                 }
                 outsideResults()
-                for ((title, list) in listOf("Artists" to artists, "Albums" to albums)) if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                for ((title, list) in listOf("Artists" to hits.artists, "Albums" to hits.albums)) if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         SearchHeader(title)
-                        LazyRow { items(list.map(Recent::of), key = { it.key }) { h -> ShelfCard(h) { open(h) } } }
+                        LazyRow { items(list.map(Recent::of), key = { it.key }) { h -> ShelfCard(h) { recents.open(h) } } }
                     }
                 }
             }
@@ -684,10 +734,10 @@ fun SearchScreen() {
     }
 }
 
-private val Recent.key get() = "$kind:$id"
+internal val Recent.key get() = "$kind:$id"
 
 /** For pressing and holding to select; songs and genres have their own ways. */
-private fun Recent.tile() = if (kind == Kind.Album || kind == Kind.Artist) Tile(kind, id, title, subtitle, coverArt) else null
+internal fun Recent.tile() = if (kind == Kind.Album || kind == Kind.Artist) Tile(kind, id, title, subtitle, coverArt) else null
 
 @Composable
 private fun SearchHeader(title: String, trailing: @Composable () -> Unit = {}) = Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -695,9 +745,16 @@ private fun SearchHeader(title: String, trailing: @Composable () -> Unit = {}) =
     trailing()
 }
 
+/** A genre has no cover: one of its albums'. */
+@Composable
+internal fun genreArt(name: String) = produceState<String?>(null, name) { value = runCatching { api.genreCover(name) }.getOrNull() }.value
+
+@Composable
+internal fun Recent.art() = if (kind == Kind.Genre) genreArt(id) else coverArt
+
 @Composable
 private fun HitCover(r: Recent, size: Dp = 48.dp) {
-    val art = if (r.kind != Kind.Genre) r.coverArt else androidx.compose.runtime.produceState<String?>(null, r.id) { value = runCatching { api.genreCover(r.id) }.getOrNull() }.value
+    val art = r.art()
     Cover(art, if (size > 48.dp) 300 else 120, Modifier.size(size), if (r.kind == Kind.Artist) CircleShape else RoundedCornerShape(4.dp))
 }
 
@@ -745,8 +802,7 @@ fun rankHits(q: String, vararg kinds: List<Any>): List<Any> {
 
 @Composable
 private fun GenreCard(g: xyz.yuuki.navidroid.Genre, onClick: () -> Unit) {
-    val art by androidx.compose.runtime.produceState<String?>(null, g.name) { value = runCatching { api.genreCover(g.name) }.getOrNull() }
-    BrowseCard(g.name, art, onClick = onClick)
+    BrowseCard(g.name, genreArt(g.name), onClick = onClick)
 }
 
 @Composable
@@ -786,19 +842,15 @@ fun ListRow(title: String, subtitle: String, cover: @Composable () -> Unit, trai
 
 // ---- library --------------------------------------------------------------------------------
 
-/** [column]: the library as the side column of a landscape tablet, under the shell's Home and Search, instead of a page. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Your Library as both styles list it: [shown] is what the filters, the search box and the settings leave of [all]. [retry] is for when something [failed]. */
+internal class LibraryRows(
+    val all: List<Tile>, val shown: List<Tile>, val saved: (Tile) -> Boolean, val pinned: (Tile) -> Boolean, val loading: Boolean, val failed: Boolean, val refresh: () -> Unit, val retry: () -> Unit,
+)
+
+/** [last] is the last row on screen: nearing the end of the albums asks for more. */
 @Composable
-fun LibraryScreen(column: Boolean = false) {
-    val nav = LocalNav.current
-    val prefs = App.it.prefs
-    // No type picked shows everything in one list; the facet chips narrow whatever is shown.
-    var filter by rememberSaveable(stateSaver = Saver({ it.encode() }, LibFilter::decode)) { mutableStateOf(LibFilter()) }
-    var sort by remember { mutableStateOf(LibSort.entries[prefs.librarySort.coerceIn(0, LibSort.entries.size - 1)]) }
-    var grid by remember { mutableStateOf(prefs.libraryGrid) }
-    var showMixes by remember { mutableStateOf(prefs.libraryMixes) }
-    var options by remember { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
+internal fun rememberLibrary(filter: LibFilter, sort: LibSort, showMixes: Boolean, query: String, last: () -> Int): LibraryRows {
+    val typed by rememberUpdatedState(query)
     fun hit(vararg text: String?) = query.isBlank() || text.any { it?.contains(query.trim(), ignoreCase = true) == true }
     val pins by offline.pins.collectAsStateWithLifecycle()
     val kept = rememberKept(pins)
@@ -806,24 +858,18 @@ fun LibraryScreen(column: Boolean = false) {
     // An artist counts as downloaded when one of their albums or mixes is.
     val pinnedArtists = remember(kept) { kept.mapNotNull { it.artistId }.toSet() }
     val playlists = rememberLoad("playlists") { api.playlists() }
-    var creating by remember { mutableStateOf(false) }
-    if (creating) NewPlaylist { id ->
-        creating = false
-        if (id != null) { playlists.refresh(); nav.go(Route.Open(Kind.Playlist, id)) }
-    }
     val artists = rememberLoad("artists") { api.artists() }
     val starred = rememberLoad("starred") { api.starred() }
     val albums = remember { mutableStateListOf<xyz.yuuki.navidroid.Album>() }
     var albumsDone by remember { mutableStateOf(false) }
     var albumsFailed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    val list = rememberLazyGridState()
 
     // Albums page in as you scroll, or all the way through while searching so every album can match.
     LaunchedEffect(filter, retry) {
         albumsFailed = false
         if (filter.type != LibType.Albums || filter.facets.isNotEmpty()) return@LaunchedEffect
-        snapshotFlow { if (!albumsDone && (query.isNotBlank() || (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= albums.size - 20)) albums.size else -1 }
+        snapshotFlow { if (!albumsDone && (typed.isNotBlank() || last() >= albums.size - 20)) albums.size else -1 }
             .filter { it >= 0 }
             .distinctUntilChanged()
             .collect {
@@ -838,6 +884,92 @@ fun LibraryScreen(column: Boolean = false) {
                 albums += page.filter { a -> albums.none { it.id == a.id } }
                 if (page.size < 100) albumsDone = true
             }
+    }
+
+    val user = App.it.prefs.username.orEmpty()
+    val pinnedIds = pins.map { "${it.kind}:${it.id}" }.toSet()
+    fun pinned(t: Tile) = if (t.kind == Kind.Artist) t.id in pinnedArtists else "${t.kind}:${t.id}" in pinnedIds
+    // Saved items first; the server list is refreshed on every visit, overrides cover the gap.
+    val (likedAlbums, likedArtists) = remember(starred.data) {
+        starred.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from) to starred.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from)
+    }
+    val savedAlbums = likedAlbums.filter { Likes.isLiked(it.id, true) }
+    val savedArtists = likedArtists.filter { Likes.isLiked(it.id, true) }
+    val savedAlbumIds = savedAlbums.map { it.id }.toSet()
+    val savedArtistIds = savedArtists.map { it.id }.toSet()
+    fun saved(t: Tile) = when (t.kind) {
+        Kind.Playlist -> t.id in Likes.playlists
+        Kind.Album -> t.id in savedAlbumIds
+        Kind.Artist -> t.id in savedArtistIds
+        Kind.Liked -> true
+        Kind.Genre, Kind.Decade -> false
+        Kind.ArtistMix, Kind.ArtistRadio -> Likes.hasMix(t.kind, t.id)
+    }
+    // Every album and artist on the server only under their own type; everywhere else just the saved ones.
+    val rows = listOf(likedTile(null)) +
+        playlists.data.orEmpty().filter { it.id !in Hidden.playlists }.map { p -> libraryPlaylist(p) } +
+        Likes.mixes.map { it.copy(subtitle = generatedSubtitle(it)) } +
+        (savedAlbums + if (filter.type == LibType.Albums) albums.filter { it.id !in savedAlbumIds } else emptyList()).map { it.tile().copy(subtitle = "Album • ${it.artist}") } +
+        (savedArtists + if (filter.type == LibType.Artists) artists.data.orEmpty().filter { it.id !in savedArtistIds } else emptyList()).map { it.tile() }
+    val keys = rows.map { "${it.kind}:${it.id}" }.toSet()
+    val all = rows + downloaded.filter { "${it.kind}:${it.id}" !in keys && Hidden.shows(it) }
+    val shown = libraryRows(all, filter, sort, user, showMixes, ::saved, ::pinned) { hit(it.title, creator(it, user)) }
+
+    // Something is on its way that isn't there to be shown yet.
+    val loading = playlists.data == null && playlists.loading || filter.type == LibType.Artists && artists.data == null && artists.loading ||
+        filter.type == LibType.Albums && filter.facets.isEmpty() && !albumsDone && !albumsFailed && (albums.isEmpty() || query.isNotBlank())
+    return LibraryRows(all, shown, ::saved, ::pinned, loading, albumsFailed || playlists.error != null || artists.error != null || starred.error != null, playlists.refresh) {
+        api.networkChanged(true)
+        playlists.refresh()
+        artists.refresh()
+        starred.refresh()
+        retry++
+    }
+}
+
+/** [shown] under its headings: a mix type by kind, best for this hour first; anything else in one list, with what was generated apart at the end. */
+internal fun librarySections(shown: List<Tile>, type: LibType?, sort: LibSort, saved: (Tile) -> Boolean): List<Pair<String?, List<Tile>>> {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val kinds = when (type) {
+        LibType.Radios -> listOf<Pair<String, (Tile) -> Boolean>>("Artist radios" to { it.mix?.kind != "genreradio" }, "Genre radios" to { it.mix?.kind == "genreradio" })
+        LibType.Mixes -> MIX_SECTIONS.map { (s, title) -> title to { t: Tile -> t.mix?.section == s } }
+        else -> null
+    } ?: return shown.partition { libType(it) == LibType.Radios || libType(it) == LibType.Mixes }.let { (generated, own) -> listOf(null to own, "Mixes & radios" to generated) }.filter { it.second.isNotEmpty() }
+    return kinds.map { (title, pick) ->
+        title to shown.filter(pick).let { if (sort == LibSort.Default) it.sortedWith(compareBy({ !saved(it) }, { it.mix?.let { m -> xyz.yuuki.navidroid.mixOrder(m, hour) } ?: Int.MAX_VALUE })) else it }
+    }.filter { it.second.isNotEmpty() }
+}
+
+internal val Facet.label get() = when (this) { Facet.ByYou -> "By you"; Facet.ByOthers -> "By others"; else -> name }
+internal val SORTS = listOf(LibSort.Default to "Saved first", LibSort.Alphabetical to "Alphabetical", LibSort.Creator to "Creator")
+
+/** Rows fade out under what's above the list instead of being cut off by a hard line, once there is something above to fade. */
+internal fun Modifier.fadesAtTop(list: androidx.compose.foundation.gestures.ScrollableState) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    if (list.canScrollBackward) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = 24.dp.toPx()), blendMode = BlendMode.DstIn)
+}
+
+/** [column]: the library as the side column of a landscape tablet, under the shell's Home and Search, instead of a page. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryScreen(column: Boolean = false) {
+    if (isGlass) return GlassLibrary(column)
+    val nav = LocalNav.current
+    val prefs = App.it.prefs
+    // No type picked shows everything in one list; the facet chips narrow whatever is shown.
+    var filter by rememberSaveable(stateSaver = Saver({ it.encode() }, LibFilter::decode)) { mutableStateOf(LibFilter()) }
+    var sort by remember { mutableStateOf(LibSort.entries[prefs.librarySort.coerceIn(0, LibSort.entries.size - 1)]) }
+    var grid by remember { mutableStateOf(prefs.libraryGrid) }
+    var showMixes by remember { mutableStateOf(prefs.libraryMixes) }
+    var options by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val list = rememberLazyGridState()
+    val library = rememberLibrary(filter, sort, showMixes, query) { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+    val shown = library.shown
+    var creating by remember { mutableStateOf(false) }
+    if (creating) NewPlaylist { id ->
+        creating = false
+        if (id != null) { library.refresh(); nav.go(Route.Open(Kind.Playlist, id)) }
     }
 
     // The search box scrolls away with the list and only the filters stay; where height is short (a phone in landscape), the profile row goes too.
@@ -905,35 +1037,6 @@ fun LibraryScreen(column: Boolean = false) {
                 }
             }
         }
-        val user = prefs.username.orEmpty()
-        val pinnedIds = pins.map { "${it.kind}:${it.id}" }.toSet()
-        fun pinned(t: Tile) = if (t.kind == Kind.Artist) t.id in pinnedArtists else "${t.kind}:${t.id}" in pinnedIds
-        // Saved items first; the server list is refreshed on every visit, overrides cover the gap.
-        val (likedAlbums, likedArtists) = remember(starred.data) {
-            starred.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from) to starred.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from)
-        }
-        val savedAlbums = likedAlbums.filter { Likes.isLiked(it.id, true) }
-        val savedArtists = likedArtists.filter { Likes.isLiked(it.id, true) }
-        val savedAlbumIds = savedAlbums.map { it.id }.toSet()
-        val savedArtistIds = savedArtists.map { it.id }.toSet()
-        fun saved(t: Tile) = when (t.kind) {
-            Kind.Playlist -> t.id in Likes.playlists
-            Kind.Album -> t.id in savedAlbumIds
-            Kind.Artist -> t.id in savedArtistIds
-            Kind.Liked -> true
-            Kind.Genre, Kind.Decade -> false
-            Kind.ArtistMix, Kind.ArtistRadio -> Likes.hasMix(t.kind, t.id)
-        }
-        // Every album and artist on the server only under their own type; everywhere else just the saved ones.
-        val rows = listOf(likedTile(null)) +
-            playlists.data.orEmpty().filter { it.id !in Hidden.playlists }.map { p -> libraryPlaylist(p) } +
-            Likes.mixes.map { it.copy(subtitle = generatedSubtitle(it)) } +
-            (savedAlbums + if (filter.type == LibType.Albums) albums.filter { it.id !in savedAlbumIds } else emptyList()).map { it.tile().copy(subtitle = "Album • ${it.artist}") } +
-            (savedArtists + if (filter.type == LibType.Artists) artists.data.orEmpty().filter { it.id !in savedArtistIds } else emptyList()).map { it.tile() }
-        val keys = rows.map { "${it.kind}:${it.id}" }.toSet()
-        val all = rows + downloaded.filter { "${it.kind}:${it.id}" !in keys && Hidden.shows(it) }
-        val shown = libraryRows(all, filter, sort, user, showMixes, ::saved, ::pinned) { hit(it.title, creator(it, user)) }
-
         val chipColors = @Composable { on: Boolean -> if (on) Accent to OnAccent else Tile to Ink }
         @Composable
         fun LazyItemScope.chip(on: Boolean, label: String, onClick: () -> Unit, content: @Composable () -> Unit) = chipColors(on).let { (bg, fg) ->
@@ -949,7 +1052,7 @@ fun LibraryScreen(column: Boolean = false) {
                 @Composable
                 fun LazyItemScope.facet(f: Facet) {
                     val on = f in filter.facets
-                    val label = when (f) { Facet.ByYou -> "By you"; Facet.ByOthers -> "By others"; else -> f.name }
+                    val label = f.label
                     chip(on, label, { filter = filter.toggle(f) }) {
                         when (f) {
                             Facet.ByYou, Facet.ByOthers -> Text(label, maxLines = 1, softWrap = false)
@@ -960,40 +1063,29 @@ fun LibraryScreen(column: Boolean = false) {
                 }
                 items(ALWAYS, key = { "f:${it.name}" }) { facet(it) }
                 if (filter.active) item("clear") { chip(false, "Clear filters", { filter = LibFilter() }) { Icon(Icons.Rounded.Close, null, Modifier.size(18.dp)) } }
-                if (filter.type == null) items(visibleTypes(all), key = { it.name }) { t -> chip(false, t.name, { filter = filter.pick(t) }) { Text(t.name, maxLines = 1, softWrap = false) } }
+                if (filter.type == null) items(visibleTypes(library.all), key = { it.name }) { t -> chip(false, t.name, { filter = filter.pick(t) }) { Text(t.name, maxLines = 1, softWrap = false) } }
                 else item(filter.type!!.name) { chip(true, filter.type!!.name, { filter = filter.pick(null) }) { Text(filter.type!!.name, maxLines = 1, softWrap = false) } }
                 items(FACETS.getValue(filter.type) - ALWAYS, key = { "f:${it.name}" }) { facet(it) }
             }
             IconButton({ options = true }) { Icon(Icons.Rounded.Tune, "View options") }
         }
-        // Rows fade out under the filters instead of being cut off by a hard line, once there is something above to fade.
-        val topFade = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-            drawContent()
-            if (list.canScrollBackward) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = 24.dp.toPx()), blendMode = BlendMode.DstIn)
-        }
         // The gap under the filters is list padding, so rows scroll right up to the filters before fading.
         LazyVerticalGrid(
-            if (grid) GridCells.Adaptive(110.dp) else GridCells.Fixed(1), Modifier.fillMaxSize().then(topFade), state = list,
+            if (grid) GridCells.Adaptive(110.dp) else GridCells.Fixed(1), Modifier.fillMaxSize().fadesAtTop(list), state = list,
             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(if (grid) 4.dp else 0.dp),
         ) {
-            if (albumsFailed || playlists.error != null || artists.error != null || starred.error != null) {
+            if (library.failed) {
                 item("retry", span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Couldn't load all of your library", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        TextButton({
-                            api.networkChanged(true)
-                            playlists.refresh()
-                            artists.refresh()
-                            starred.refresh()
-                            retry++
-                        }) { Text("Retry") }
+                        TextButton(library.retry) { Text("Retry") }
                     }
                 }
             }
             val marks = @Composable { t: Tile ->
-                if (saved(t) && t.kind != Kind.Liked) FavoriteMark()
-                if (pinned(t)) DownloadedMark()
+                if (library.saved(t) && t.kind != Kind.Liked) FavoriteMark()
+                if (library.pinned(t)) DownloadedMark()
             }
             @Composable
             fun cell(t: Tile) = if (!grid) ListRow(t.title, t.subtitle, { TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(56.dp), 120) }, { marks(t) }, t) { nav.open(t) }
@@ -1011,26 +1103,12 @@ fun LibraryScreen(column: Boolean = false) {
             }
             fun LazyGridScope.group(ts: List<Tile>) = items(ts, key = { "${it.kind}:${it.id}" }) { cell(it) }
 
-            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            val sections = when (filter.type) {
-                LibType.Radios -> listOf<Pair<String, (Tile) -> Boolean>>("Artist radios" to { it.mix?.kind != "genreradio" }, "Genre radios" to { it.mix?.kind == "genreradio" })
-                LibType.Mixes -> MIX_SECTIONS.map { (s, title) -> title to { t: Tile -> t.mix?.section == s } }
-                else -> null
+            if (filter.type == LibType.Playlists && filter.facets.isEmpty() && query.isBlank()) item("new", span = { GridItemSpan(maxLineSpan) }) {
+                ListRow("Create playlist", "Then add songs from any song's menu", { Box(Modifier.size(56.dp).background(Tile, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null) } }) { creating = true }
             }
-            if (sections != null) {
-                sections.forEach { (title, pick) ->
-                    val g = shown.filter(pick).let { if (sort == LibSort.Default) it.sortedWith(compareBy({ !saved(it) }, { it.mix?.let { m -> xyz.yuuki.navidroid.mixOrder(m, hour) } ?: Int.MAX_VALUE })) else it }
-                    if (g.isNotEmpty()) header("section:$title", title)
-                    group(g)
-                }
-            } else {
-                val (generated, own) = shown.partition { libType(it) == LibType.Radios || libType(it) == LibType.Mixes }
-                if (filter.type == LibType.Playlists && filter.facets.isEmpty() && query.isBlank()) item("new", span = { GridItemSpan(maxLineSpan) }) {
-                    ListRow("Create playlist", "Then add songs from any song's menu", { Box(Modifier.size(56.dp).background(Tile, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null) } }) { creating = true }
-                }
-                group(own)
-                if (generated.isNotEmpty()) header("section:generated", "Mixes & radios")
-                group(generated)
+            librarySections(shown, filter.type, sort, library.saved).forEach { (title, ts) ->
+                if (title != null) header("section:$title", title)
+                group(ts)
             }
             if (shown.isEmpty() && filter.facets.isNotEmpty()) item("none", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
@@ -1050,7 +1128,7 @@ fun LibraryScreen(column: Boolean = false) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
             }
             Text("Sort by", style = MaterialTheme.typography.titleMedium)
-            listOf(LibSort.Default to "Saved first", LibSort.Alphabetical to "Alphabetical", LibSort.Creator to "Creator").forEach { (s, title) ->
+            SORTS.forEach { (s, title) ->
                 choice(title, sort == s) { sort = s; prefs.librarySort = s.ordinal }
             }
             Text("Layout", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
