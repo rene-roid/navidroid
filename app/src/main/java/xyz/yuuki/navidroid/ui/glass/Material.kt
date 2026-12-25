@@ -235,7 +235,7 @@ private fun GlassField(
 @Composable
 fun Spinner(modifier: Modifier = Modifier, color: Color = LocalPalette.current.text2, size: Dp = 24.dp) {
     val turn by rememberInfiniteTransition(label = "spinner").animateFloat(0f, 8f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
-    Spacer(modifier.progressSemantics().defaultMinSize(size, size).drawBehind {
+    Box(modifier.progressSemantics().defaultMinSize(size, size).drawBehind {
         val r = this.size.minDimension / 2
         val now = floor(turn).toInt()
         repeat(8) { i ->
@@ -252,7 +252,7 @@ fun CircularProgressIndicator(modifier: Modifier = Modifier, color: Color = Prog
 fun LinearProgressIndicator(progress: () -> Float, modifier: Modifier = Modifier, color: Color = ProgressIndicatorDefaults.linearColor, trackColor: Color = ProgressIndicatorDefaults.linearTrackColor, drawStopIndicator: (DrawScope.() -> Unit)? = null) {
     if (!isGlass) return if (drawStopIndicator == null) M3LinearProgressIndicator(progress, modifier, color, trackColor) else M3LinearProgressIndicator(progress, modifier, color, trackColor, drawStopIndicator = drawStopIndicator)
     val fill = LocalPalette.current.fill
-    Spacer(modifier.progressSemantics(progress().coerceIn(0f, 1f)).defaultMinSize(120.dp, 5.dp).clip(Capsule).drawBehind {
+    Box(modifier.progressSemantics(progress().coerceIn(0f, 1f)).defaultMinSize(120.dp, 5.dp).clip(Capsule).drawBehind {
         drawRect(fill)
         drawRect(color, size = size.copy(width = size.width * progress().coerceIn(0f, 1f)))
     })

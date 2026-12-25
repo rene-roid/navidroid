@@ -456,8 +456,8 @@ fun GlassDialog(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (
             ) {
                 PaneContent(pane) {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-                        if (title != null) CompositionLocalProvider(LocalTextStyle provides glassText(18f, 700, p.text)) { Box(Modifier.padding(top = 6.dp)) { title() } }
-                        if (text != null) CompositionLocalProvider(LocalTextStyle provides glassText(15f, 400, p.text, 1.32f)) { Box(Modifier.padding(top = 8.dp)) { text() } }
+                        if (title != null) CompositionLocalProvider(LocalTextStyle provides glassText(18f, 700)) { Box(Modifier.padding(top = 6.dp)) { title() } }
+                        if (text != null) CompositionLocalProvider(LocalTextStyle provides glassText(15f, 400, leading = 1.32f)) { Box(Modifier.padding(top = 8.dp)) { text() } }
                     }
                     CompositionLocalProvider(LocalInDialog provides true) {
                         // Side by side, or one over the other when large text wouldn't fit.
