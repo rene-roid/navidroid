@@ -563,15 +563,15 @@ fun SongMoreButton(song: Song, glyph: Dp = 19.dp, color: Color = LocalPalette.cu
 
 @Composable
 fun SongMenuAt(song: Song, open: Boolean, onDismiss: () -> Unit, anchor: Anchor, preview: (@Composable () -> Unit)? = null, more: (@Composable (close: () -> Unit) -> Unit)? = null) {
-    var pick by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf<Song?>(null) } // the player may go on to another while the sheet is up
     val goToArtist = rememberGoToArtist()
     GlassMenu(open, onDismiss, anchor, preview) {
-        SongMenuItems(song, onDismiss, { pick = true }, { goToArtist(song) }, more ?: {})
+        SongMenuItems(song, onDismiss, { pick = song }, { goToArtist(song) }, more ?: {})
         // Held in a list is also where picking several starts.
         if (preview != null) {
             MenuRule()
             GlassMenuItem({ Text("Select") }, { onDismiss(); Selection.toggle(song) }, leading = { Icon(GlassIcons.Check, null, Modifier.size(20.dp)) })
         }
     }
-    if (pick) AddToPlaylist(listOf(song)) { pick = false }
+    pick?.let { AddToPlaylist(listOf(it)) { pick = null } }
 }
