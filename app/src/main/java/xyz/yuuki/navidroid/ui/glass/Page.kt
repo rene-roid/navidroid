@@ -493,16 +493,17 @@ fun TileMenu(t: Tile, open: Boolean, onDismiss: () -> Unit, anchor: Anchor, prev
 
 /**
  * A song of a list, over a hairline unless it's the [last]. [number] goes in place of the cover, as in an album. A tap on
- * the song that already plays pauses it. Held, it lifts and opens its menu; dragged aside, it's queued as in Classic.
+ * the song that already plays pauses it, if it does [from] here (null: from anywhere). Held, it lifts and opens its menu; dragged aside, it's queued as in Classic.
  */
 @Composable
-fun SongRow(song: Song, onPlay: () -> Unit, modifier: Modifier = Modifier, number: Int? = null, last: Boolean = false, note: String? = null) {
+fun SongRow(song: Song, onPlay: () -> Unit, modifier: Modifier = Modifier, number: Int? = null, last: Boolean = false, note: String? = null, from: String? = null) {
     val player = LocalPlayer.current
     val p = LocalPalette.current
     val compact = LocalCompact.current
     val a = rememberAnchor()
     var open by remember { mutableStateOf(false) }
     val current = player?.song?.id == song.id
+    val here = current && (from == null || player.from == from)
     val picked = Selection.active && Selection.has(song)
     val liked = !song.isExternal && Likes.isLiked(song)
     val held = Saves.state(song) == LibraryState.Held
@@ -518,8 +519,8 @@ fun SongRow(song: Song, onPlay: () -> Unit, modifier: Modifier = Modifier, numbe
         ) {
             Row(
                 Modifier.fillMaxWidth().anchor(a).lifts(a).pressable(
-                    if (Selection.active) "Select" else if (current && player.isPlaying) "Pause" else "Play", { if (Selection.active) Selection.toggle(song) else open = true },
-                ) { if (Selection.active) Selection.toggle(song) else if (current) player.toggle() else onPlay() }
+                    if (Selection.active) "Select" else if (here && player.isPlaying) "Pause" else "Play", { if (Selection.active) Selection.toggle(song) else open = true },
+                ) { if (Selection.active) Selection.toggle(song) else if (here) player.toggle() else onPlay() }
                     .semantics { listOfNotNull("Playing".takeIf { current && player.isPlaying }, "Liked".takeIf { liked }, "Downloaded".takeIf { downloaded }).let { if (it.isNotEmpty()) stateDescription = it.joinToString() }; if (Selection.active) selected = picked }
                     .inPage(end = 10.dp).heightIn(min = if (compact) 46.dp else if (number != null) 52.dp else 60.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,

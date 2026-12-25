@@ -268,7 +268,7 @@ fun GlassCollection(kind: Kind, id: String) {
         itemsIndexed(c.songs, key = { i, s -> "$i:${s.id}" }) { i, s ->
             if (i in discs) Text("Disc ${discs.indexOf(i) + 1}", Modifier.inPage().padding(top = 18.dp, bottom = 6.dp).semantics { heading() }, Color.White.copy(0.75f), style = glassText(15f, 600))
             SongRow(
-                s, { player?.play(c.songs, i, from = c.title) }, number = if (kind == Kind.Album) s.track.takeIf { it > 0 } ?: (i + 1) else null, last = i == c.songs.lastIndex || i + 1 in discs,
+                s, { player?.play(c.songs, i, from = c.title) }, number = if (kind == Kind.Album) s.track.takeIf { it > 0 } ?: (i + 1) else null, last = i == c.songs.lastIndex || i + 1 in discs, from = c.title,
                 note = "".takeIf { kind == Kind.Album && s.artist == c.by }, // it's in the head already
             )
         }
@@ -461,7 +461,7 @@ fun GlassArtist(id: String) {
             if (songs.isEmpty()) return
             item(name) { GlassSection(name) { if (songs.size > 5) TextButton(toggle) { Text(if (open) "Show less" else "See more", color = Color.White.copy(0.75f)) } } }
             val shown = songs.take(if (open) most else 5)
-            itemsIndexed(shown, key = { _, s -> name + s.id }) { i, s -> SongRow(s, { player?.play(songs, i, from = title) }, last = i == shown.lastIndex) }
+            itemsIndexed(shown, key = { _, s -> name + s.id }) { i, s -> SongRow(s, { player?.play(songs, i, from = title) }, last = i == shown.lastIndex, from = title) }
         }
         some("Popular", a.top, 10, allTop) { allTop = !allTop }
         item("mixes") {

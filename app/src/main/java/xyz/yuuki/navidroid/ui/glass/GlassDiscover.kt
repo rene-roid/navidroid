@@ -167,7 +167,7 @@ fun GlassStats() {
         ranking("Top albums", s.albums) { Tile(Kind.Album, it.id, it.name, plays(it.plays), it.coverArt) }
         if (s.songs.isNotEmpty()) item("songs") { GlassSection("Top songs") }
         itemsIndexed(s.songs, { _, x -> "song:${x.id}" }) { i, x ->
-            Ranks(i + 1) { SongRow(x, { player?.play(s.songs, i, from = "Your top songs") }, Modifier.padding(start = RANK), last = true, note = "${x.artist} • ${plays(x.playCount)}") }
+            Ranks(i + 1) { SongRow(x, { player?.play(s.songs, i, from = "Your top songs") }, Modifier.padding(start = RANK), last = true, note = "${x.artist} • ${plays(x.playCount)}", from = "Your top songs") }
         }
         if (s.discovered.isNotEmpty()) item("discovered") {
             GlassSection("${s.discovered.size} album${if (s.discovered.size == 1) "" else "s"} discovered this year")
