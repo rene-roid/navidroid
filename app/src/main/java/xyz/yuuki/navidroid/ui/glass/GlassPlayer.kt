@@ -362,7 +362,7 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
     val goToArtist = rememberGoToArtist { s.close() }
     // With the lyrics up the controls leave by themselves, and a touch brings them back; never with a screen reader on.
     val reader = remember { ctx.getSystemService(AccessibilityManager::class.java) }
-    LaunchedEffect(s.panel, touch, p.isPlaying, song.id, lyrics?.synced) {
+    LaunchedEffect(s.panel, touch, p.isPlaying, song.id, lyrics?.synced, at.wide) {
         hidden = false
         if (!at.wide && s.panel == Panel.Lyrics && p.isPlaying && lyrics?.synced == true && !reader.isTouchExplorationEnabled) { delay(5000); hidden = true }
     }
