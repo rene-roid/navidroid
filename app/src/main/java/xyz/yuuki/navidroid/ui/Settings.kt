@@ -1558,8 +1558,8 @@ fun AppearanceScreen() {
         title = { Text("Reset appearance?") },
         text = {
             Text(
-                if (isGlass) "Back to the blue theme, the usual layout and Home, the Aurora icon, light or dark as the phone, the glass as it came, a living background, haptics and no aurora. Your custom colours are cleared. The style stays."
-                else "Back to the blue theme, the usual layout and Home, the Aurora icon and the classic aurora with everything on. Your custom colours are cleared.",
+                if (isGlass) "Back to the blue theme, the usual layout and Home, the ${icons[0].name} icon, light or dark as the phone, the glass as it came, a living background, haptics and no aurora. Your custom colours are cleared. The style stays."
+                else "Back to the blue theme, the usual layout and Home, the ${icons[0].name} icon and the classic aurora with everything on. Your custom colours are cleared.",
             )
         },
         confirmButton = {
