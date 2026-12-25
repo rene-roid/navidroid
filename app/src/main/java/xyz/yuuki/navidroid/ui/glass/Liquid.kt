@@ -116,14 +116,16 @@ class LensDrag(
     private val track = VelocityTracker()
 
     val value get() = valueA.value
-    val target get() = valueA.targetValue
+    /** Where it's going. Set at once: the animation starts a little later, and a quick tap can be over by then. */
+    var target = first
+        private set
     val fraction get() = (value - range.start) / (range.endInclusive - range.start)
     val pressure get() = pressA.value
     val scaleX get() = scaleXA.value / (1f - (speedA.value / 10f * 0.75f).coerceIn(-0.2f, 0.2f))
     val scaleY get() = scaleYA.value * (1f - (speedA.value / 10f * 0.25f).coerceIn(-0.2f, 0.2f))
 
     // The touch is the control's: a row that can be tapped as well doesn't answer to it too.
-    val gestures = Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }.pointerInput(Unit) {
+    val gestures = Modifier.pointerInput(this) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }.pointerInput(this) {
         inspectDragGestures(
             onDragStart = { onStart(it.position); press() }, onDragEnd = { onRelease(); release() }, onDragCancel = { onRelease(); release() },
         ) { c, d -> c.consume(); onMove(d) } // taken, so that it doesn't drag the sheet it's on as well
@@ -142,7 +144,7 @@ class LensDrag(
         scope.launch {
             awaitFrame()
             // Bounded: should another animation cut this one short, the lens doesn't stay up for ever.
-            withTimeoutOrNull(1200) { snapshotFlow { valueA.value }.first { abs(it - valueA.targetValue) < (range.endInclusive - range.start) * 0.025f } }
+            withTimeoutOrNull(1200) { snapshotFlow { valueA.value }.first { abs(it - target) < (range.endInclusive - range.start) * 0.025f } }
             launch { pressA.animateTo(0f, spring(1f, 1000f, 0.001f)) }
             launch { scaleXA.animateTo(1f, spring(0.6f, 250f, 0.001f)) }
             launch { scaleYA.animateTo(1f, spring(0.7f, 250f, 0.001f)) }
@@ -150,8 +152,10 @@ class LensDrag(
     }
 
     fun follow(v: Float) {
+        val to = v.coerceIn(range)
+        target = to
         scope.launch {
-            valueA.animateTo(v.coerceIn(range), spring(1f, 1000f, threshold)) {
+            valueA.animateTo(to, spring(1f, 1000f, threshold)) {
                 track.addPosition(System.currentTimeMillis(), Offset(value, 0f))
                 val speed = track.calculateVelocity().x / (range.endInclusive - range.start)
                 scope.launch { speedA.animateTo(speed, spring(0.5f, 300f, 0.01f)) }
@@ -160,10 +164,12 @@ class LensDrag(
     }
 
     fun travel(v: Float) {
+        val to = v.coerceIn(range)
+        target = to
         scope.launch {
             turn.mutate {
                 press()
-                launch { valueA.animateTo(v.coerceIn(range), spring(1f, 700f, threshold)) }
+                launch { valueA.animateTo(to, spring(1f, 700f, threshold)) }
                 launch { speedA.animateTo(0f, spring(0.5f, 300f, 0.01f)) }
                 release()
             }
