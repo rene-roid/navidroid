@@ -152,7 +152,9 @@ fun OverlayHost(content: @Composable () -> Unit) {
                 key(o) {
                     val own = rememberLayerBackdrop()
                     o.layer = own
-                    val behind = rememberCombinedBackdrop(*(listOf(all) + overlays.list.take(i).mapNotNull { it.layer }).toTypedArray())
+                    val below = listOf(all) + overlays.list.take(i).mapNotNull { it.layer }
+                    // It keeps one slot per layer: with a menu gone from under a sheet they'd no longer match.
+                    val behind = key(below.size) { rememberCombinedBackdrop(*below.toTypedArray()) }
                     CompositionLocalProvider(o.locals) {
                         CompositionLocalProvider(LocalOverlays provides overlays) {
                             Box(Modifier.fillMaxSize().layerBackdrop(own).then(if (i < overlays.list.lastIndex) Modifier.clearAndSetSemantics {} else Modifier)) { o.content(behind) }
@@ -347,6 +349,8 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
         ) {
             Column(
                 Modifier.layout { m, c ->
+                    // Asked how tall it would like to be, it answers for what it holds.
+                    if (!c.hasBoundedHeight) return@layout m.measure(c).let { layout(it.width, it.height) {} }
                     // Always laid out as it will be open, whatever the size of the panel right now.
                     val inner = m.measure(Constraints.fixed(width.roundToInt(), end[2].roundToInt()))
                     layout(c.maxWidth, c.maxHeight) { inner.place(if (rightwards) c.maxWidth - inner.width else 0, if (end[3] == 1f) c.maxHeight - inner.height else 0) }

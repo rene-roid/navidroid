@@ -122,7 +122,8 @@ class LensDrag(
     val scaleX get() = scaleXA.value / (1f - (speedA.value / 10f * 0.75f).coerceIn(-0.2f, 0.2f))
     val scaleY get() = scaleYA.value * (1f - (speedA.value / 10f * 0.25f).coerceIn(-0.2f, 0.2f))
 
-    val gestures = Modifier.pointerInput(Unit) {
+    // The touch is the control's: a row that can be tapped as well doesn't answer to it too.
+    val gestures = Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }.pointerInput(Unit) {
         inspectDragGestures(
             onDragStart = { onStart(it.position); press() }, onDragEnd = { onRelease(); release() }, onDragCancel = { onRelease(); release() },
         ) { c, d -> c.consume(); onMove(d) } // taken, so that it doesn't drag the sheet it's on as well
