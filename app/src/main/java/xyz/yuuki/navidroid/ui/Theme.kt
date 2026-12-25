@@ -171,7 +171,8 @@ fun WithPalette(p: Palette, content: @Composable () -> Unit) {
 @Composable
 private fun SystemBars(activity: Activity, dark: Boolean) {
     val light = dark || lightBars > 0
-    DisposableEffect(light) {
+    // enableEdgeToEdge puts its own back on every change of configuration, such as turning the phone.
+    DisposableEffect(light, LocalConfiguration.current) {
         val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         c.isAppearanceLightStatusBars = !light
         c.isAppearanceLightNavigationBars = !light
