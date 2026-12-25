@@ -124,7 +124,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
     val aurora = glassAurora.value && base.dark
     SideEffect { if (!aurora) Levels.listening = false }
     val coloured by remember { derivedStateOf { stack.seen.coloured } }
-    val over = if (coloured) remember(base.accent) { Palette(true, readable(base.accent, true)) } else base
+    val over = if (coloured) remember(base.accent) { Palette(true, readable(base.accent, true, OVER_COLOUR)) } else base
     LightBars(coloured || sheet.isOpen)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(base.bg)) {

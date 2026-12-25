@@ -258,7 +258,7 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
     val wide = isWide() && size.width > size.height
     val at = remember(size, density, edges, wide, largeControls) { Places(size, density, edges, wide, largeControls) }
     val mini = LocalPalette.current
-    val palette = remember(mini.accent) { Palette(true, readable(mini.accent, true)) }
+    val palette = remember(mini.accent) { Palette(true, readable(mini.accent, true, OVER_COLOUR)) }
     val lyrics = rememberLoad("lyrics:${song.id}") { App.it.api.lyrics(song.id) }
     BackHandler(s.isOpen) { s.panel?.let(s::show) ?: s.close() }
     // Lyrics first: they open by themselves, once each time the player does.

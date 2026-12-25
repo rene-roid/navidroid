@@ -130,10 +130,13 @@ fun contrast(a: Color, b: Color): Float {
     return (maxOf(x, y) + .05f) / (minOf(x, y) + .05f)
 }
 
+/** What [readable] asks for over a coloured page or the player: enough for a dark surface that the colour shows through. */
+const val OVER_COLOUR = 7f
+
 /** The user's colour, moved only as far towards black or white as it takes to be read as text on a [dark] or light page. */
-fun readable(c: Color, dark: Boolean): Color {
+fun readable(c: Color, dark: Boolean, least: Float = 3.2f): Color {
     val page = if (dark) Color.Black else Color.White
     var x = c
-    repeat(20) { if (contrast(x, page) < 3.2f) x = lerp(x, if (dark) Color.White else Color.Black, .06f) }
+    repeat(20) { if (contrast(x, page) < least) x = lerp(x, if (dark) Color.White else Color.Black, .06f) }
     return x
 }
