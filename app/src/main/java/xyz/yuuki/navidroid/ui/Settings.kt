@@ -523,12 +523,16 @@ private fun LoginPage(about: String, busy: Boolean, onCancel: (() -> Unit)?, for
         onDrawBehind { lights.forEach { drawRect(it) } }
     }) {
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val screen = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)
-            if (isWide() && !isTablet()) Row(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                Column(Modifier.weight(.8f).then(screen), Arrangement.Center) { head() }
-                Column(Modifier.weight(1f).then(screen), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) { form() }
-            } else Column(screen, Arrangement.Center, Alignment.CenterHorizontally) {
-                Column(Modifier.widthIn(max = 440.dp), Arrangement.spacedBy(12.dp)) { head(); Spacer(Modifier.height(12.dp)); form() }
+            val beside = isWide() && !isTablet()
+            // The form is called from one place: turning the phone with the cursor in it doesn't start it again.
+            Row(Modifier.fillMaxSize().padding(horizontal = if (beside) 12.dp else 0.dp)) {
+                if (beside) Column(Modifier.weight(.8f).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.Center) { head() }
+                Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                    Column(Modifier.widthIn(max = if (beside) Dp.Unspecified else 440.dp), Arrangement.spacedBy(12.dp)) {
+                        if (!beside) { head(); Spacer(Modifier.height(12.dp)) }
+                        form()
+                    }
+                }
             }
             if (onCancel != null) GlassButton(GlassIcons.Close, "Cancel", behindControls(), Modifier.padding(start = 16.dp, top = 6.dp), color = if (busy) p.text3 else p.text) { if (!busy) onCancel() }
         }
