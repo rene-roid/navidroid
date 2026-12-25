@@ -24,8 +24,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.GlassDiscover
 import xyz.yuuki.navidroid.ui.glass.Icon
 import xyz.yuuki.navidroid.ui.glass.IconButton
+import xyz.yuuki.navidroid.ui.glass.isGlass
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,9 +73,14 @@ fun WeeklyCard(playlist: Playlist) {
     }
 }
 
+/** What Discover shows in either style. [preview]: this week's songs, while no radio can be made; [picks]: the ones like [first], and whether they are still coming in [picking]; [starting]: the radio being fetched to play. */
+internal class DiscoverState(
+    val weekly: Playlist?, val preview: List<Song>, val radios: List<Song>, val first: Song?, val because: String, val picks: List<Song>, val picking: Boolean, val starting: Song?,
+    val busy: Boolean, val waiting: Boolean, val failed: Boolean, val refresh: () -> Unit, val start: (Song) -> Unit, val play: (Song) -> Unit,
+)
+
 @Composable
-fun DiscoverScreen() {
-    val nav = LocalNav.current
+internal fun rememberDiscover(): DiscoverState {
     val player = LocalPlayer.current
     val api = App.it.api
     val playlists = rememberLoad("playlists") { api.playlists() }
@@ -100,49 +107,56 @@ fun DiscoverScreen() {
         }
         selected = null
     }
+    return DiscoverState(
+        weekly, preview?.data?.songs.orEmpty().distinctBy { it.id }, radios, first, if (likedSeed) "Because you liked" else "Because you listened to", songs, picks?.loading == true, seed,
+        busy = seeds.loading || playlists.loading || picks?.loading == true,
+        waiting = seeds.loading && radios.isEmpty() || picks?.loading == true && songs.isEmpty(),
+        failed = seeds.error != null || picks?.error != null || playlists.error != null || preview?.error != null,
+        refresh = { playlists.refresh(); seeds.refresh(); picks?.refresh(); preview?.refresh() },
+        start = { selected = it.id },
+        play = { if (first?.hasNightcoreGenre == true) player?.play(listOf(it), from = "${first.title} Radio", radioSeed = first) else player?.playRadio(it) },
+    )
+}
+
+@Composable
+fun DiscoverScreen() {
+    if (isGlass) return GlassDiscover()
+    val nav = LocalNav.current
+    val d = rememberDiscover()
     val list = rememberLazyListState()
     LaunchedEffect(nav.retap) { if (nav.retap > 0) list.animateScrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), state = list) {
         item {
             Row(Modifier.statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Discover", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                if (seeds.loading || playlists.loading || picks?.loading == true) {
+                if (d.busy) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), Accent, 2.dp) }
-                } else IconButton({ playlists.refresh(); seeds.refresh(); picks?.refresh(); preview?.refresh() }) { Icon(Icons.Rounded.Refresh, "Refresh") }
+                } else IconButton(d.refresh) { Icon(Icons.Rounded.Refresh, "Refresh") }
             }
         }
-        if (weekly != null) item { WeeklyCard(weekly) }
-        preview?.data?.songs?.let { tracks ->
-            if (tracks.isNotEmpty()) {
-                item { SectionHeader("From this week's picks") }
-                items(tracks.distinctBy { it.id }, key = { it.id }) { song -> TrackRow(song, { player?.playRadio(song) }) }
-            }
+        if (d.weekly != null) item { WeeklyCard(d.weekly) }
+        if (d.preview.isNotEmpty()) {
+            item { SectionHeader("From this week's picks") }
+            items(d.preview, key = { it.id }) { song -> TrackRow(song, { d.play(song) }) }
         }
-        if (radios.isNotEmpty()) item {
+        if (d.radios.isNotEmpty()) item {
             SectionHeader("New music radio")
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(radios, key = { it.id }) { song ->
-                    RadioCard(song, song == seed) { selected = song.id }
-                }
+                items(d.radios, key = { it.id }) { song -> RadioCard(song, song == d.starting) { d.start(song) } }
             }
         }
-        if (first != null && (songs.isNotEmpty() || picks?.loading == true)) {
+        if (d.first != null && (d.picks.isNotEmpty() || d.picking)) {
             item {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 8.dp)) {
-                    Text(if (likedSeed) "Because you liked" else "Because you listened to", style = MaterialTheme.typography.bodyMedium, color = Sub)
-                    Text(first.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(d.because, style = MaterialTheme.typography.bodyMedium, color = Sub)
+                    Text(d.first.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            items(songs, key = { it.id }) { song ->
-                TrackRow(song, {
-                    if (first.hasNightcoreGenre) player?.play(listOf(song), from = "${first.title} Radio", radioSeed = first)
-                    else player?.playRadio(song)
-                })
-            }
+            items(d.picks, key = { it.id }) { song -> TrackRow(song, { d.play(song) }) }
         }
-        if (seeds.loading && radios.isEmpty() || picks?.loading == true && songs.isEmpty()) item { Loading() }
-        else if (seeds.error != null || picks?.error != null || playlists.error != null || preview?.error != null) item { ErrorText("Couldn't load all recommendations. Tap refresh to try again.") }
-        else if (radios.isEmpty() && weekly == null) item { ErrorText("Play or like a song to start discovering music. You can also search outside your library.") }
+        if (d.waiting) item { Loading() }
+        else if (d.failed) item { ErrorText("Couldn't load all recommendations. Tap refresh to try again.") }
+        else if (d.radios.isEmpty() && d.weekly == null) item { ErrorText("Play or like a song to start discovering music. You can also search outside your library.") }
         item { BottomSpacer() }
     }
 }

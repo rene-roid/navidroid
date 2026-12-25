@@ -31,6 +31,8 @@ import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.Ranked
 import xyz.yuuki.navidroid.Stats
+import xyz.yuuki.navidroid.ui.glass.GlassStats
+import xyz.yuuki.navidroid.ui.glass.isGlass
 
 private val GRADIENTS = listOf(
     0xFFE8115B to 0xFF5038A0, 0xFF1E8A6E to 0xFF0D73EC, 0xFFF59B23 to 0xFFE8115B,
@@ -39,7 +41,7 @@ private val GRADIENTS = listOf(
 
 private fun brush(i: Int) = GRADIENTS[i % GRADIENTS.size].let { Brush.linearGradient(listOf(Color(it.first), Color(it.second))) }
 
-private fun listened(minutes: Long) = when {
+internal fun listened(minutes: Long) = when {
     minutes >= 60 * 24 -> "${minutes / (60 * 24)}d ${minutes / 60 % 24}h"
     minutes >= 60 -> "${minutes / 60}h ${minutes % 60}m"
     else -> "${minutes}m"
@@ -69,10 +71,11 @@ private fun RankRow(rank: Int, cover: String?, title: String, sub: String, round
     }
 }
 
-private fun plays(n: Int) = "$n play${if (n == 1) "" else "s"}"
+internal fun plays(n: Int) = "$n play${if (n == 1) "" else "s"}"
 
 @Composable
 fun StatsScreen() {
+    if (isGlass) return GlassStats()
     val nav = LocalNav.current
     val player = LocalPlayer.current
     val load = rememberLoad("stats") { App.it.api.stats() }

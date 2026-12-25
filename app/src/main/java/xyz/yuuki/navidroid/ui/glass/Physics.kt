@@ -130,6 +130,9 @@ fun contrast(a: Color, b: Color): Float {
     return (maxOf(x, y) + .05f) / (minOf(x, y) + .05f)
 }
 
+/** [c] darkened until white text can be read on it, the dim one too: a cover, a mix or a genre comes in any colour. */
+fun underWhite(c: Color) = generateSequence(c) { lerp(it, Color.Black, .08f) }.first { it.luminance() <= .09f }
+
 /** What [readable] asks for over a coloured page or the player: enough for a dark surface that the colour shows through. */
 const val OVER_COLOUR = 7f
 

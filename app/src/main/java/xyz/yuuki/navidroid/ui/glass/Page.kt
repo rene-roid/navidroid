@@ -73,6 +73,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -337,7 +338,7 @@ fun Modifier.pressable(label: String, onHold: (() -> Unit)? = null, holdLabel: S
     val e by animateFloatAsState(if (pressed) 0.965f else 1f, swiftSpring(0.3f, 0.7f), label = "press")
     val h = LocalHapticFeedback.current
     return graphicsLayer { scaleX = e; scaleY = e }.combinedClickable(
-        interactionSource = i, indication = FocusMark, onClickLabel = label, onLongClickLabel = if (onHold != null) holdLabel else null,
+        interactionSource = i, indication = FocusMark, onClickLabel = label, onLongClickLabel = if (onHold != null) holdLabel else null, role = Role.Button,
         onLongClick = onHold?.let { f -> { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.LongPress); f() } }, hapticFeedbackEnabled = false, onClick = onTap,
     )
 }

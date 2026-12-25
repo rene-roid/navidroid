@@ -526,7 +526,8 @@ fun Cover(
     AsyncImage(
         model = req, contentDescription = null, contentScale = ContentScale.Crop, alpha = alpha, colorFilter = colorFilter,
         onError = onError?.let { { _ -> it() } },
-        modifier = modifier.clip(shape).background(Elevated),
+        // In glass a faint cover lets what's under it through: a mix's colour, which light mode's grey would wash out.
+        modifier = modifier.clip(shape).background(if (isGlass && alpha < 1f) Color.Transparent else Elevated),
     )
 }
 
@@ -563,9 +564,9 @@ private val grayscale = ColorFilter.colorMatrix(ColorMatrix().apply { setToSatur
 
 private fun darken(c: Color, by: Float = 0.55f) = Color(c.red * (1 - by), c.green * (1 - by), c.blue * (1 - by))
 
-/** Cover art for a NaviBeat/Explo mix, drawn like the web UI: photo with a colour band, or a gradient. */
+/** Cover art for a NaviBeat/Explo mix, drawn like the web UI: photo with a colour band, or a gradient. [bare]: without its title and mark. */
 @Composable
-fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
+fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier, size: Int = 300, bare: Boolean = false) {
     val color = Color(mix.color)
     val art by produceState(
         initialValue = if (mix.photo && mix.subject != null && (mix.kind == "dailymix" || mix.kind == "artistradio")) null else coverArt,
@@ -578,7 +579,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
         val sp = with(LocalDensity.current) { { f: Float -> (w * f).toSp() } }
         val shadow = Shadow(Color(0x40000000), androidx.compose.ui.geometry.Offset(0f, 2f), 12f)
         if (mix.photo) {
-            Cover(art, 300, Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
+            Cover(art, size, Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
@@ -590,7 +591,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
                     ),
                 ),
             )
-            if (w >= 96.dp) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(.28f).padding(horizontal = w * .07f), contentAlignment = Alignment.CenterStart) {
+            if (w >= 96.dp && !bare) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(.28f).padding(horizontal = w * .07f), contentAlignment = Alignment.CenterStart) {
                 Text(
                     mix.title, fontSize = sp(.10f), lineHeight = sp(.105f), fontWeight = FontWeight.W800, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(color = Color.White, shadow = shadow),
@@ -598,14 +599,14 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
             }
         } else {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(color, darken(color)))))
-            Cover(art, 300, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), alpha = .35f, colorFilter = grayscale)
-            if (w >= 96.dp) Text(
+            Cover(art, size, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), alpha = .35f, colorFilter = grayscale)
+            if (w >= 96.dp && !bare) Text(
                 mix.title, fontSize = sp(.13f), lineHeight = sp(.135f), fontWeight = FontWeight.W800, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(color = Color.White, shadow = shadow),
                 modifier = Modifier.align(Alignment.BottomStart).padding(w * .07f),
             )
         }
-        Box(Modifier.offset(w * .06f, w * .06f).size(w * .09f).clip(CircleShape).background(Color.White).padding(w * .09f * .28f)) {
+        if (!bare) Box(Modifier.offset(w * .06f, w * .06f).size(w * .09f).clip(CircleShape).background(Color.White).padding(w * .09f * .28f)) {
             Box(Modifier.fillMaxSize().clip(CircleShape).background(color))
         }
     }

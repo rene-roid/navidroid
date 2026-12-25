@@ -78,6 +78,10 @@ import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import xyz.yuuki.navidroid.ui.glass.GlassHome
+import xyz.yuuki.navidroid.ui.glass.GlassMore
+import xyz.yuuki.navidroid.ui.glass.LocalFront
+import xyz.yuuki.navidroid.ui.glass.isGlass
 import xyz.yuuki.navidroid.ui.glass.Icon
 import xyz.yuuki.navidroid.ui.glass.IconButton
 import androidx.compose.material3.LinearProgressIndicator as M3LinearProgress
@@ -274,27 +278,43 @@ fun rememberKept(pins: List<Pin>, again: Any? = null): List<Kept> =
 
 // ---- home -----------------------------------------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** What Home shows in either style: [sections] are those with something in them and not hidden, in the user's order; [pages] the keys of the ones with a page of their own to open. */
+internal class HomeState(val home: Load<Home>, val online: Boolean, val weekly: xyz.yuuki.navidroid.Playlist?, val sections: List<Section>, val pages: List<String>, val refresh: () -> Unit)
+
 @Composable
-fun HomeScreen() {
-    val nav = LocalNav.current
+internal fun rememberHome(): HomeState {
     val home = rememberLoad("home") { loadHome() }
     val online by api.online.collectAsStateWithLifecycle()
-    val pins by offline.pins.collectAsStateWithLifecycle()
     val shelves = rememberLoad("home-shelves") { loadShelves() }
-    val refresh = {
+    val weekly = home.data?.weekly?.takeIf { LocalNav.current.discovery && online && it.id !in Hidden.playlists }
+    val here = LocalPlayer.current?.song?.id
+    // Polled only while Home is on screen; a server that won't say just shows nothing.
+    val front = LocalFront.current
+    val listeners by remember(front) {
+        flow { while (front) { emit(runCatching { api.listeners() }.getOrDefault(emptyList())); delay(30_000) } }
+    }.collectAsStateWithLifecycle(emptyList())
+    val listening = remember(listeners, here) { listeningTiles(listeners, App.it.prefs.username, here) }
+    val h = home.data
+    val all = if (h == null) emptyMap() else (listOf(Section("quick", "Quick picks", h.quick)) + h.sections +
+        if (online) shelves.data.orEmpty() + Section("listening", "Listening now", listening) else emptyList()).associateBy { it.key }
+    val sections = homeOrder(homeSaved, HOME_SECTIONS.map { it.first }).filter { it !in homeHidden }.mapNotNull(all::get)
+        .map { s -> s.copy(tiles = s.tiles.filter(Hidden::shows).filterNot { s.key != "quick" && it.kind == Kind.Playlist && it.id == weekly?.id }) }.filter { it.tiles.isNotEmpty() }
+    return HomeState(home, online, weekly, sections, h?.sections.orEmpty().map { it.key }) {
         api.networkChanged(true)
         home.refresh()
         shelves.refresh()
     }
-    val weekly = home.data?.weekly?.takeIf { nav.discovery && online && it.id !in Hidden.playlists }
-    val here = LocalPlayer.current?.song?.id
-    // Polled only while Home is on screen; a server that won't say just shows nothing.
-    val listeners by remember {
-        flow { while (true) { emit(runCatching { api.listeners() }.getOrDefault(emptyList())); delay(30_000) } }
-    }.collectAsStateWithLifecycle(emptyList())
-    val listening = remember(listeners, here) { listeningTiles(listeners, App.it.prefs.username, here) }
-    PullToRefreshBox(home.loading && home.data != null, refresh, Modifier.fillMaxSize()) {
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen() {
+    if (isGlass) return GlassHome()
+    val nav = LocalNav.current
+    val state = rememberHome()
+    val home = state.home
+    val pins by offline.pins.collectAsStateWithLifecycle()
+    PullToRefreshBox(home.loading && home.data != null, state.refresh, Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
             item("top") {
                 // In landscape downloads and settings live in the rail.
@@ -309,31 +329,13 @@ fun HomeScreen() {
                     }
                 }
             }
-            if (!online || (home.data == null && home.error != null)) item("offline") { OfflineHome(rememberKept(pins).map { it.tile }) }
-            if (weekly != null) item("weekly") { WeeklyCard(weekly) }
-            home.data?.let { h ->
-                // Only the sections loaded with Home have a page of their own to open.
-                val pages = h.sections.map { it.key }
-                val sections = (h.sections + if (online) shelves.data.orEmpty() else emptyList()).associateBy { it.key }
-                homeOrder(homeSaved, HOME_SECTIONS.map { it.first }).filter { it !in homeHidden }.forEach { key ->
-                    when (key) {
-                        "quick" -> item(key) { QuickGrid(h.quick.filter(Hidden::shows)) }
-                        "listening" -> if (online && listening.isNotEmpty()) item(key) {
-                            SectionHeader("Listening now")
-                            LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                items(listening, key = { "${it.id}:${it.subtitle}" }) { Card(it) }
-                            }
-                        }
-                        else -> sections[key]?.let { s ->
-                            val tiles = s.tiles.filter(Hidden::shows).filterNot { it.kind == Kind.Playlist && it.id == weekly?.id }
-                            if (tiles.isNotEmpty()) item(key) {
-                                SectionHeader(s.title, if (key in pages) ({ nav.go(Route.More(key)) }) else null)
-                                LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                    items(tiles, key = { "${it.kind}:${it.id}" }) { Card(it) }
-                                }
-                            }
-                        }
-                    }
+            if (!state.online || (home.data == null && home.error != null)) item("offline") { OfflineHome(rememberKept(pins).map { it.tile }) }
+            state.weekly?.let { item("weekly") { WeeklyCard(it) } }
+            state.sections.forEach { s ->
+                item(s.key) {
+                    if (s.key == "quick") return@item QuickGrid(s.tiles)
+                    SectionHeader(s.title, if (s.key in state.pages) ({ nav.go(Route.More(s.key)) }) else null)
+                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(s.tiles, key = { s.keyOf(it) }) { Card(it) } }
                 }
             }
             if (home.data == null && home.loading) item("loading") { Loading() }
@@ -341,6 +343,9 @@ fun HomeScreen() {
         }
     }
 }
+
+/** The same album can be playing in two places. */
+internal fun Section.keyOf(t: Tile) = if (key == "listening") "${t.id}:${t.subtitle}" else "${t.kind}:${t.id}"
 
 @Composable
 private fun OfflineHome(tiles: List<Tile>) = Column(Modifier.padding(16.dp)) {
@@ -387,15 +392,19 @@ fun Loading() = Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = A
     CircularProgressIndicator(color = AccentInk, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
 }
 
+/** Opened from Home the cache is full; after the app was killed and restored on this page it isn't, so load it. */
+@Composable
+internal fun homeAsItWas(): Load<Home> = cachedUi<Home>("home")?.let { Load(it, null, false) {} } ?: rememberLoad("home") { loadHome() }
+
 @Composable
 fun MoreScreen(key: String) {
-    // Opened from Home the cache is full; after the app was killed and restored on this page it isn't, so load it.
-    val load = if (cachedUi<Home>("home") == null) rememberLoad("home") { loadHome() } else null
-    val home = cachedUi<Home>("home") ?: load?.data
+    if (isGlass) return GlassMore(key)
+    val load = homeAsItWas()
+    val home = load.data
     val section = home?.sections?.firstOrNull { it.key == key }
     LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) { BackTitle(section?.title ?: "") }
-        if (home == null) item(span = { GridItemSpan(maxLineSpan) }) { if (load?.error != null) ErrorText(load.error) else Loading() }
+        if (home == null) item(span = { GridItemSpan(maxLineSpan) }) { if (load.error != null) ErrorText(load.error) else Loading() }
         items(section?.tiles.orEmpty().filter(Hidden::shows), key = { "${it.kind}:${it.id}" }) { Card(it, width = 200.dp) }
         item(span = { GridItemSpan(maxLineSpan) }) { BottomSpacer() }
     }
