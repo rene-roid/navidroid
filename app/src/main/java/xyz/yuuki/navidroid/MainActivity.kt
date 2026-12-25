@@ -133,6 +133,7 @@ import xyz.yuuki.navidroid.ui.isWide
 import xyz.yuuki.navidroid.ui.PlayerBar
 import xyz.yuuki.navidroid.ui.glass.GlassShell
 import xyz.yuuki.navidroid.ui.glass.isGlass
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalConfiguration
 
 class MainActivity : ComponentActivity() {
@@ -279,7 +280,7 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
 
     CompositionLocalProvider(LocalNav provides nav) {
         if (isGlass) return@CompositionLocalProvider Box(Modifier.fillMaxSize()) {
-            GlassShell(nowPlaying, { nowPlaying = it }, page)
+            Box(if (addingAccount) Modifier.clearAndSetSemantics {} else Modifier) { GlassShell(nowPlaying, { nowPlaying = it }, page) } // covered, so not for TalkBack either
             if (addingAccount) Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { LoginScreen({ addingAccount = false }) {} }
         }
         // Liquid Glass can have Downloads for a tab; here it's a page over Home.
