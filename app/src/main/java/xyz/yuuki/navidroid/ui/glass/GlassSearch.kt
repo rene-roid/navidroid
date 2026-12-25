@@ -87,6 +87,7 @@ import xyz.yuuki.navidroid.Recent
 import xyz.yuuki.navidroid.Song
 import xyz.yuuki.navidroid.tile
 import xyz.yuuki.navidroid.ui.Cover
+import xyz.yuuki.navidroid.ui.Hidden
 import xyz.yuuki.navidroid.ui.Hits
 import xyz.yuuki.navidroid.ui.JoinJam
 import xyz.yuuki.navidroid.ui.LocalCompact
@@ -194,7 +195,7 @@ fun GlassSearch() {
             }
             discover?.takeUnless { nav.discovery }?.let { d ->
                 item("discover") { GlassSection("Discover") { IconButton({ scope.launch { loadDiscover() } }) { Icon(GlassIcons.Refresh, "Refresh", Modifier.size(20.dp), p.text2) } } }
-                listOf("Albums you haven't played yet" to d.albums.map { it.tile() }, "Radios like what you play" to d.radios, "Playlists to explore" to d.playlists).forEachIndexed { i, (title, tiles) ->
+                listOf("Albums you haven't played yet" to d.albums.map { it.tile() }, "Radios like what you play" to d.radios, "Playlists to explore" to d.playlists.filter(Hidden::shows)).forEachIndexed { i, (title, tiles) ->
                     if (tiles.isNotEmpty()) item(title) {
                         Text(title, Modifier.inPage().padding(top = if (i == 0) 0.dp else 22.dp, bottom = 10.dp).semantics { heading() }, style = glassText(15f, 500, p.text2))
                         Carousel(tiles, { it.id }) { TileCard(it) }
