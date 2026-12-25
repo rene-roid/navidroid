@@ -375,7 +375,7 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
         Box(Modifier.fillMaxWidth().height(at.top + at.drop + at.small).then(drag))
         // Where it plays from, over the big cover.
         Text(
-            "Playing from ${p.from ?: song.album}", Modifier.align(Alignment.TopStart).padding(top = if (at.wide) 18.dp else at.top + 11.dp).padding(horizontal = 40.dp).let { if (at.wide) it.width(at.w / 2 - 80.dp) else it.fillMaxWidth() }
+            "Playing from ${p.from ?: song.album}", Modifier.align(Alignment.TopStart).padding(top = if (at.wide) 30.dp else at.top + 11.dp).padding(horizontal = 40.dp).let { if (at.wide) it.width(at.w / 2 - 80.dp) else it.fillMaxWidth() }
                 .graphicsLayer { alpha = 1f - ramp(0f, 0.4f, s.mode.value) },
             style = glassText(12.5f, 600, Color.White.copy(0.62f)), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
