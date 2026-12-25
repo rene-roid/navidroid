@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -104,7 +105,7 @@ private suspend inline fun AwaitPointerEventScope.follow(id: PointerId, onMove: 
 class LensDrag(
     private val scope: CoroutineScope, first: Float, private val range: ClosedFloatingPointRange<Float>, private val pressedScale: Float,
     private val onRelease: LensDrag.() -> Unit, private val onStart: LensDrag.(Offset) -> Unit = {}, private val pressedScaleX: Float = pressedScale,
-    private val onMove: LensDrag.(Offset) -> Unit,
+    private val onCancel: (LensDrag.() -> Unit)? = null, private val onMove: LensDrag.(Offset) -> Unit,
 ) {
     private val threshold = (range.endInclusive - range.start) * 0.001f
     private val valueA = Animatable(first, threshold)
@@ -126,9 +127,21 @@ class LensDrag(
 
     // The touch is the control's: a row that can be tapped as well doesn't answer to it too.
     val gestures = Modifier.pointerInput(this) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }.pointerInput(this) {
-        inspectDragGestures(
-            onDragStart = { onStart(it.position); press() }, onDragEnd = { onRelease(); release() }, onDragCancel = { onRelease(); release() },
-        ) { c, d -> c.consume(); onMove(d) } // taken, so that it doesn't drag the sheet it's on as well
+        awaitEachGesture {
+            val first = awaitFirstDown(false, PointerEventPass.Initial)
+            onStart(awaitFirstDown(false).position)
+            press()
+            var went = Offset.Zero
+            val lifted = follow(first.id) { c ->
+                went += c.positionChange()
+                val along = onCancel == null || abs(went.x) >= abs(went.y)
+                // Sideways it's taken, so that it doesn't drag the sheet it's on as well. Up or down it's left to the page, to scroll.
+                if (along) c.consume() else if (abs(went.y) > viewConfiguration.touchSlop) { onCancel(); release(); return@awaitEachGesture }
+                onMove(c.positionChangeIgnoreConsumed())
+            }
+            if (lifted || onCancel == null) onRelease() else onCancel()
+            release()
+        }
     }
 
     fun press() {
@@ -199,12 +212,13 @@ fun GlassSwitch(on: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier 
     val change by rememberUpdatedState(onChange)
     val state by rememberUpdatedState(on)
     val a = remember {
-        var across = 0f; var upright = 0f
+        var across = 0f
         LensDrag(
-            scope, if (on) 1f else 0f, 0f..1f, 1.45f, onStart = { across = 0f; upright = 0f },
+            scope, if (on) 1f else 0f, 0f..1f, 1.45f, onStart = { across = 0f },
             // A tap flips it, a drag decides by where it's let go, and leaving up or down calls it off.
-            onRelease = { val now = if (abs(across) >= 6f) target > 0.5f else if (abs(upright) < 24f) !state else state; travel(if (now) 1f else 0f); if (now != state) change?.invoke(now) },
-            onMove = { d -> val x = if (rtl) -d.x else d.x; across += x; upright += d.y; if (abs(across) >= 6f) follow(target + x / px) },
+            onRelease = { val now = if (abs(across) >= 6f) target > 0.5f else !state; travel(if (now) 1f else 0f); if (now != state) change?.invoke(now) },
+            onCancel = { travel(if (state) 1f else 0f) },
+            onMove = { d -> val x = if (rtl) -d.x else d.x; across += x; if (abs(across) >= 6f) follow(target + x / px) },
         )
     }
     LaunchedEffect(on) { if ((a.target > 0.5f) != on) a.travel(if (on) 1f else 0f) }
@@ -250,7 +264,7 @@ fun GlassSlider(
             // Where the finger is; the thumb goes to the nearest stop.
             var free = at
             LensDrag(
-                scope, at, 0f..1f, 1.45f, onStart = { free = target }, onRelease = { done?.invoke() },
+                scope, at, 0f..1f, 1.45f, onStart = { free = target }, onRelease = { done?.invoke() }, onCancel = { done?.invoke() },
                 onMove = { d -> free = (free + (if (rtl) -d.x else d.x) / room).coerceIn(0f, 1f); follow(snapped(free)); change(out(free)) },
             )
         }
@@ -277,9 +291,10 @@ fun Segments(options: List<String>, picked: Int, modifier: Modifier = Modifier, 
     BoxWithConstraints(modifier.alpha(if (enabled) 1f else .5f).fillMaxWidth().heightIn(min = 38.dp).height(38.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)), Alignment.CenterStart) {
         val width by rememberUpdatedState((constraints.maxWidth - with(LocalDensity.current) { 6.dp.toPx() }) / options.size)
         val a = remember(options.size) {
+            val settle: LensDrag.() -> Unit = { target.roundToInt().let { travel(it.toFloat()); pick(it) } }
             LensDrag(
-                scope, picked.toFloat(), 0f..(options.size - 1f), 1.37f, pressedScaleX = 1.1f,
-                onRelease = { target.roundToInt().let { travel(it.toFloat()); pick(it) } }, onMove = { d -> follow(target + sign * d.x / width) },
+                scope, picked.toFloat(), 0f..(options.size - 1f), 1.37f, pressedScaleX = 1.1f, onRelease = settle, onCancel = settle,
+                onMove = { d -> follow(target + sign * d.x / width) },
             )
         }
         LaunchedEffect(picked) { if (a.target.roundToInt() != picked) a.travel(picked.toFloat()) }
