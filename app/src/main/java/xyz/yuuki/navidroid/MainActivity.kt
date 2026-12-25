@@ -282,6 +282,8 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
             GlassShell(nowPlaying, { nowPlaying = it }, page)
             if (addingAccount) Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { LoginScreen({ addingAccount = false }) {} }
         }
+        // Liquid Glass can have Downloads for a tab; here it's a page over Home.
+        LaunchedEffect(Unit) { if (nav.stack.first() == Route.Downloads) nav.stack.add(0, Route.Home) }
         // The rail, the page and the player card share one sky tinted by the page, so it runs edge to edge.
         val top = nav.stack.last()
         Box(Modifier.fillMaxSize()) {
