@@ -197,8 +197,12 @@ Needs **JDK 17+** and the Android SDK (compileSdk 37).
 ./gradlew assembleGithubRelease      # app/build/outputs/apk/github/release/app-github-release.apk
 ./gradlew installGithubDebug         # build and install on a connected device
 ./gradlew testGithubDebugUnitTest    # unit tests (library filters, mixes, jams, accounts, radio, search ranking, ...)
+./gradlew lintGithubDebug            # lint
 scripts/check-release-ctors.sh app/build/outputs/apk/github/release/app-github-release.apk
 ```
+
+Every pull request runs the tests, the release build with that script, and lint on GitHub, for both flavors
+(`.github/workflows/checks.yml`).
 
 Run the release build on a device before shipping it, not just the debug one. R8 can strip classes that
 Room and WorkManager create by reflection, which crashes the release build at launch; the keep rules are in

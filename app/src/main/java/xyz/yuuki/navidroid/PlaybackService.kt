@@ -2,6 +2,7 @@ package xyz.yuuki.navidroid
 
 import android.app.PendingIntent
 import android.graphics.Bitmap
+import android.media.AudioManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,6 +10,8 @@ import android.util.LruCache
 import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.ObserverHandle
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -17,6 +20,7 @@ import androidx.core.content.IntentCompat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
@@ -64,12 +68,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import xyz.yuuki.navidroid.ui.Likes
@@ -202,6 +208,7 @@ class PlaybackService : MediaLibraryService() {
     private var loudness: ReplayGain? = null
     private var fade = 1f
     private val heartSong = mutableStateOf<Song?>(null)
+    private var heartChanges: ObserverHandle? = null
     private val scope = MainScope()
     /** The songs queued, written again only when they change. */
     private val queueFile by lazy { App.it.dir("queue.json") }
@@ -249,6 +256,8 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(WidgetFeed(app, player, scope))
         player.addListener(object : Player.Listener {
             private var retries = 0
+            private var failedAt = 0L
+            private var waiting: Job? = null
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) queueChanged = true
@@ -256,6 +265,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 retries = 0
+                failedAt = 0
                 saveQueue(player)
                 loudness = item?.song?.gain
                 setVolume()
@@ -283,20 +293,31 @@ class PlaybackService : MediaLibraryService() {
 
             // A dead endpoint mid-song: switch to the next one and carry on from the same spot.
             override fun onPlayerError(error: PlaybackException) {
-                if (error.errorCode == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE || retries++ >= 3) return
-                scope.launch {
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE) return
+                // It has played on since the last time, so this is another fault and not the same one again.
+                if (player.currentPosition > failedAt + 5_000) retries = 0
+                failedAt = player.currentPosition
+                val again = retries++ < 3
+                waiting?.cancel()
+                waiting = scope.launch {
                     val failed = player.currentMediaItem
-                    app.api.pickFastest()
-                    if (player.currentMediaItem != failed || player.playerError == null) return@launch
+                    fun stopped() = player.currentMediaItem == failed && player.playerError != null
+                    val server = app.api.pickFastest()
                     // Goes on playing by itself if it was; a paused song, like the one restored at launch, stays paused.
-                    player.prepare()
+                    if (again && stopped()) player.prepare()
+                    if (!again && server == null) waitForServer { stopped() && player.playWhenReady }
                 }
             }
         })
 
         // Stopped on a network error: carry on as soon as an endpoint answers again.
         scope.launch {
-            app.api.online.collect { if (it && player.playerError != null) player.prepare() }
+            app.api.online.collect {
+                if (!it || player.playerError == null) return@collect
+                // Not over another app: whoever put that on is done waiting for this one.
+                if (getSystemService(AudioManager::class.java).isMusicActive) player.pause()
+                player.prepare()
+            }
         }
 
         scope.launch { Playback.sleep.collectLatest(::sleep) }
@@ -312,6 +333,10 @@ class PlaybackService : MediaLibraryService() {
                 }
             }.collect { showLike(it) }
         }
+        // Compose passes changes on only once it has drawn a screen, and a car or the widget starts the music without one.
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        heartChanges = Snapshot.registerGlobalWriteObserver { changes.trySend(Unit) }
+        scope.launch { for (c in changes) Snapshot.sendApplyNotifications() }
 
         session = MediaLibrarySession.Builder(
             this, player,
@@ -321,7 +346,11 @@ class PlaybackService : MediaLibraryService() {
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).setAvailableSessionCommands(
                         MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE)
                             .apply { if (controller.uid == Process.myUid()) add(Playback.MOVE).add(Playback.ADD).add(Playback.CLEAR) }.build(),
-                    ).build()
+                    ).apply {
+                        // Media3 lets an app it has no reason to trust look but not play. Without access to the notifications,
+                        // which is up to the user, Android Auto is one of those: songs would show and not start.
+                        if (session.isAutoCompanionController(controller)) setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                    }.build()
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                     when (command) {
@@ -450,6 +479,29 @@ class PlaybackService : MediaLibraryService() {
         override fun removeEldestEntry(eldest: Map.Entry<String, List<MediaItem>>) = size > 8
     }
 
+    /**
+     * Asks for a server ever less often, as long as [wanted] says so and for the ten minutes a stopped player stays in the
+     * foreground. Android tells of a change of network, but not of the end of a tunnel, of a VPN that is back or of a server
+     * that has started again. Once one answers, [Api.online] says so.
+     */
+    private suspend fun waitForServer(wanted: () -> Boolean) {
+        val limit = DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS
+        // The player lets go of its own when it stops, and with the screen off the phone would sleep through the wait.
+        val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "navidroid:server")
+        awake.acquire(limit)
+        try {
+            withTimeoutOrNull(limit) {
+                var wait = 5_000L
+                do {
+                    delay(wait)
+                    wait = (wait * 2).coerceAtMost(60_000)
+                } while (wanted() && App.it.api.pickFastest() == null)
+            }
+        } finally {
+            if (awake.isHeld) awake.release()
+        }
+    }
+
     private fun setVolume() {
         player.volume = replayVolume(loudness, Playback.gain.value) * fade
     }
@@ -554,6 +606,7 @@ class PlaybackService : MediaLibraryService() {
             release()
         }
         session = null
+        heartChanges?.dispose()
         scope.cancel()
         super.onDestroy()
     }
@@ -789,7 +842,7 @@ private class Scrobbler(private val player: Player, scope: CoroutineScope) : Pla
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (id == null) onMediaItemTransition(player.currentMediaItem, 0) else tick()
+        if (id == null) onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) else tick()
     }
 
     override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) = tick()

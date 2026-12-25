@@ -129,6 +129,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -619,9 +620,9 @@ fun migrateIcon(ctx: Context) {
 /** The launcher icon as the launcher shows it, in this phone's icon shape. */
 @Composable
 private fun LauncherIcon(res: Int, size: Dp) {
-    val ctx = LocalContext.current
+    val resources = LocalResources.current
     val px = with(LocalDensity.current) { size.roundToPx() }
-    val bmp = remember(res, px) { ctx.getDrawable(res)!!.toBitmap(px, px).asImageBitmap() }
+    val bmp = remember(resources, res, px) { resources.getDrawable(res, null).toBitmap(px, px).asImageBitmap() }
     Image(bmp, null, Modifier.size(size))
 }
 
