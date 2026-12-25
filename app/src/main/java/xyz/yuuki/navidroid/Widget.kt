@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image as UiImage
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box as UiBox
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight as uiFillMaxHeight
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -413,7 +415,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                 Segments(backgrounds, bg) { bg = it }
                             }
                             UiRow(Modifier.uiFillMaxWidth().heightIn(min = 44.dp), Arrangement.spacedBy(12.dp), UiAlignment.CenterVertically) {
-                                UiText("Show controls", Modifier.weight(1f).tap(null, null) { controls = !controls }.uiPadding(vertical = 10.dp).clearAndSetSemantics {}, style = glassText(17f))
+                                UiText("Show controls", Modifier.weight(1f).pointerInput(Unit) { detectTapGestures { controls = !controls } }.uiPadding(vertical = 10.dp).clearAndSetSemantics {}, style = glassText(17f))
                                 GlassSwitch(controls, { controls = it }, label = "Show controls")
                             }
                             CapsuleButton({ done() }, Modifier.uiFillMaxWidth().heightIn(min = 50.dp), true, Accent, OnAccent) { UiText("Done", style = glassText(17f, 600)) }
