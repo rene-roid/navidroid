@@ -19,6 +19,7 @@ import xyz.yuuki.navidroid.ui.glass.IosBounceFactory
 import xyz.yuuki.navidroid.ui.glass.LocalPalette
 import xyz.yuuki.navidroid.ui.glass.OverlayHost
 import xyz.yuuki.navidroid.ui.glass.Palette
+import xyz.yuuki.navidroid.ui.glass.contrast
 import xyz.yuuki.navidroid.ui.glass.glassTypography
 import xyz.yuuki.navidroid.ui.glass.isDarkGlass
 import xyz.yuuki.navidroid.ui.glass.isGlass
@@ -89,7 +90,8 @@ var largeControls by mutableStateOf(App.it.prefs.largeControls)
 
 /** Whether lists are drawn tight: smaller covers, less air between rows. */
 val LocalCompact = compositionLocalOf { false }
-val OnAccent get() = if (Accent.luminance() > .18f) Color.Black else Color.White
+/** What's read on the accent. iOS keeps white for as long as it can. */
+val OnAccent get() = if (if (isGlass) contrast(Accent, Color.White) < 3f else Accent.luminance() > .18f) Color.Black else Color.White
 val HomeTint = Color(0xFF2E2745)
 
 private fun figtree(weight: Int) = Font(R.font.figtree, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
