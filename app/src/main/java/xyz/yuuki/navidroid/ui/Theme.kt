@@ -160,9 +160,10 @@ fun WithPalette(p: Palette, content: @Composable () -> Unit) {
         },
         typography = if (glass) remember(p) { glassTypography(p) } else typography,
     ) {
-        if (glass) CompositionLocalProvider(
-            LocalPalette provides p, LocalContentColor provides p.text, LocalIndication provides Dim, LocalOverscrollFactory provides IosBounceFactory, content = content,
-        ) else CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+        // One call for both styles: with one each, switching would build everything under it again and lose the page you're on.
+        val locals = if (glass) arrayOf(LocalPalette provides p, LocalContentColor provides p.text, LocalIndication provides Dim, LocalOverscrollFactory provides IosBounceFactory)
+        else arrayOf(LocalContentColor provides Color.White)
+        CompositionLocalProvider(*locals, content = content)
     }
 }
 
