@@ -27,6 +27,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import xyz.yuuki.navidroid.ui.WithPalette
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.inPage
+import xyz.yuuki.navidroid.ui.glass.glassText
+import xyz.yuuki.navidroid.ui.glass.Segments
+import xyz.yuuki.navidroid.ui.glass.LocalPalette
+import xyz.yuuki.navidroid.ui.glass.GlassSwitch
+import xyz.yuuki.navidroid.ui.glass.CapsuleButton
 import xyz.yuuki.navidroid.ui.glass.Icon
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.clip
@@ -379,6 +393,33 @@ class WidgetConfigActivity : ComponentActivity() {
                     bg = prefs[BG] ?: 0
                     controls = prefs[CONTROLS] ?: true
                 }
+                fun done() = scope.launch {
+                    updateAppWidgetState(this@WidgetConfigActivity, id) {
+                        it[BG] = bg
+                        it[CONTROLS] = controls
+                    }
+                    NowPlayingWidget().update(this@WidgetConfigActivity, id)
+                    setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
+                    finish()
+                }
+                if (isGlass) return@NavidroidTheme GlassSetup("Now playing widget") {
+                    item("setup") {
+                        val p = LocalPalette.current
+                        UiColumn(Modifier.inPage().widthIn(max = 560.dp).uiPadding(top = 16.dp), Arrangement.spacedBy(20.dp)) {
+                            // The widget itself is dark in both modes.
+                            WithPalette(xyz.yuuki.navidroid.ui.glass.Palette(true, p.accent)) { Preview(playing, bg, controls) }
+                            UiColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                UiText("Background", Modifier.semantics { heading() }, style = glassText(15f, 600, p.text2))
+                                Segments(backgrounds, bg) { bg = it }
+                            }
+                            UiRow(Modifier.uiFillMaxWidth().heightIn(min = 44.dp), Arrangement.spacedBy(12.dp), UiAlignment.CenterVertically) {
+                                UiText("Show controls", Modifier.weight(1f).tap(null, null) { controls = !controls }.uiPadding(vertical = 10.dp).clearAndSetSemantics {}, style = glassText(17f))
+                                GlassSwitch(controls, { controls = it }, label = "Show controls")
+                            }
+                            CapsuleButton({ done() }, Modifier.uiFillMaxWidth().heightIn(min = 50.dp), true, Accent, OnAccent) { UiText("Done", style = glassText(17f, 600)) }
+                        }
+                    }
+                }
                 UiColumn(Modifier.uiFillMaxSize().background(Bg).safeDrawingPadding().uiPadding(24.dp)) {
                     UiText("Now playing widget", style = MaterialTheme.typography.headlineMedium)
                     UiSpacer(Modifier.uiHeight(20.dp))
@@ -396,17 +437,7 @@ class WidgetConfigActivity : ComponentActivity() {
                     }
                     UiSpacer(Modifier.weight(1f))
                     Button(
-                        onClick = {
-                            scope.launch {
-                                updateAppWidgetState(this@WidgetConfigActivity, id) {
-                                    it[BG] = bg
-                                    it[CONTROLS] = controls
-                                }
-                                NowPlayingWidget().update(this@WidgetConfigActivity, id)
-                                setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
-                                finish()
-                            }
-                        },
+                        onClick = { done() },
                         Modifier.uiFillMaxWidth(),
                     ) { UiText("Done", style = MaterialTheme.typography.labelLarge, color = OnAccent) }
                 }
