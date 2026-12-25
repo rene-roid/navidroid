@@ -365,12 +365,13 @@ class WidgetConfigActivity : ComponentActivity() {
         setResult(RESULT_CANCELED)
         if (widget == AppWidgetManager.INVALID_APPWIDGET_ID) return finish()
         val id = GlanceAppWidgetManager(this).getGlanceIdBy(widget)
+        val last = shown.value
         setContent {
             NavidroidTheme {
                 var bg by remember { mutableIntStateOf(0) }
                 var controls by remember { mutableStateOf(true) }
                 val scope = rememberCoroutineScope()
-                val playing by produceState(shown.value) { if (value == null) value = withContext(Dispatchers.IO) { load() } }
+                val playing by produceState(last) { if (value == null) value = withContext(Dispatchers.IO) { load() } }
                 LaunchedEffect(Unit) {
                     val prefs = getAppWidgetState(this@WidgetConfigActivity, PreferencesGlanceStateDefinition, id)
                     bg = prefs[BG] ?: 0

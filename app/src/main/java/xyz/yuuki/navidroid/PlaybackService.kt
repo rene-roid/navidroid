@@ -789,7 +789,7 @@ private class Scrobbler(private val player: Player, scope: CoroutineScope) : Pla
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (id == null) onMediaItemTransition(player.currentMediaItem, 0) else tick()
+        if (id == null) onMediaItemTransition(player.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) else tick()
     }
 
     override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) = tick()
