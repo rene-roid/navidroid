@@ -9,6 +9,8 @@ import android.util.LruCache
 import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.ObserverHandle
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -64,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -202,6 +205,7 @@ class PlaybackService : MediaLibraryService() {
     private var loudness: ReplayGain? = null
     private var fade = 1f
     private val heartSong = mutableStateOf<Song?>(null)
+    private var heartChanges: ObserverHandle? = null
     private val scope = MainScope()
     /** The songs queued, written again only when they change. */
     private val queueFile by lazy { App.it.dir("queue.json") }
@@ -312,6 +316,10 @@ class PlaybackService : MediaLibraryService() {
                 }
             }.collect { showLike(it) }
         }
+        // Compose passes changes on only once it has drawn a screen, and a car or the widget starts the music without one.
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        heartChanges = Snapshot.registerGlobalWriteObserver { changes.trySend(Unit) }
+        scope.launch { for (c in changes) Snapshot.sendApplyNotifications() }
 
         session = MediaLibrarySession.Builder(
             this, player,
@@ -558,6 +566,7 @@ class PlaybackService : MediaLibraryService() {
             release()
         }
         session = null
+        heartChanges?.dispose()
         scope.cancel()
         super.onDestroy()
     }

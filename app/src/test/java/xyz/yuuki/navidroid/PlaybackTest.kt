@@ -120,6 +120,14 @@ class PlaybackTest : ServerTest() {
     }
 
     @Test
+    fun theHeartShowsWithNoScreenOpen() {
+        leaveQueue("1", "2")
+        start()
+        val session = service!!.get().onGetSession(other("a.car"))!!
+        until("the heart") { session.mediaButtonPreferences.isNotEmpty() }
+    }
+
+    @Test
     fun playOnTheWidgetWithNothingToPlayLeavesTheAppRunning() {
         val press = Intent(app, PlaybackService::class.java).putExtra(EXTRA_PLAY, true)
         service = Robolectric.buildService(PlaybackService::class.java, press).create().startCommand(0, 1)
