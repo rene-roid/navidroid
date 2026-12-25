@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,6 +106,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
@@ -129,11 +131,15 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import coil3.imageLoader
 import coil3.request.SuccessResult
@@ -229,13 +235,12 @@ private data class RectShape(val r: Rect, val radius: Float) : Shape {
 private val SIDE = 32.dp
 
 /** Where everything goes, for the size of the screen: one column, or two panes when it's wider than tall. */
-private class Places(val size: Size, val density: Density, val edges: Edges, val wide: Boolean, val large: Boolean) {
+private class Places(val size: Size, val density: Density, val edges: Edges, val safeBottom: Dp, val wide: Boolean, val large: Boolean) {
     val w = with(density) { size.width.toDp() }
     val h = with(density) { size.height.toDp() }
     val top = edges.top
-    val safeBottom = with(density) { edges.bottom }.let { it - (if (wide) WIDE_MINI else DOCK_HEIGHT) - 20.dp }
     /** Too short for the volume. */
-    val short = wide && h < 440.dp
+    val short = h < if (wide) 440.dp else 560.dp
     val block = (if (short) 300.dp else 388.dp) + (if (large) 40.dp else 0.dp)
     val columnWidth = if (wide) minOf(w / 2 - 12.dp, 460.dp) else minOf(w, 600.dp)
     val columnLeft = if (wide) w / 2 + (w / 2 - columnWidth) / 2 - 8.dp else (w - columnWidth) / 2
@@ -243,7 +248,11 @@ private class Places(val size: Size, val density: Density, val edges: Edges, val
     val small = if (wide) 56.dp else 72.dp
     /** From the bar to the small cover. */
     val drop = 33.dp
-    val side = if (wide) minOf(w / 2 - 72.dp - edges.end, h - 88.dp) else minOf(columnWidth - 48.dp, columnTop - top - 34.dp)
+    val side = (if (wide) minOf(w / 2 - 72.dp - edges.end, h - 88.dp) else minOf(columnWidth - 48.dp, columnTop - top - 34.dp)).coerceAtLeast(40.dp)
+    /** Too short for lyrics or the queue over the controls, as in a split screen: there they take their place. */
+    val cramped = !wide && columnTop < top + 160.dp
+    /** Two panes in half a screen: the buttons need all the width there is. */
+    val tight = columnWidth < 300.dp
     val bigCentre = if (wide) (w / 2 - 12.dp) / 2 + 12.dp to h / 2 + 6.dp else w / 2 to (top + 14.dp + columnTop) / 2
     val smallAt = if (wide) columnLeft + SIDE to columnTop + 2.dp else columnLeft + SIDE to top + drop
 }
@@ -256,17 +265,21 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
     val edges = LocalEdges.current
     val density = LocalDensity.current
     val wide = isWide() && size.width > size.height
-    val at = remember(size, density, edges, wide, largeControls) { Places(size, density, edges, wide, largeControls) }
+    val at = remember(size, density, edges, dock.lift, wide, largeControls) { Places(size, density, edges, dock.lift, wide, largeControls) }
     val mini = LocalPalette.current
     val palette = remember(mini.accent) { Palette(true, readable(mini.accent, true, OVER_COLOUR)) }
     val lyrics = rememberLoad("lyrics:${song.id}") { App.it.api.lyrics(song.id) }
     BackHandler(s.isOpen) { s.panel?.let(s::show) ?: s.close() }
-    // Lyrics first: they open by themselves, once each time the player does.
+    // Lyrics first: they open by themselves, once each time the player does. A song without any shows its cover, and the next with them opens them again.
     var shownOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(s.isOpen, lyrics.data != null) {
+    LaunchedEffect(s.isOpen, lyrics.data != null, lyrics.loading) {
         if (!s.isOpen) shownOnce = false
-        else if (nowPlayingStyle == 2 && lyrics.data != null && !shownOnce) { shownOnce = true; if (s.panel == null) s.show(Panel.Lyrics) }
+        else if (nowPlayingStyle == 2) {
+            if (lyrics.data != null) { if (!shownOnce) { shownOnce = true; if (s.panel == null) s.show(Panel.Lyrics) } }
+            else if (!lyrics.loading && s.panel == Panel.Lyrics) { s.show(Panel.Lyrics); shownOnce = false }
+        }
     }
+    val early by remember(s) { derivedStateOf { s.p.value < 0.45f } }
 
     WithPalette(palette) {
         Box(Modifier.fillMaxSize().let { if (s.isOpen) it.pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Now playing" } else it }) {
@@ -279,7 +292,6 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
                 mix(small().height / 2, SCREEN_RADIUS.toPx(), q) * (1f - ramp(0.97f, 1f, q) * (1f - (s.pull / 24.dp.toPx()).coerceAtMost(1f)))
             }
 
-    val early by remember(s) { derivedStateOf { s.p.value < 0.45f } }
             // The mini's glass grows and, right away, gives way to the cover's colour.
             if (early) WithPalette(mini) {
                 Box(Modifier.inRect { sheet() }.glass(behind, remember { liveRadius(::radius) }, tint = miniTint)) {
@@ -360,6 +372,9 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
     val ctx = LocalContext.current
     var touch by remember { mutableIntStateOf(0) }
     var hidden by remember { mutableStateOf(false) }
+    // Its sheet is not among the controls: those leave by themselves.
+    var jam by remember { mutableStateOf(false) }
+    if (jam) JamSheet { jam = false }
     val goToArtist = rememberGoToArtist { s.close() }
     // With the lyrics up the controls leave by themselves, and a touch brings them back; never with a screen reader on.
     val reader = remember { ctx.getSystemService(AccessibilityManager::class.java) }
@@ -367,10 +382,11 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
         hidden = false
         if (!at.wide && s.panel == Panel.Lyrics && p.isPlaying && lyrics?.synced == true && !reader.isTouchExplorationEnabled) { delay(5000); hidden = true }
     }
-    val out by animateFloatAsState(if (hidden) 1f else 0f, swiftSpring(0.55f, 1f), label = "controls")
+    val out by animateFloatAsState(if (hidden || at.cramped && s.panel != null) 1f else 0f, swiftSpring(0.55f, 1f), label = "controls")
     // Out of sight they are removed: transparent, they would still take the lyrics' touches.
     val gone by remember { derivedStateOf { out > 0.98f } }
     val large = at.large
+    val panelUp by remember(s) { derivedStateOf { s.mode.value > 0.01f || s.panel != null } }
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(at.top + at.drop + at.small).then(drag))
@@ -381,7 +397,7 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
             style = glassText(12.5f, 600, Color.White.copy(0.62f)), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
 
-        if (s.mode.value > 0.01f || s.panel != null) {
+        if (panelUp) {
             if (!at.wide) Row(
                 Modifier.absoluteOffset(at.columnLeft + SIDE + at.small + 12.dp, at.top + at.drop).width(at.columnWidth - SIDE * 2 - at.small - 12.dp).height(at.small).graphicsLayer { alpha = ramp(0.6f, 1f, s.mode.value) },
                 Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
@@ -397,7 +413,7 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
                 drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), end - 70.dp.toPx(), end), blendMode = BlendMode.DstIn)
             }) {
                 if (s.last == Panel.Lyrics) LyricsPanel(p, song, lyrics, loading, Modifier.fillMaxSize()) { touch++ }
-                else QueuePanel(p, song, PaddingValues(top = 14.dp, bottom = if (at.wide) 60.dp else at.h - at.columnTop - 40.dp))
+                else QueuePanel(p, song, PaddingValues(top = 14.dp, bottom = if (at.wide || at.cramped) 60.dp else at.h - at.columnTop - 10.dp))
             }
         }
 
@@ -408,36 +424,33 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
                 Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
             ) {
                 // Beside the cover once it has come to this corner.
-                if (at.wide) Spacer(Modifier.width((at.small + 6.dp) * s.mode.value.coerceIn(0f, 1f)))
+                if (at.wide) Spacer(Modifier.layout { m, _ ->
+                    val w = ((at.small + 6.dp) * s.mode.value.coerceIn(0f, 1f)).roundToPx()
+                    val q = m.measure(Constraints.fixed(w, 0)); layout(w, 0) { q.place(0, 0) }
+                })
                 val here = at.wide || s.panel == null
                 Titles(p, song, Modifier.weight(1f).then(if (here) Modifier else Modifier.clearAndSetSemantics {}), if (large) 25f else 20f, here) { goToArtist(song) }
                 if (here) TitleButtons(p, song, large)
             }
             Spacer(Modifier.height(if (at.short) 6.dp else 14.dp))
             Seek(p, song, large) { touch++ }
-            Row(Modifier.fillMaxWidth().padding(top = if (at.short) 2.dp else 11.dp, start = 12.dp, end = 12.dp).height(if (large) 116.dp else 88.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = if (at.short) 2.dp else 11.dp).padding(horizontal = if (at.tight) 0.dp else 12.dp).height(if (large) 116.dp else 88.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Transport(GlassIcons.Previous, "Previous", if (large) 58.dp else 44.dp) { touch++; p.skip(false) }
                 Transport(if (p.isPlaying) GlassIcons.Pause else GlassIcons.Play, if (p.isPlaying) "Pause" else "Play", if (large) 76.dp else 54.dp, p.loading) { touch++; p.toggle() }
                 Transport(GlassIcons.Next, "Next", if (large) 58.dp else 44.dp) { touch++; p.skip(true) }
             }
             if (!at.short) Volume(Modifier.padding(top = 26.dp)) { touch++ }
-            Row(Modifier.fillMaxWidth().padding(top = if (at.short) 6.dp else 10.dp, start = 25.dp, end = 25.dp).height(50.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Toggle(if (s.panel == Panel.Lyrics) GlassIcons.LyricsFill else GlassIcons.Lyrics, "Lyrics", s.panel == Panel.Lyrics) { s.show(Panel.Lyrics) }
+            Row(Modifier.fillMaxWidth().padding(top = if (at.short) 6.dp else 10.dp).padding(horizontal = if (at.tight) 0.dp else 25.dp).height(50.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                val share = Modifier.weight(1f, fill = false)
+                Toggle(if (s.panel == Panel.Lyrics) GlassIcons.LyricsFill else GlassIcons.Lyrics, "Lyrics", s.panel == Panel.Lyrics, share) { s.show(Panel.Lyrics) }
                 // Android has its own picker of speakers and headphones from 14 on.
-                if (Build.VERSION.SDK_INT >= 34) Toggle(GlassIcons.Output, "Audio output", false) { MediaRouter2.getInstance(ctx).showSystemOutputSwitcher() }
-                JamToggle()
-                Toggle(GlassIcons.Queue, "Queue", s.panel == Panel.Queue) { s.show(Panel.Queue) }
+                if (Build.VERSION.SDK_INT >= 34) Toggle(GlassIcons.Output, "Audio output", false, share) { MediaRouter2.getInstance(ctx).showSystemOutputSwitcher() }
+                val live = Jam.session.collectAsState().value != null
+                Toggle(GlassIcons.People, if (live) "Jam settings" else "Start a Jam", live, share) { jam = true }
+                Toggle(GlassIcons.Queue, "Queue", s.panel == Panel.Queue, share) { s.show(Panel.Queue) }
             }
         }
     }
-}
-
-@Composable
-private fun JamToggle() {
-    val live = Jam.session.collectAsState().value != null
-    var open by remember { mutableStateOf(false) }
-    if (open) JamSheet { open = false }
-    Toggle(GlassIcons.People, if (live) "Jam settings" else "Start a Jam", live) { open = true }
 }
 
 @Composable
@@ -465,10 +478,10 @@ private fun TitleButtons(p: PlayerState, song: Song, large: Boolean = false) = R
 }
 
 @Composable
-private fun Transport(i: ImageVector, name: String, size: Dp, busy: Boolean = false, onClick: () -> Unit) {
+private fun RowScope.Transport(i: ImageVector, name: String, size: Dp, busy: Boolean = false, onClick: () -> Unit) {
     val q = rememberPress()
     Box(
-        Modifier.size(size + 30.dp).drawBehind { drawCircle(Color.White.copy(0.14f * q.progress.coerceIn(0f, 1f)), this.size.minDimension / 2 * mix(0.7f, 1f, q.progress)) }
+        Modifier.weight(1f, fill = false).size(size + 30.dp).drawBehind { drawCircle(Color.White.copy(0.14f * q.progress.coerceIn(0f, 1f)), this.size.minDimension / 2 * mix(0.7f, 1f, q.progress)) }
             .graphicsLayer { val e = 1f - 0.12f * q.progress; scaleX = e; scaleY = e }.then(q.gestures).tap(name, onClick = onClick), Alignment.Center,
     ) {
         if (busy) Spinner(color = Color.White, size = size * 0.7f)
@@ -477,9 +490,9 @@ private fun Transport(i: ImageVector, name: String, size: Dp, busy: Boolean = fa
 }
 
 @Composable
-private fun Toggle(i: ImageVector, name: String, on: Boolean, onClick: () -> Unit) {
+private fun Toggle(i: ImageVector, name: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val a by animateFloatAsState(if (on) 1f else 0f, swiftSpring(0.3f), label = name)
-    Box(Modifier.size(44.dp).tap(name, onClick = onClick).semantics { selected = on }.drawBehind { drawCircle(Color.White.copy((0.9f * a).coerceIn(0f, 1f))) }, Alignment.Center) { Glyph(i, 23.dp, lerp(Color.White.copy(0.72f), Color.Black.copy(0.8f), a.coerceIn(0f, 1f))) }
+    Box(modifier.size(44.dp).tap(name, onClick = onClick).semantics { selected = on }.drawBehind { drawCircle(Color.White.copy((0.9f * a).coerceIn(0f, 1f))) }, Alignment.Center) { Glyph(i, 23.dp, lerp(Color.White.copy(0.72f), Color.Black.copy(0.8f), a.coerceIn(0f, 1f))) }
 }
 
 /** iOS' bar: no thumb, it swells under the finger, and the drag is relative, so it doesn't jump to it. */
@@ -577,9 +590,14 @@ private fun Volume(modifier: Modifier, onTouch: () -> Unit) {
 
 /** The position on every frame, for what has to move with the voice. */
 @Composable
-private fun rememberLive(p: PlayerState): State<Long> = produceState(p.c.currentPosition, p.song?.id, p.isPlaying) {
-    value = p.c.currentPosition
-    if (p.isPlaying) while (true) withFrameNanos { value = p.c.currentPosition } else while (true) { delay(250); value = p.c.currentPosition }
+private fun rememberLive(p: PlayerState): State<Long> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return produceState(p.c.currentPosition, p.song?.id, p.isPlaying) {
+        value = p.c.currentPosition
+        if (p.isPlaying) while (true) withFrameNanos { value = p.c.currentPosition }
+        // Frames stop by themselves off screen; this wouldn't.
+        else lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { value = p.c.currentPosition; delay(250) } }
+    }
 }
 
 @Composable
@@ -621,7 +639,8 @@ private fun SyncedLyrics(p: PlayerState, song: Song, lines: List<LyricLine>, mod
             delay(2200); moving = false; animate(manual, 0f, 0f, swiftSpring(0.6f, 0.95f, 0.5f)) { x, _ -> manual = x }
         }
     })) {
-        val anchor = constraints.maxHeight * 0.09f
+        val room = constraints.maxHeight
+        val anchor = room * 0.09f
         // ponytail: every line is composed; window them if a song with hundreds of lines ever stutters
         Column(Modifier.padding(horizontal = SIDE).wrapContentHeight(Alignment.Top, unbounded = true)) {
             for (i in -1..lines.lastIndex) {
@@ -638,7 +657,11 @@ private fun SyncedLyrics(p: PlayerState, song: Song, lines: List<LyricLine>, mod
                 val blur by animateFloatAsState(if (moving || i == active) 0f else (far * 0.9f).coerceAtMost(4.5f), swiftSpring(0.5f), label = "focus")
                 val glow by animateFloatAsState(if (i == active) 1f else if (moving) 0.55f else 0.36f, swiftSpring(0.45f), label = "glow")
                 val layer = Modifier.onPlaced { val t = it.positionInParent().y; if (tops[i + 1] != t) tops[i + 1] = t }.graphicsLayer {
-                    translationY = y.value + manual; alpha = glow.coerceIn(0f, 1f)
+                    translationY = y.value + manual
+                    // Off the panel it isn't drawn: blurred, each line would hold a surface of its own.
+                    val top = tops[i + 1] + translationY
+                    if (top > room || top + this.size.height < 0f) { alpha = 0f; return@graphicsLayer }
+                    alpha = glow.coerceIn(0f, 1f)
                     val e = mix(0.965f, 1f, ((glow - 0.36f) / 0.64f).coerceIn(0f, 1f)); scaleX = e; scaleY = e; transformOrigin = TransformOrigin(0f, 0.5f)
                     val b = blur.dp.toPx(); renderEffect = if (b > 0.6f) BlurEffect(b, b, TileMode.Decal) else null
                 }
@@ -728,7 +751,9 @@ private fun QueuePanel(p: PlayerState, song: Song, padding: PaddingValues) {
                 QueueRow(p, q, if (held) Modifier.background(Color.White.copy(alpha = .14f), RoundedCornerShape(16.dp)) else Modifier) {
                     Box(Modifier.size(34.dp, 44.dp).tap("Remove ${q.song.title}") { p.c.removeMediaItem(q.index) }, Alignment.Center) { Glyph(GlassIcons.Close, 15.dp, Color.White.copy(0.6f)) }
                     Box(
-                        Modifier.size(36.dp, 44.dp).semantics { contentDescription = "Hold and drag to reorder" }.moves(n, rows.size) { ui.step(n, it) }.pointerInput(Unit) {
+                        Modifier.size(36.dp, 44.dp).semantics { contentDescription = "Hold and drag to reorder" }.moves(n, rows.size) { ui.step(n, it) }
+                            // The row's own hold, which opens the menu, must not see this touch.
+                            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }.pointerInput(Unit) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.LongPress); ui.start(row.first, row.second) }, onDragEnd = ui::drop, onDragCancel = ui::drop,
                             ) { c, by -> c.consume(); if (ui.dragging != null) { ui.top += by.y; ui.settle() } }
@@ -853,7 +878,11 @@ private fun Modifier.livingBackground(cover: String?, alive: Boolean, roof: Floa
     var t by remember { mutableFloatStateOf(20f) }
     // Still with the system's animations off.
     LaunchedEffect(alive) {
-        if (alive && coroutineContext[MotionDurationScale]?.scaleFactor != 0f) { var before = withFrameNanos { it }; while (true) withFrameNanos { t += (it - before) / 1e9f; before = it } }
+        if (alive && coroutineContext[MotionDurationScale]?.scaleFactor != 0f) {
+            // Some 30 times a second: it drifts too slowly for more to show.
+            var before = withFrameNanos { it }
+            while (true) { delay(33); withFrameNanos { t += (it - before) / 1e9f; before = it } }
+        }
     }
     return drawBehind {
         val b = new

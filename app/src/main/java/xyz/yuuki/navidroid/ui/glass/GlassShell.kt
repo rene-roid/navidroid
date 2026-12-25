@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,10 +58,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.Levels
 import xyz.yuuki.navidroid.ui.Aurora
@@ -115,9 +117,11 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
 
     // The player opens and closes by hand; what's remembered follows, and the other way around.
     val opened by rememberUpdatedState(onNowPlaying)
-    LaunchedEffect(sheet.isOpen) { opened(sheet.isOpen) }
-    LaunchedEffect(nowPlaying) { if (nowPlaying != sheet.isOpen) if (nowPlaying) sheet.open() else sheet.close() }
-    LaunchedEffect(player?.song == null) { if (player != null && player.song == null) sheet.close() }
+    LaunchedEffect(sheet.isOpen) { if (up) opened(sheet.isOpen) }
+    LaunchedEffect(nowPlaying, up) { if (up && nowPlaying != sheet.isOpen) if (nowPlaying) sheet.open() else sheet.close() }
+    LaunchedEffect(up) { if (player != null && !up) { sheet.close(); opened(false) } }
+    // Whatever goes to a page from the player, or over it, closes it.
+    LaunchedEffect(sheet) { snapshotFlow { nav.stack.toList() to nav.asked }.drop(1).collect { sheet.close() } }
 
     fun pick(i: Int) {
         focus.clearFocus()
@@ -189,7 +193,8 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
             }
             if (player != null) WithPalette(over) { GlassPlayer(sheet, dock, player, behind, size) }
         }
-        LaunchedEffect(stack.pages.last().key) { Selection.clear(); dock.shrink(false); focus.clearFocus() }
+        // Nav's pages and not the ones being animated: on the way back those change once the one leaving is gone, when something else may have begun.
+        LaunchedEffect(nav.stack.toList()) { Selection.clear(); dock.shrink(false); focus.clearFocus() }
         BackHandler(Selection.active && !sheet.isOpen) { Selection.clear() }
     }
 }

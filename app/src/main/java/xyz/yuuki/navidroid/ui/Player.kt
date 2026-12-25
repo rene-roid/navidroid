@@ -13,6 +13,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Speed
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.GlassIcons
+import xyz.yuuki.navidroid.ui.glass.Rule
+import xyz.yuuki.navidroid.ui.glass.Glyph
+import xyz.yuuki.navidroid.ui.glass.glassText
 import xyz.yuuki.navidroid.ui.glass.HorizontalDivider
 import xyz.yuuki.navidroid.ui.glass.ModalBottomSheet
 import androidx.compose.runtime.rememberUpdatedState
@@ -481,7 +486,9 @@ internal fun rememberQueueUi(p: PlayerState, list: LazyListState): QueueUi {
         while (ui.dragging != null) {
             withFrameNanos {}
             val view = list.layoutInfo
-            val past = minOf(ui.top - view.viewportStartOffset, 0f) + maxOf(ui.top + ui.height - view.viewportEndOffset, 0f)
+            // In Liquid Glass the controls cover the padding under the list: for the eye it ends where they start.
+            val end = view.viewportEndOffset - if (isGlass) view.afterContentPadding else 0
+            val past = minOf(ui.top - view.viewportStartOffset, 0f) + maxOf(ui.top + ui.height - end, 0f)
             if (past != 0f) {
                 list.scrollBy(past.coerceIn(-30f, 30f))
                 ui.settle()

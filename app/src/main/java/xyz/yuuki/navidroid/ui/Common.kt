@@ -184,7 +184,14 @@ class Nav {
     /** The cover a page is about, so the aurora can take its colours. */
     val arts = mutableStateMapOf<Route, String>()
 
-    fun go(r: Route) = stack.add(r)
+    /** Bumped for each page asked for, even the one already in front. */
+    var asked by androidx.compose.runtime.mutableIntStateOf(0)
+
+    fun go(r: Route) {
+        asked++
+        // In Liquid Glass a page comes in from the far side, and a second tap in the meantime would open it twice.
+        if (!isGlass || stack.last() != r) stack.add(r)
+    }
 
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
