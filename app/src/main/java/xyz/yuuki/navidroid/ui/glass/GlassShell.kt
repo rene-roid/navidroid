@@ -158,7 +158,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
         CompositionLocalProvider(LocalEdges provides edges, LocalSky provides if (aurora) sky else null) {
             fun Modifier.quiet(on: Boolean) = if (on) clearAndSetSemantics {} else this
             // With the player over it all, what's under isn't even drawn.
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (sheet.covers) 0f else 1f }.quiet(sheet.isOpen)) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (sheet.covers) 0f else 1f }.quiet(sheet.isOpen).placedWhile { !sheet.covers }) {
                 if (aurora) {
                     val here = nav.stack.last()
                     val editing = here == Route.Appearance

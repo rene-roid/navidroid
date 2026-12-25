@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
@@ -77,6 +79,14 @@ val LocalSeen = staticCompositionLocalOf<() -> Boolean> { { true } }
 fun inSight(): Boolean {
     val seen = LocalSeen.current
     return remember(seen) { derivedStateOf(seen) }.value
+}
+
+/** Measured but not placed while not [on]: transparent, a keyboard's focus would still go there. */
+@Composable
+fun Modifier.placedWhile(on: () -> Boolean): Modifier {
+    val how by rememberUpdatedState(on)
+    val placed by remember { derivedStateOf { how() } }
+    return layout { m, c -> m.measure(c).let { layout(it.width, it.height) { if (placed) it.place(0, 0) } } }
 }
 
 /**
@@ -203,7 +213,7 @@ fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content
                     }
                         // From anywhere, unless a carousel or a row claims the drag.
                         .draggable(drag, Orientation.Horizontal, enabled = front && n > 1, onDragStopped = { stack.release(-it / width) })
-                        .then(if (front) Modifier else Modifier.clearAndSetSemantics {}),
+                        .then(if (front) Modifier else Modifier.clearAndSetSemantics {}).placedWhile { front || stack.shown.value < 1f },
                 ) {
                     val seen = remember(page) { { !covered() && (stack.shown.value < 1f || stack.pages.lastOrNull() === page) } }
                     CompositionLocalProvider(LocalPage provides page, LocalFront provides front, LocalSeen provides seen) { stack.holder.SaveableStateProvider(page.key) { content(page.route) } }
