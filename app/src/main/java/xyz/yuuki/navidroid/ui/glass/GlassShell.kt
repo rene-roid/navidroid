@@ -73,7 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.Levels
 import xyz.yuuki.navidroid.ui.Aurora
@@ -121,7 +121,9 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
     LaunchedEffect(nowPlaying, up) { if (up && nowPlaying != sheet.isOpen) if (nowPlaying) sheet.open() else sheet.close() }
     LaunchedEffect(up) { if (player != null && !up) { sheet.close(); opened(false) } }
     // Whatever goes to a page from the player, or over it, closes it.
-    LaunchedEffect(sheet) { snapshotFlow { nav.stack.toList() to nav.asked }.drop(1).collect { sheet.close() } }
+    val first = remember { nav.stack.toList() to nav.asked }
+    LaunchedEffect(sheet) { snapshotFlow { nav.stack.toList() to nav.asked }.dropWhile { it == first }.collect { sheet.close(); opened(false) } }
+    LaunchedEffect(sheet.covers) { if (sheet.covers) focus.clearFocus() }
 
     fun pick(i: Int) {
         focus.clearFocus()
