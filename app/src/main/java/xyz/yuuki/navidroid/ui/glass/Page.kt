@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -249,7 +250,7 @@ fun ColourPage(
                                 onDrawBehind { drawRect(b) }
                             })
                         }
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to color.copy(0f), 0.35f to color.copy(0f), 1f to color)).padding(top = 90.dp)) { head() }
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(color.copy(0f), color.copy(0.75f)), endY = 90f * density)).padding(top = 90.dp)) { head() }
                     }
                 }
                 content()
@@ -525,7 +526,7 @@ fun SongRow(song: Song, onPlay: () -> Unit, modifier: Modifier = Modifier, numbe
                     .inPage(end = 10.dp).heightIn(min = if (compact) 46.dp else if (number != null) 52.dp else 60.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
-                if (number != null) Box(Modifier.width(26.dp), Alignment.Center) {
+                if (number != null) Box(Modifier.widthIn(min = 26.dp), Alignment.Center) {
                     if (current) Bars(p.accent, Modifier.size(15.dp, 14.dp), player.isPlaying) else Text("$number", style = glassText(16f, color = p.text2), maxLines = 1)
                     if (Selection.active) Box(Modifier.size(24.dp)) { Picked(picked, CircleShape) }
                 } else Box(contentAlignment = Alignment.Center) {

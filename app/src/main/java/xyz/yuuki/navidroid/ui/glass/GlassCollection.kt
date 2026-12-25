@@ -119,7 +119,7 @@ private val api get() = App.it.api
 
 /** Wider than tall, where a cover across the page would leave no room for songs: it goes beside the title. */
 @Composable
-private fun isLandscape() = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
+private fun isLandscape() = LocalConfiguration.current.run { screenWidthDp > maxOf(screenHeightDp, 560) }
 
 /** Positions where each disc of an album starts; empty for a single one. The server sends them in order without saying the disc, so it's where track numbers go back. */
 internal fun discStarts(songs: List<Song>): List<Int> =
@@ -161,9 +161,9 @@ private fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) =
 
 /** Shuffle and Play, white with the page's [color] in it. */
 @Composable
-private fun PlayButtons(color: Color, playing: Boolean, onShuffle: () -> Unit, onPlay: () -> Unit) {
+private fun RowScope.PlayButtons(color: Color, playing: Boolean, onShuffle: () -> Unit, onPlay: () -> Unit) {
     RoundButton(GlassIcons.Shuffle, "Shuffle", onShuffle)
-    (if (playing) "Pause" else "Play").let { FilledButton(if (playing) GlassIcons.Pause else GlassIcons.Play, it, it, Color.White, color, Modifier.width(164.dp), 48.dp, onPlay) }
+    (if (playing) "Pause" else "Play").let { FilledButton(if (playing) GlassIcons.Pause else GlassIcons.Play, it, it, Color.White, color, Modifier.weight(1f, fill = false).width(164.dp), 48.dp, onPlay) }
 }
 
 @Composable
@@ -262,7 +262,7 @@ fun GlassCollection(kind: Kind, id: String) {
             }
         },
     ) {
-        if (c == null) return@ColourPage item("loading") { Pending(load.error, load.refresh) }
+        if (c == null) return@ColourPage item("loading") { Pending(load.error.takeUnless { load.loading }, load.refresh) }
         if (c.songs.isEmpty()) item("empty") { Empty("No songs", icon = GlassIcons.Note) } else item("line") { Box(Modifier.inPage(end = 0.dp)) { Rule() } }
         val discs = if (kind == Kind.Album) discStarts(c.songs) else emptyList()
         itemsIndexed(c.songs, key = { i, s -> "$i:${s.id}" }) { i, s ->
@@ -454,7 +454,7 @@ fun GlassArtist(id: String) {
             }
         },
     ) {
-        if (a == null) return@ColourPage item("loading") { Pending(load.error, load.refresh) }
+        if (a == null) return@ColourPage item("loading") { Pending(load.error.takeUnless { load.loading }, load.refresh) }
         val (singles, albums) = a.albums.partition { it.single }
         /** The first five of [songs], up to [most] when opened. */
         fun some(name: String, songs: List<Song>, most: Int, open: Boolean, toggle: () -> Unit) {
