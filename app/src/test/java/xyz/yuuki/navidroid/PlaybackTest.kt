@@ -1,7 +1,9 @@
 package xyz.yuuki.navidroid
 
 import android.content.Intent
+import android.os.Bundle
 import androidx.media3.common.Player
+import androidx.media3.session.MediaSession
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -12,6 +14,7 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Future
 
 class PlaybackTest : ServerTest() {
     private var service: ServiceController<PlaybackService>? = null
@@ -90,6 +93,30 @@ class PlaybackTest : ServerTest() {
         val again = start()
         until("the queue to come back") { again.mediaItemCount == 3 }
         assertEquals(2 to 42_000L, again.currentMediaItemIndex to again.currentPosition)
+    }
+
+    /** Another app, one Media3 has no reason to trust. */
+    private fun other(name: String) =
+        MediaSession.ControllerInfo.createTestOnlyControllerInfo(name, 1, 12_345, MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION, 0, false, Bundle.EMPTY, true)
+
+    /** What the service lets the app [name] do with the player. */
+    private fun allowed(name: String): Player.Commands {
+        val who = other(name)
+        // Media3 keeps to itself the step that asks the service.
+        val session = MediaSession::class.java.getDeclaredMethod("getImpl").apply { isAccessible = true }.invoke(service!!.get().onGetSession(who))!!
+        val answer = session.javaClass.getMethod("onConnectOnHandler", who.javaClass).apply { isAccessible = true }.invoke(session, who) as Future<*>
+        return (answer.get() as MediaSession.ConnectionResult).availablePlayerCommands
+    }
+
+    @Test
+    fun androidAutoPlaysWithoutAccessToTheNotifications() {
+        start()
+        val auto = allowed("com.google.android.projection.gearhead")
+        val another = allowed("some.other.app")
+        for (command in listOf(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT)) {
+            assertTrue("Android Auto: $command", auto.contains(command))
+            assertFalse("another app: $command", another.contains(command))
+        }
     }
 
     @Test

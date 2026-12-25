@@ -321,7 +321,11 @@ class PlaybackService : MediaLibraryService() {
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).setAvailableSessionCommands(
                         MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE)
                             .apply { if (controller.uid == Process.myUid()) add(Playback.MOVE).add(Playback.ADD).add(Playback.CLEAR) }.build(),
-                    ).build()
+                    ).apply {
+                        // Media3 lets an app it has no reason to trust look but not play. Without access to the notifications,
+                        // which is up to the user, Android Auto is one of those: songs would show and not start.
+                        if (session.isAutoCompanionController(controller)) setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                    }.build()
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                     when (command) {
