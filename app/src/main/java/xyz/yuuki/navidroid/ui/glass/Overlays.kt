@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -568,7 +570,7 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
         }
     }
     val hand = rememberDraggableState(::pull)
-    Box(Modifier.fillMaxSize().imePadding().windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)).padding(top = 28.dp), Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().imePadding().windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))).padding(top = 28.dp), Alignment.BottomCenter) {
         Column(
             Modifier.padding(8.dp).graphicsLayer { translationY = (1f - o.shown.value) * (size.height + 48.dp.toPx()) + drag.value }
                 .onSizeChanged { height = it.height.toFloat() }
