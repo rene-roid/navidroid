@@ -77,6 +77,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,6 +154,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.yuuki.navidroid.App
@@ -272,9 +274,11 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
     BackHandler(s.isOpen) { s.panel?.let(s::show) ?: s.close() }
     // Lyrics first: they open by themselves, once each time the player does. A song without any shows its cover, and the next with them opens them again.
     var shownOnce by remember { mutableStateOf(false) }
+    val overlays = LocalOverlays.current
     LaunchedEffect(s.isOpen, lyrics.data != null, lyrics.loading) {
         if (!s.isOpen) shownOnce = false
         else if (nowPlayingStyle == 2) {
+            snapshotFlow { overlays?.any == true }.first { !it } // a menu or a sheet would go with the header it was opened from
             if (lyrics.data != null) { if (!shownOnce) { shownOnce = true; if (s.panel == null) s.show(Panel.Lyrics) } }
             else if (!lyrics.loading && s.panel == Panel.Lyrics) { s.show(Panel.Lyrics); shownOnce = false }
         }
@@ -430,7 +434,7 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
                 })
                 val here = at.wide || s.panel == null
                 Titles(p, song, Modifier.weight(1f).then(if (here) Modifier else Modifier.clearAndSetSemantics {}), if (large) 25f else 20f, here) { goToArtist(song) }
-                if (here) TitleButtons(p, song, large)
+                if (here && !(at.tight && s.panel != null)) TitleButtons(p, song, large) // no room beside the small cover
             }
             Spacer(Modifier.height(if (at.short) 6.dp else 14.dp))
             Seek(p, song, large) { touch++ }
