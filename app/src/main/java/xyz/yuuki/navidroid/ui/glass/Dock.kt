@@ -170,11 +170,13 @@ fun BoxScope.Dock(
     val pill = with(density) { ((size.width - 2 * SIDE.toPx() - GAP.toPx()) / tabs.size).toDp().coerceIn(77.dp, 112.dp) }
     val step = with(density) { (size.width - 2 * SIDE.toPx() - GAP.toPx() - pill.toPx()) / last }
     val pick by rememberUpdatedState(onTab)
+    val now by rememberUpdatedState(tab)
     val lens = remember(step) {
         val half = with(density) { (4.dp + pill / 2).toPx() }
         LensDrag(
             scope, tab.toFloat(), 0f..last.toFloat(), pressedScale = 80f / 54f, pressedScaleX = 1.18f, onStart = { follow((it.x - half) / step) },
-            onRelease = { target.roundToInt().let { travel(it.toFloat()); pick(it) } }, onMove = { d -> follow(target + d.x / step) },
+            onRelease = { target.roundToInt().let { travel(it.toFloat()); pick(it) } }, onCancel = { travel(now.toFloat()) }, stays = true,
+            onMove = { d -> follow(target + d.x / step) },
         )
     }
     LaunchedEffect(tab, lens) { if (lens.target.roundToInt() != tab) lens.travel(tab.toFloat()) }

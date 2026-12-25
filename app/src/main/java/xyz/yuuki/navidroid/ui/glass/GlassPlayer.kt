@@ -517,10 +517,12 @@ private fun Bar(value: () -> Float, name: String, modifier: Modifier = Modifier,
     }.pointerInput(Unit) {
         awaitEachGesture {
             val d = awaitFirstDown(); d.consume()
-            var x = v(); held = true; hold(true)
+            val was = v(); var x = was; held = true; hold(true)
             var moved = false
             while (true) {
                 val e = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break
+                // The system took the touch away: as it was.
+                if (!e.pressed && e.isConsumed) { change(was); held = false; hold(false); return@awaitEachGesture }
                 if (!e.pressed) break
                 val dx = e.positionChange().x
                 if (dx != 0f) { moved = true; x = (x + (if (rtl) -dx else dx) / size.width).coerceIn(0f, 1f); change(x) }
@@ -552,7 +554,7 @@ private fun Seek(p: PlayerState, song: Song, large: Boolean, onTouch: () -> Unit
     Column {
         Bar(
             ::now, "Position", Modifier.fillMaxWidth(), { "${formatTime((it * length).toLong())} of ${formatTime(length.toLong())}" },
-            onDone = { p.c.seekTo((it * length).toLong()); hand = -1f }, onHold = { onTouch(); if (it) hand = played(pos.value, length) }, thick = if (large) 12f else 7f, onChange = { onTouch(); hand = it },
+            onDone = { p.c.seekTo((it * length).toLong()); hand = -1f }, onHold = { onTouch(); hand = if (it) played(pos.value, length) else -1f }, thick = if (large) 12f else 7f, onChange = { onTouch(); hand = it },
         )
         // Only drawn again when the second changes.
         val second by remember(length, pos) { derivedStateOf { (now() * length).toLong() / 1000 } }

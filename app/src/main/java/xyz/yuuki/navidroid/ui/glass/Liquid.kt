@@ -96,16 +96,19 @@ private suspend inline fun AwaitPointerEventScope.follow(id: PointerId, onMove: 
     while (true) {
         val ev = awaitPointerEvent()
         val c = ev.changes.fastFirstOrNull { it.id == finger } ?: return false
-        if (c.changedToUpIgnoreConsumed()) finger = (ev.changes.fastFirstOrNull { it.pressed } ?: return true).id
+        if (c.changedToUpIgnoreConsumed()) {
+            if (c.isConsumed) return false // the system took the touch away, for a swipe home or back
+            finger = (ev.changes.fastFirstOrNull { it.pressed } ?: return true).id
+        }
         else if (c.previousPosition != c.position) { if (c.isConsumed) return false; onMove(c) }
     }
 }
 
-/** The lens' physics: a value on a firm spring, pressure, a scale per axis, and speed, to squash it when thrown. */
+/** The lens' physics: a value on a firm spring, pressure, a scale per axis, and speed, to squash it when thrown. [stays]: drifting up or down doesn't call it off. */
 class LensDrag(
     private val scope: CoroutineScope, first: Float, private val range: ClosedFloatingPointRange<Float>, private val pressedScale: Float,
     private val onRelease: LensDrag.() -> Unit, private val onStart: LensDrag.(Offset) -> Unit = {}, private val pressedScaleX: Float = pressedScale,
-    private val onCancel: (LensDrag.() -> Unit)? = null, private val onMove: LensDrag.(Offset) -> Unit,
+    private val onCancel: (LensDrag.() -> Unit)? = null, private val stays: Boolean = onCancel == null, private val onMove: LensDrag.(Offset) -> Unit,
 ) {
     private val threshold = (range.endInclusive - range.start) * 0.001f
     private val valueA = Animatable(first, threshold)
@@ -134,9 +137,9 @@ class LensDrag(
             var went = Offset.Zero
             val lifted = follow(first.id) { c ->
                 went += c.positionChange()
-                val along = onCancel == null || abs(went.x) >= abs(went.y)
+                val along = stays || abs(went.x) >= abs(went.y)
                 // Sideways it's taken, so that it doesn't drag the sheet it's on as well. Up or down it's left to the page, to scroll.
-                if (along) c.consume() else if (abs(went.y) > viewConfiguration.touchSlop) { onCancel(); release(); return@awaitEachGesture }
+                if (along) c.consume() else if (abs(went.y) > viewConfiguration.touchSlop) { onCancel?.invoke(this@LensDrag); release(); return@awaitEachGesture }
                 onMove(c.positionChangeIgnoreConsumed())
             }
             if (lifted || onCancel == null) onRelease() else onCancel()

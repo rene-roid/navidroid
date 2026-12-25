@@ -217,7 +217,8 @@ private fun Above(enter: SpringSpec<Float>, exit: SpringSpec<Float>, content: @C
 @Composable
 private fun Scrim(o: Overlay, strength: Float, onTap: () -> Unit) = Box(
     Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (strength * o.shown.value).coerceIn(0f, 1f)) }
-        .pointerInput(o) { detectTapGestures(onPress = { if (!o.leaving) onTap() }) },
+        // On the way up: a swipe back starts with a touch here too, and closing at once would leave it the page to close as well.
+        .pointerInput(o) { detectTapGestures { if (!o.leaving) onTap() } },
 )
 
 /** A pane whose own glass is what the controls on it refract. */
@@ -323,7 +324,7 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
     val dismiss by rememberUpdatedState(onDismiss)
     BackHandler(!o.leaving) { dismiss() }
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
-    BoxWithConstraints(Modifier.fillMaxSize().pointerInput(o) { detectTapGestures(onPress = { if (!o.leaving) dismiss() }) }) {
+    BoxWithConstraints(Modifier.fillMaxSize().pointerInput(o) { detectTapGestures { if (!o.leaving) dismiss() } }) {
         val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val margin = with(density) { 12.dp.toPx() }
         val roof = insets.getTop(density) + margin
@@ -380,7 +381,9 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
                     awaitEachGesture {
                         val d = awaitFirstDown(); d.consume(); menu.mark(menu.at(d.position))
                         while (true) {
-                            val c = awaitPointerEvent().changes.first(); c.consume()
+                            val c = awaitPointerEvent().changes.first()
+                            if (!c.pressed && c.isConsumed) { menu.mark(null); return@awaitEachGesture } // taken away by the system
+                            c.consume()
                             if (!c.pressed) break
                             if (menu.mark(menu.at(c.position)) && haptics.value) h.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         }
