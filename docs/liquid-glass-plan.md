@@ -69,7 +69,7 @@ Three layers, so that no screen is left half in Material and no logic is written
 | Large controls | bigger transport and titles |
 | Home order and hidden sections | same |
 | App icon | same |
-| Aurora | off by default in this style, own switch: when on, the sky is behind the pages in dark mode, with every aurora option |
+| Aurora | off by default in this style, own switch: when on, the sky is behind the pages in dark mode, with every aurora option but the two that take a page's colours: here an album or an artist fills its page with its own |
 | New: Appearance, Glass tint, Living background, Haptics | only here |
 
 ## Decided on the way
@@ -82,6 +82,8 @@ Three layers, so that no screen is left half in Material and no logic is written
 - What moves by itself (bars, headers, aurora, spinners) stops while its page is covered. The dock never shrinks with
   a screen reader on.
 - An overlay has a composition of its own, so that it hears what changes in its caller while it opens.
+- A touch that Android takes away for a swipe home or back leaves everything as it was, so nothing acts on touch down.
+- What a finger can do, a keyboard can too, and closing something open takes it back to where it was.
 
 ## Order
 
