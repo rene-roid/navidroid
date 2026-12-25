@@ -931,7 +931,6 @@ fun NewPlaylist(songs: List<Song> = emptyList(), onDone: (String?) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     fun create() {
         if (name.isBlank() || busy) return
         busy = true
@@ -946,6 +945,7 @@ fun NewPlaylist(songs: List<Song> = emptyList(), onDone: (String?) -> Unit) {
         containerColor = Elevated,
         title = { Text("New playlist") },
         text = {
+            LaunchedEffect(Unit) { focus.requestFocus() }
             OutlinedTextField(
                 name, { name = it; error = null }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, colors = fieldColors,
                 placeholder = { Text("Playlist name") }, isError = error != null, supportingText = error?.let { { Text(it) } },

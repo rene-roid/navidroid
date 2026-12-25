@@ -1,9 +1,12 @@
 package xyz.yuuki.navidroid.ui.glass
 
+import android.annotation.SuppressLint
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -42,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.currentCompositionLocalContext
@@ -59,6 +64,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -68,6 +77,12 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -80,6 +95,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.dialog
@@ -138,16 +154,22 @@ val LocalOverlays = staticCompositionLocalOf<Overlays?> { null }
  * Where menus, dialogs and sheets of Liquid Glass live: above [content] in the same window, because glass can only refract
  * what its own window draws. In Classic it is a plain box and Material's open their own windows as ever.
  */
+@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 fun OverlayHost(content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val overlays = remember(scope) { Overlays(scope) }
     val all = rememberLayerBackdrop()
     val glass = isGlass
+    val input = LocalInputModeManager.current
     CompositionLocalProvider(LocalOverlays provides overlays) {
         Box(propagateMinConstraints = true) {
-            // What's behind something open is not read out.
-            Box((if (glass) Modifier.layerBackdrop(all) else Modifier).then(if (glass && overlays.any) Modifier.clearAndSetSemantics {} else Modifier), propagateMinConstraints = true) { content() }
+            // What's behind something open is not read out, and a keyboard can't go there.
+            Box(
+                if (!glass) Modifier else Modifier.layerBackdrop(all).then(if (overlays.any) Modifier.clearAndSetSemantics {} else Modifier)
+                    .focusProperties { onEnter = { if (overlays.list.any { !it.leaving }) cancelFocusChange() } }.focusGroup(),
+                propagateMinConstraints = true,
+            ) { content() }
             overlays.list.forEachIndexed { i, o ->
                 key(o) {
                     val own = rememberLayerBackdrop()
@@ -157,7 +179,14 @@ fun OverlayHost(content: @Composable () -> Unit) {
                     val behind = key(below.size) { rememberCombinedBackdrop(*below.toTypedArray()) }
                     CompositionLocalProvider(o.locals) {
                         CompositionLocalProvider(LocalOverlays provides overlays) {
-                            Box(Modifier.fillMaxSize().layerBackdrop(own).then(if (i < overlays.list.lastIndex) Modifier.clearAndSetSemantics {} else Modifier)) { o.content(behind) }
+                            val into = remember { FocusRequester() }
+                            // Its own composition, done while laying out and so after its caller's. In the caller's frame but before it, what
+                            // the caller captured could change without this ever hearing: a list that loads just then stayed on its spinner.
+                            BoxWithConstraints(Modifier.fillMaxSize().focusRequester(into).focusGroup().layerBackdrop(own).then(if (i < overlays.list.lastIndex) Modifier.clearAndSetSemantics {} else Modifier)) {
+                                o.content(behind)
+                                // Not by touch: it would open the keyboard on a field.
+                                LaunchedEffect(o) { if (input.inputMode == InputMode.Keyboard) into.requestFocus() }
+                            }
                         }
                     }
                 }
@@ -245,7 +274,15 @@ class MenuState internal constructor(internal val overlay: Overlay) {
         val on = marked === e
         return Modifier.onGloballyPositioned { c -> panel?.takeIf { it.isAttached }?.let { e.bounds = it.localBoundingBoxOf(c, clipBounds = false) } }
             .clip(RoundedCornerShape(22.dp)).background(if (on) p.text.copy(0.12f) else Color.Transparent)
-            .then(if (scrolls) Modifier.tap(enabled = enabled) { if (!overlay.leaving) action() } else Modifier)
+            .then(
+                if (scrolls) Modifier.tap(enabled = enabled) { if (!overlay.leaving) action() }
+                // The panel takes the touches; this is for a keyboard.
+                else Modifier.onFocusChanged { if (it.isFocused) marked = e else if (marked === e) marked = null }.onKeyEvent { k ->
+                    val chooses = enabled && (k.key == Key.Enter || k.key == Key.NumPadEnter || k.key == Key.DirectionCenter || k.key == Key.Spacebar)
+                    if (chooses && k.type == KeyEventType.KeyUp && !overlay.leaving) action()
+                    chooses
+                }.focusable(enabled),
+            )
             .semantics(mergeDescendants = true) { role = Role.Button; if (enabled) onClick { if (!overlay.leaving) action(); true } else disabled() } to on
     }
 }
@@ -280,13 +317,13 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
     val menu = remember(o) { MenuState(o) }
     val dismiss by rememberUpdatedState(onDismiss)
     BackHandler(!o.leaving) { dismiss() }
-    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(o) { detectTapGestures(onPress = { if (!o.leaving) dismiss() }) }) {
         val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val margin = with(density) { 12.dp.toPx() }
         val roof = insets.getTop(density) + margin
         val floor = screen.height - insets.getBottom(density) - margin
-        val width = with(density) { 250.dp.toPx() } * menuScale()
+        val width = minOf(with(density) { 250.dp.toPx() } * menuScale(), screen.width - 2 * margin)
         val gap = with(density) { 14.dp.toPx() }
         // A wide row opens its menu from its end, where its value is.
         val origin = if (preview == null && from.width > with(density) { 130.dp.toPx() }) Rect(Offset(from.right - with(density) { 64.dp.toPx() }, from.center.y - with(density) { 22.dp.toPx() }), Size(with(density) { 52.dp.toPx() }, with(density) { 44.dp.toPx() })) else from
@@ -307,7 +344,7 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
         fun place(natural: Float): Rect {
             val left = (if (rightwards) lifted.right - width else lifted.left).coerceIn(margin, maxOf(margin, screen.width - width - margin))
             val below = if (preview != null) lifted.bottom + gap else lifted.top
-            val height = natural.coerceAtMost(floor - roof)
+            val height = natural.coerceAtMost((floor - roof).coerceAtLeast(0f))
             val up = below + height > floor
             val top = (if (!up) below else if (preview != null) lifted.top - gap - height else lifted.bottom - height).coerceIn(roof, maxOf(roof, floor - height))
             end[0] = left; end[1] = top; end[2] = height; end[3] = if (up) 1f else 0f
@@ -451,7 +488,7 @@ fun GlassDialog(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (
                     alpha = ramp(0f, if (o.leaving) 1f else 0.6f, v); compositingStrategy = CompositingStrategy.ModulateAlpha
                     val e = if (o.leaving) mix(0.97f, 1f, v) else mix(1.14f, 1f, v); scaleX = e; scaleY = e
                 }.glass(behind, RoundedCornerShape(34.dp), tone = panelColor(), lens = 22.dp, exportTo = pane, tint = panelTint)
-                    .pointerInput(Unit) { detectTapGestures { } }.semantics { dialog(); dismiss { dismiss(); true } }
+                    .pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Dialog"; dialog(); dismiss { dismiss(); true } }
                     .widthIn(max = 340.dp).fillMaxWidth().padding(16.dp),
             ) {
                 PaneContent(pane) {
@@ -519,7 +556,7 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
                 .draggable(hand, Orientation.Vertical, enabled = !o.leaving, onDragStopped = { release(it) })
                 .pointerInput(Unit) { detectTapGestures { } }
                 .glass(behind, RoundedCornerShape(34.dp, 34.dp, SCREEN_RADIUS, SCREEN_RADIUS), tone = panelColor(), lens = 22.dp, exportTo = pane, tint = panelTint)
-                .semantics { dialog(); dismiss { dismiss(); true } }
+                .semantics { paneTitle = "Sheet"; dialog(); dismiss { dismiss(); true } }
                 .widthIn(max = 560.dp).fillMaxWidth().nestedScroll(list).windowInsetsPadding(WindowInsets.navigationBars),
         ) {
             Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 14.dp).background(p.text3, Capsule).size(38.dp, 5.dp))
