@@ -104,6 +104,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.semantics.heading
+import xyz.yuuki.navidroid.ui.glass.LocalFront
 import xyz.yuuki.navidroid.ui.glass.readable
 import xyz.yuuki.navidroid.ui.glass.glassText
 import xyz.yuuki.navidroid.ui.glass.behindControls
@@ -832,7 +833,7 @@ private val categories = listOf(
     listOf(
         Category("Appearance", Icons.Rounded.Palette, Purple, Route.Appearance) {
             val ctx = LocalContext.current
-            "${if (isGlass) "Liquid Glass" else "Classic"} • ${themeName()} theme • ${icons[remember { currentIcon(ctx) }].name} icon • Aurora ${onOff(auroraShown)}"
+            "${if (isGlass) "Liquid Glass" else "Classic"} • ${themeName()} theme • ${icons[remember(LocalFront.current) { currentIcon(ctx) }].name} icon • Aurora ${onOff(auroraShown)}"
         },
         Category("Library", Icons.Rounded.LibraryMusic, Color(0xFFF59E0B), Route.HiddenPlaylists) {
             Hidden.playlists.size.let { if (it == 0) "No hidden playlists" else "$it hidden playlists" }
@@ -846,7 +847,7 @@ private val categories = listOf(
         },
         Category("Storage", Icons.Rounded.Storage, Color(0xFFEC4899), Route.Storage) {
             val ctx = LocalContext.current
-            val used by produceState<Long?>(null) { value = withContext(Dispatchers.IO) { storageBytes(ctx).sum() } }
+            val used by produceState<Long?>(null, LocalFront.current) { value = withContext(Dispatchers.IO) { storageBytes(ctx).sum() } }
             used?.let { "${formatBytes(it)} on this phone" } ?: "Counting…"
         },
     ),
@@ -862,13 +863,12 @@ private class Connection(val active: String, val checking: Boolean, val recheck:
 @Composable
 private fun rememberConnection(): Connection {
     val scope = rememberCoroutineScope()
-    var active by remember { mutableStateOf(App.it.api.active) }
+    val active by App.it.api.endpoint.collectAsStateWithLifecycle()
     var checking by remember { mutableStateOf(false) }
     fun recheck() {
         checking = true
         scope.launch {
             App.it.api.pickFastest()
-            active = App.it.api.active
             checking = false
         }
     }
@@ -1010,7 +1010,10 @@ fun SettingsScreen(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     SettingsPage("Settings") {
         item { AccountCard(onLogout, onAddAccount) }
         items(categories) { group ->
-            Section { group.forEach { c -> NavRow(c.title, c.summary(), c.icon, c.tint ?: Sub) { nav.go(c.route) } } }
+            Section {
+                LocalFront.current // Liquid Glass keeps this page under the one a row opens: back in front, it says what changed there
+                group.forEach { c -> NavRow(c.title, c.summary(), c.icon, c.tint ?: Sub) { nav.go(c.route) } }
+            }
         }
     }
 }
@@ -1170,7 +1173,7 @@ fun StorageScreen() {
     val app = App.it
     val scope = rememberCoroutineScope()
     var cleared by remember { mutableIntStateOf(0) }
-    val storage by produceState(listOf(0L, 0L, 0L, 0L), cleared) { value = withContext(Dispatchers.IO) { storageBytes(ctx) } }
+    val storage by produceState(listOf(0L, 0L, 0L, 0L), cleared, LocalFront.current) { value = withContext(Dispatchers.IO) { storageBytes(ctx) } }
     val traffic by produceState<Pair<Long?, Long?>>(null to null) { value = withContext(Dispatchers.IO) { monthTraffic(ctx) } }
     fun clear(action: () -> Unit) {
         scope.launch {
