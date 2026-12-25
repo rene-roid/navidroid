@@ -698,7 +698,8 @@ private fun QueuePanel(p: PlayerState, song: Song, padding: PaddingValues) {
                 Pill(if (p.repeat == Player.REPEAT_MODE_ONE) GlassIcons.RepeatOne else GlassIcons.Repeat, if (p.repeat == Player.REPEAT_MODE_ONE) "Repeat one" else "Repeat", p.repeat != Player.REPEAT_MODE_OFF, Modifier.weight(1f)) { p.cycleRepeat() }
                 Pill(GlassIcons.Endless, "Autoplay", autoplay, Modifier.weight(1f)) { autoplay = !autoplay; prefs.autoplay = autoplay }
             }
-            JamPill(Modifier.padding(top = 14.dp))
+            // Who's in it; starting one has its button below.
+            if (Jam.session.collectAsState().value != null) JamPill(Modifier.padding(top = 14.dp))
         }
         item("head") { QueueHead(ui, song) }
         if (ui.history) {

@@ -47,7 +47,7 @@ Three layers, so that no screen is left half in Material and no logic is written
 
 | Screen | Liquid Glass |
 |---|---|
-| Shell, phone portrait | tabs in one capsule with Search's drop, mini player above, both shrink into a row on scroll |
+| Shell, phone portrait | always four tabs in one capsule (Home, Discover or else Downloads, Library, Search) with Search's drop, mini player above, both shrink into a row on scroll |
 | Shell, landscape and tablet | glass sidebar (rail on phones, labelled with the library on tablets), mini player floating at the bottom, player in two panes |
 | Home | large title with greeting, avatar opens Settings, top picks, Listening now, Home's sections in the chosen order |
 | Discover, More, Stats, Jam, Downloads | page scaffold, rows and cards restyled |

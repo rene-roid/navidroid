@@ -395,6 +395,8 @@ class Prefs(account: String, open: (String) -> SharedPreferences) {
     var active by str("active")
     var username by str("username")
     var token by str("token")
+    /** Whether its server had Discover when last asked. */
+    var discovery by bool("discovery", false)
     var salt by str("salt")
     var streamBitrateWifi by int("streamWifi", 0, device)
     var streamBitrateMobile by int("streamMobile", 192, device)

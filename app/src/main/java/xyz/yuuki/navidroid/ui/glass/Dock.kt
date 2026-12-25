@@ -67,15 +67,23 @@ import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.Song
 import xyz.yuuki.navidroid.ui.Cover
 import xyz.yuuki.navidroid.ui.Likes
+import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.ui.PlayerState
 import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.SaveButton
 
 class Tab(val route: Route, val name: String, val icon: ImageVector)
 
-/** Search goes last: it's the drop that parts from the bar. */
-fun tabs(discovery: Boolean) = listOfNotNull(
-    Tab(Route.Home, "Home", GlassIcons.Home), Tab(Route.Discover, "Discover", GlassIcons.Discover).takeIf { discovery },
+/** Whether the server had Discover the last time it was asked, so that a tab doesn't become another right after opening the app. */
+val hasDiscover = Kept(App.it.prefs.discovery) { App.it.prefs.discovery = it }
+
+/**
+ * Always four in the bar: Discover's place is for Downloads where the server has none. In the sidebar, [wide], Downloads
+ * has its own at the bottom. Search goes last: it's the drop that parts from the bar.
+ */
+fun tabs(wide: Boolean) = listOfNotNull(
+    Tab(Route.Home, "Home", GlassIcons.Home),
+    if (hasDiscover.value) Tab(Route.Discover, "Discover", GlassIcons.Discover) else Tab(Route.Downloads, "Downloads", GlassIcons.Downloaded).takeIf { !wide },
     Tab(Route.Library, "Library", GlassIcons.Library), Tab(Route.Search, "Search", GlassIcons.Search),
 )
 

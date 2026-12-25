@@ -5,11 +5,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Refresh
+import xyz.yuuki.navidroid.ui.glass.hasDiscover
 import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
 import xyz.yuuki.navidroid.ui.glass.Icon
 import xyz.yuuki.navidroid.ui.glass.IconButton
+import xyz.yuuki.navidroid.ui.glass.LocalPalette
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.readable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -122,6 +127,7 @@ fun ObserveDiscovery(nav: Nav) {
             runCatching { supportsDiscovery(api.call("getOpenSubsonicExtensions")) }.getOrDefault(false)
         }
         nav.discovery = enabled
+        hasDiscover.value = enabled
         if (!enabled && nav.stack.first() == Route.Discover) nav.tab(Route.Search)
     }
     LaunchedEffect(nav.discovery, online, lifecycle) {
@@ -137,7 +143,7 @@ fun ObserveDiscovery(nav: Nav) {
     }
 }
 
-private val HoldColor = Color(0xFFFFCF80)
+private val HoldColor @Composable get() = Color(0xFFFFCF80).let { if (isGlass) readable(it, LocalPalette.current.dark) else it }
 
 @Composable
 fun SaveButton(song: Song, size: Dp = 22.dp) {
@@ -145,7 +151,7 @@ fun SaveButton(song: Song, size: Dp = 22.dp) {
     IconButton({ Saves.save(song) }, enabled = state.canSave) {
         when (state) {
             LibraryState.Saving -> CircularProgressIndicator(Modifier.size(size), Ink, 2.dp)
-            LibraryState.Saved -> LikedHeart(Modifier.size(size), state.action)
+            LibraryState.Saved -> if (isGlass) Icon(Icons.Rounded.Favorite, state.action, Modifier.size(size), tint = AccentInk) else LikedHeart(Modifier.size(size), state.action)
             LibraryState.Streaming -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = Ink)
             LibraryState.Held -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = HoldColor)
             LibraryState.Failed -> Icon(Icons.Rounded.Refresh, state.action, Modifier.size(size), tint = MaterialTheme.colorScheme.error)

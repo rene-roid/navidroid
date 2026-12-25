@@ -99,11 +99,12 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
     val stack = rememberPageStack(nav)
     val dock = remember { DockState(scope) }
     val sheet = remember { PlayerSheet(scope, nowPlaying) }
-    val tabs = tabs(nav.discovery)
+    val wide = isWide()
+    val tabs = tabs(wide)
     val root = nav.stack.first()
-    val tab = tabs.indexOfFirst { it.route == root }.coerceAtLeast(0)
+    val tab = tabs.indexOfFirst { it.route == root } // none for Downloads in the sidebar
     var before by remember { mutableStateOf(0) } // the last tab that isn't Search
-    SideEffect { if (tab != tabs.lastIndex) before = tab }
+    SideEffect { if (tab in 0..<tabs.lastIndex) before = tab }
 
     // The player opens and closes by hand; what's remembered follows, and the other way around.
     val opened by rememberUpdatedState(onNowPlaying)
@@ -130,7 +131,6 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
         val size = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val density = LocalDensity.current
         val direction = LocalLayoutDirection.current
-        val wide = isWide()
         val column = wide && isTablet() && maxWidth > maxHeight
         val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
         val below = safe.calculateBottomPadding()
@@ -171,7 +171,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                                 Mini(dock, player, song, place, { sheet.p.value }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
                             }
                         }
-                    } else Dock(dock, tabs, tab, if (tab == tabs.lastIndex) before else tab, size, behind, player, { sheet.p.value }, { away }, ::pick, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
+                    } else Dock(dock, tabs, tab.coerceAtLeast(0), if (tab == tabs.lastIndex) before else tab.coerceAtLeast(0), size, behind, player, { sheet.p.value }, { away }, ::pick, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
                     SelectionBar(Modifier.align(Alignment.BottomCenter).padding(start = edges.start, end = edges.end, bottom = lift).widthIn(max = 560.dp), behind)
                 }
             }
