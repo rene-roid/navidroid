@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -67,6 +68,16 @@ val LocalPage = staticCompositionLocalOf { Page("", Route.Home) }
 
 /** Whether this page is the one in front. The one under it stays composed, for the way back. */
 val LocalFront = compositionLocalOf { true }
+
+/** Whether any of this page is in sight: not while another page, or the player, covers it whole. */
+val LocalSeen = staticCompositionLocalOf<() -> Boolean> { { true } }
+
+/** [LocalSeen], for what never stops moving by itself. */
+@Composable
+fun inSight(): Boolean {
+    val seen = LocalSeen.current
+    return remember(seen) { derivedStateOf(seen) }.value
+}
 
 /**
  * `Nav`'s stack with its transitions. [Nav] is the only truth: this follows it, and animates what changed. [shown] is how
@@ -157,7 +168,7 @@ fun rememberPageStack(nav: Nav): PageStack {
 }
 
 @Composable
-fun StackView(stack: PageStack, active: Boolean, content: @Composable (Route) -> Unit) {
+fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content: @Composable (Route) -> Unit) {
     PredictiveBackHandler(active && stack.canGoBack) { gesture ->
         try {
             var before = 0f
@@ -194,7 +205,8 @@ fun StackView(stack: PageStack, active: Boolean, content: @Composable (Route) ->
                         .draggable(drag, Orientation.Horizontal, enabled = front && n > 1, onDragStopped = { stack.release(-it / width) })
                         .then(if (front) Modifier else Modifier.clearAndSetSemantics {}),
                 ) {
-                    CompositionLocalProvider(LocalPage provides page, LocalFront provides front) { stack.holder.SaveableStateProvider(page.key) { content(page.route) } }
+                    val seen = remember(page) { { !covered() && (stack.shown.value < 1f || stack.pages.lastOrNull() === page) } }
+                    CompositionLocalProvider(LocalPage provides page, LocalFront provides front, LocalSeen provides seen) { stack.holder.SaveableStateProvider(page.key) { content(page.route) } }
                     if (front && n > 1) Box(Modifier.fillMaxHeight().width(18.dp).draggable(drag, Orientation.Horizontal, onDragStopped = { stack.release(-it / width) }))
                 }
             }

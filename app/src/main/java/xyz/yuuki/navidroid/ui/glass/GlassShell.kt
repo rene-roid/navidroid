@@ -46,8 +46,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -158,11 +160,16 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                     val editing = here == Route.Appearance
                     val listening = player != null && (player.isPlaying || player.loading)
                     // Recorded once, and drawn by each page as its own background.
-                    Box(Modifier.fillMaxSize().layerBackdrop(sky)) {
-                        Aurora(player?.song?.coverArt?.takeIf { listening && !editing }, nav.tints[here], nav.arts[here], Modifier.fillMaxSize(), plain = nav.tints[here] ?: HomeTint.takeIf { here == Route.Home })
+                    Box(Modifier.fillMaxSize().alpha(0f).layerBackdrop(sky)) {
+                        Aurora(player?.song?.coverArt?.takeIf { listening && !editing }, nav.tints[here], nav.arts[here], Modifier.fillMaxSize(), plain = nav.tints[here] ?: HomeTint.takeIf { here == Route.Home }, awake = { !sheet.covers })
                     }
                 }
-                Box(Modifier.fillMaxSize().layerBackdrop(behind).nestedScroll(dock.onScroll)) { StackView(stack, active = !sheet.isOpen, page) }
+                Box(Modifier.fillMaxSize().layerBackdrop(behind).nestedScroll(dock.onScroll)) { StackView(stack, active = !sheet.isOpen, covered = { sheet.covers }, page) }
+                // Android's three buttons are drawn on the page itself: it fades out under them.
+                if (below > 30.dp) Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(below + 28.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, if (coloured) Color.Black.copy(0.5f) else base.bg.copy(0.9f)))),
+                )
                 WithPalette(over) {
                     TopBar(stack, behind, edges)
                     val away by animateFloatAsState(if (Selection.active || WindowInsets.isImeVisible && !wide) 1f else 0f, swiftSpring(0.35f, 1f), label = "away")

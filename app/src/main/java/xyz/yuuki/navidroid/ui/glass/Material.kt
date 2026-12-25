@@ -45,6 +45,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -234,10 +235,11 @@ private fun GlassField(
 /** iOS' activity indicator: eight strokes fading in turn. */
 @Composable
 fun Spinner(modifier: Modifier = Modifier, color: Color = LocalPalette.current.text2, size: Dp = 24.dp) {
-    val turn by rememberInfiniteTransition(label = "spinner").animateFloat(0f, 8f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
+    val turn = rememberInfiniteTransition(label = "spinner").animateFloat(0f, 8f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
+    // Drawn again only when a stroke changes.
+    val now by remember(turn) { derivedStateOf { floor(turn.value).toInt() } }
     Box(modifier.progressSemantics().defaultMinSize(size, size).drawBehind {
         val r = this.size.minDimension / 2
-        val now = floor(turn).toInt()
         repeat(8) { i ->
             rotate(i * 45f) { drawLine(color, Offset(center.x, center.y - r * .5f), Offset(center.x, center.y - r * .9f), r * .2f, StrokeCap.Round, alpha = 1f - .8f * ((now - i + 8) % 8) / 7f) }
         }

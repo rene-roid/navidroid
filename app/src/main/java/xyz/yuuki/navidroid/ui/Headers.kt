@@ -7,8 +7,10 @@ import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -76,6 +78,8 @@ import xyz.yuuki.navidroid.paletteColor
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
+import xyz.yuuki.navidroid.ui.glass.LocalSeen
+import xyz.yuuki.navidroid.ui.glass.inSight
 
 // Animated headers for collections and artists, one idea per kind: a genre is a hand of cards, an album a record
 // sliding out of its sleeve, a playlist its cover before a wall of its albums, a mix a cover flow, an artist their releases rolling past.
@@ -104,9 +108,13 @@ private fun rememberLoadable(covers: List<String>): Pair<List<String>, (String) 
 @Composable
 private fun rememberSeconds(): State<Float> {
     val t = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { t.floatValue = (it - start) / 1e9f }
+    val seen = LocalSeen.current
+    LaunchedEffect(seen) {
+        while (true) {
+            snapshotFlow(seen).first { it }
+            val start = withFrameNanos { it } - (t.floatValue * 1e9f).toLong()
+            while (seen()) withFrameNanos { t.floatValue = (it - start) / 1e9f }
+        }
     }
     return t
 }
@@ -136,7 +144,7 @@ fun GenreHeader(name: String, covers: List<String>, modifier: Modifier) = BoxWit
     val band = remember(name, s) {
         measurer.measure(name.uppercase() + "  ", TextStyle(fontSize = (s.value * 0.2f).sp, fontWeight = FontWeight.Black, lineHeight = (s.value * 0.2f).sp))
     }
-    val slide = rememberInfiniteTransition("bands").animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing)), "slide")
+    val slide = if (inSight()) rememberInfiniteTransition("bands").animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing)), "slide") else null
     val stroke = with(LocalDensity.current) { Stroke(1.5.dp.toPx()) }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Brush.linearGradient(listOf(lerp(bg, Color.White, 0.15f), lerp(bg, Color.Black, 0.6f))))
@@ -145,7 +153,8 @@ fun GenreHeader(name: String, covers: List<String>, modifier: Modifier) = BoxWit
         val h = band.size.height * 0.92f
         for (row in 0..(size.height / h).toInt()) {
             val even = row % 2 == 0
-            var x = -w * (if (even) slide.value else 1f - slide.value) - (row % 3) * w / 3
+            val at = slide?.value ?: 0f
+            var x = -w * (if (even) at else 1f - at) - (row % 3) * w / 3
             while (x < size.width) {
                 drawText(band, Color.White, Offset(x, row * h - h * 0.15f), alpha = if (even) 0.1f else 0.28f, drawStyle = if (even) Fill else stroke)
                 x += w

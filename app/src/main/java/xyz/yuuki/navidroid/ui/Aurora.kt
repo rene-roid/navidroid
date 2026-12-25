@@ -23,6 +23,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.withFrameNanos
 import androidx.palette.graphics.Palette
+import kotlinx.coroutines.flow.first
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.ui.glass.isGlass
 import xyz.yuuki.navidroid.Levels
@@ -180,16 +182,16 @@ private fun fromPalette(p: Palette): List<Color>? {
  * so opening an album eases the sky over to it.
  */
 @Composable
-fun Aurora(art: String?, page: Color?, pageArt: String? = null, modifier: Modifier = Modifier, plain: Color? = page) {
+fun Aurora(art: String?, page: Color?, pageArt: String? = null, modifier: Modifier = Modifier, plain: Color? = page, awake: () -> Boolean = { true }) {
     // Liquid Glass only draws it when its own switch is on.
     val on = auroraOn.on || isGlass
     SideEffect { Levels.listening = on && auroraMusic.on }
     // Off, it's the plain background the app had before: the page's colour fading into the dark.
-    if (on) Sky(art, page, pageArt, modifier) else Box(modifier.background(Brush.verticalGradient(0f to (plain ?: Bg), .45f to Bg)))
+    if (on) Sky(art, page, pageArt, modifier, awake) else Box(modifier.background(Brush.verticalGradient(0f to (plain ?: Bg), .45f to Bg)))
 }
 
 @Composable
-private fun Sky(art: String?, page: Color?, pageArt: String?, modifier: Modifier) {
+private fun Sky(art: String?, page: Color?, pageArt: String?, modifier: Modifier, awake: () -> Boolean) {
     val ctx = LocalContext.current
     val pageSpread = page?.takeIf { hsv(it)[1] > .2f }?.let(::spread)
     val followPage = auroraPage.on && auroraMode != 2
@@ -219,17 +221,21 @@ private fun Sky(art: String?, page: Color?, pageArt: String?, modifier: Modifier
         if (still || !(motion || music)) return@LaunchedEffect
         val out = FloatArray(2)
         var last = withFrameNanos { it }
-        while (true) withFrameNanos { now ->
-            val dt = ((now - last) / 1e9f).coerceAtMost(.1f)
-            last = now
-            if (music) Levels.at(now - OUTPUT_LATENCY_NS, out) else out.fill(0f)
-            // Quick to rise, slow to settle; a hit flashes and fades over ~150 ms.
-            level.floatValue += (out[0] - level.floatValue) * (1 - exp(-dt / if (out[0] > level.floatValue) .06f else .4f))
-            kick.floatValue = maxOf(out[1], kick.floatValue * exp(-dt / .15f))
-            // Louder music also moves the curtains faster.
-            if (motion) {
-                phase.floatValue += dt * (1 + 1.2f * level.floatValue)
-                clock.floatValue += dt
+        while (true) {
+            // Out of sight it waits.
+            if (!awake()) { snapshotFlow(awake).first { it }; last = withFrameNanos { it } }
+            withFrameNanos { now ->
+                val dt = ((now - last) / 1e9f).coerceAtMost(.1f)
+                last = now
+                if (music) Levels.at(now - OUTPUT_LATENCY_NS, out) else out.fill(0f)
+                // Quick to rise, slow to settle; a hit flashes and fades over ~150 ms.
+                level.floatValue += (out[0] - level.floatValue) * (1 - exp(-dt / if (out[0] > level.floatValue) .06f else .4f))
+                kick.floatValue = maxOf(out[1], kick.floatValue * exp(-dt / .15f))
+                // Louder music also moves the curtains faster.
+                if (motion) {
+                    phase.floatValue += dt * (1 + 1.2f * level.floatValue)
+                    clock.floatValue += dt
+                }
             }
         }
     }

@@ -45,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,9 +134,9 @@ fun Modifier.pageBackground(color: Color): Modifier {
     return if (sky != null && color == LocalPalette.current.bg) drawBehind { drawLayer(sky.graphicsLayer) } else background(color)
 }
 
-/** [content]'s padding from the page's sides: the usual margin, past the sidebar and the cutout. */
+/** The padding from the page's sides: the usual margin, past the sidebar and the cutout. The library's column, with its negative edges, sits closer. */
 @Composable
-fun Modifier.inPage(start: Dp = MARGIN, end: Dp = MARGIN): Modifier = LocalEdges.current.let { padding(start = it.start + start, end = it.end + end) }
+fun Modifier.inPage(start: Dp = MARGIN, end: Dp = MARGIN): Modifier = LocalEdges.current.let { padding(start = (it.start + start).coerceAtLeast(0.dp), end = (it.end + end).coerceAtLeast(0.dp)) }
 
 /** How many columns of about [each] fit across the page. */
 @Composable
@@ -178,7 +179,7 @@ fun GlassPage(
             snapshotFlow { bounce.offset.y > threshold }.collect { if (it) { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate); refresh() } }
         }
     }
-    Box(Modifier.fillMaxSize().pageBackground(color)) {
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().layerBackdrop(here).pageBackground(color), state,
             PaddingValues(top = if (root) edges.top else edges.top + 52.dp, bottom = edges.bottom), horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
@@ -225,7 +226,7 @@ fun ColourPage(
         page.toTop = { state.animateScrollToItem(0) }
     }
     val accent = LocalPalette.current.accent
-    WithDark(remember(accent) { OnColour.copy(accent = readable(accent, true)) }) {
+    WithDark(remember(accent) { OnColour.copy(accent = readable(accent, true, OVER_COLOUR)) }) {
         Box(Modifier.fillMaxSize().background(color)) {
             LazyColumn(Modifier.fillMaxSize().layerBackdrop(here).background(color), state, PaddingValues(bottom = edges.bottom), flingBehavior = IosFling, overscrollEffect = bounce) {
                 item("head") {
@@ -344,11 +345,13 @@ fun Modifier.pressable(label: String, onHold: (() -> Unit)? = null, holdLabel: S
 /** Bars that dance beside the song that plays. */
 @Composable
 fun Bars(color: Color, modifier: Modifier = Modifier, alive: Boolean) {
-    val t = if (alive) rememberInfiniteTransition(label = "bars").animateFloat(0f, 2 * PI.toFloat(), infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "t") else null
+    val t = if (alive && inSight()) rememberInfiniteTransition(label = "bars").animateFloat(0f, 2 * PI.toFloat(), infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "t") else null
+    // Some 30 steps a second: each one makes the glass above blur the page again.
+    val step by remember(t) { derivedStateOf { t?.let { (it.value * 12).toInt() / 12f } } }
     Canvas(modifier) {
         val w = size.width / 7f
         for (k in 0..3) {
-            val h = size.height * (if (t == null) 0.22f else 0.30f + 0.35f * (1f + sin(t.value * (2 + k % 3) + k * 1.7f)))
+            val h = size.height * (step?.let { 0.30f + 0.35f * (1f + sin(it * (2 + k % 3) + k * 1.7f)) } ?: 0.22f)
             drawRoundRect(color, Offset(k * 2 * w, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
         }
     }
@@ -356,7 +359,7 @@ fun Bars(color: Color, modifier: Modifier = Modifier, alive: Boolean) {
 
 /** The mark of what's picked, over a cover. */
 @Composable
-private fun BoxScope.Picked(on: Boolean, shape: CornerBasedShape) {
+internal fun BoxScope.Picked(on: Boolean, shape: CornerBasedShape) {
     if (!Selection.active) return
     val p = LocalPalette.current
     if (on) Box(Modifier.matchParentSize().clip(shape).background(Color.Black.copy(0.35f)))
