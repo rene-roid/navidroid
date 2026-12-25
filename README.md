@@ -4,7 +4,7 @@
 
 # navidroid
 
-**An Android client for Navidrome, styled after its Spotify-like web UI.**
+**An Android client for Navidrome, in Liquid Glass or styled after its Spotify-like web UI.**
 
 Point it at your [Navidrome](https://www.navidrome.org/) server and get your library, mixes and
 playlists in your pocket, online or off. There's an aurora behind it that moves with the music, and
@@ -123,6 +123,7 @@ radio, put widgets on your home screen, or share a link and let friends pick the
 - 🧩 **Widgets & Shortcuts**: a resizable now-playing widget and a playlist widget, both customizable and working with the app closed; long-press the icon for Liked Songs, a shuffle of your library and Search
 - 🗓 **Queue Controls**: drag songs to reorder them, see what already played, set a sleep timer that fades out, change the speed, and shuffle without the same artist twice in a row
 - 🚗 **Android Auto & Notification**: browse Liked Songs, playlists, mixes and downloads from the car, and like the current song from the notification
+- 💧 **Two Styles**: Liquid Glass (Android 13 and newer) redraws the whole app after iOS 27: panes that refract what's behind them, a dock that shrinks as you scroll, menus that grow out of what you hold and a player that grows out of the mini one, in light and dark. Classic is the app as it was. Pick one in Settings > Appearance; it changes at once
 - 🌌 **Aurora**: an animated night sky behind the app, with drifting and shooting stars. It takes its colours from the song or the page you're on, and its curtains rise and flash with the music, timed to what the speaker is playing
 - 🎞 **Animated Headers**: albums slide their record out of the sleeve, playlists show a drifting wall of covers, mixes show a swipeable cover flow, artists get a photo ring over their releases, and genres fan their covers out like a hand of cards
 - 📱 **Phones & Tablets**: a docked player in landscape, a labelled rail on tablets, a library column beside the page on landscape tablets and a player bar on portrait ones
@@ -172,7 +173,7 @@ streaming its outside songs.
 | Layer | Choice |
 |---|---|
 | Language | Kotlin 2.4 |
-| UI | Jetpack Compose, Material 3, Navigation 3, AGSL shaders (aurora) |
+| UI | Jetpack Compose, Material 3, Navigation 3, AGSL shaders (aurora, glass), Backdrop |
 | Playback | Media3 (ExoPlayer + MediaLibraryService), OkHttp data source |
 | Widgets | Jetpack Glance |
 | Images | Coil 3, Palette |
@@ -236,8 +237,16 @@ navidroid/
 │   │   ├── Stats.kt            # Your stats
 │   │   ├── Levels.kt           # Loudness and beat detection for the aurora
 │   │   └── ui/                 # Screens, headers, player, aurora, settings, theme
+│   │       └── glass/          # Liquid Glass: material, controls, menus and sheets, shell, pages, player
 │   └── test/                   # JUnit tests; the ones on ServerTest run the whole app against a mock server
 ├── design/                     # Landscape and tablet mockups
-├── scripts/                    # check-release-ctors.sh
-└── docs/                       # ROADMAP.md and screenshots
+├── scripts/                    # check-release-ctors.sh, glass-icons.py
+└── docs/                       # ROADMAP.md, how Liquid Glass is built and screenshots
 ```
+
+## Credits
+
+Liquid Glass stands on [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) by Kyant (Apache 2.0), which refracts
+what's behind a pane, and on [ai-usage-companion](https://gitlab.com/896kb/ai-usage-companion) by 896kb (MIT), where the
+feel of its lens and controls comes from. Its icons are [Framework7 Icons](https://github.com/framework7io/framework7-icons)
+(MIT) and its typeface is [Inter](https://rsms.me/inter/) (OFL). Their notices are in [THIRD_PARTY.md](THIRD_PARTY.md).
