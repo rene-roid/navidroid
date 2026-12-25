@@ -172,7 +172,10 @@ fun TextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bool
 @Composable
 fun IconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
     if (!isGlass) return M3IconButton(onClick, modifier, enabled, content = content)
-    Box(modifier.alpha(if (enabled) 1f else .3f).clip(Capsule).clickable(enabled, role = Role.Button, onClick = onClick).defaultMinSize(44.dp, 44.dp), Alignment.Center) { content() }
+    Box(modifier.clip(Capsule).clickable(enabled, role = Role.Button, onClick = onClick).defaultMinSize(44.dp, 44.dp), Alignment.Center) {
+        // As Material does: an icon with a colour of its own, like a saved heart, keeps it.
+        CompositionLocalProvider(LocalContentColor provides LocalContentColor.current.let { if (enabled) it else it.copy(alpha = .3f) }) { content() }
+    }
 }
 
 /** In Liquid Glass, iOS' check on the chosen row and nothing on the others. */
