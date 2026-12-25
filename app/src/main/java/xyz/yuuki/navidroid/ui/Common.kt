@@ -55,6 +55,20 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import xyz.yuuki.navidroid.ui.glass.LocalFront
+import xyz.yuuki.navidroid.ui.glass.Waiting
+import xyz.yuuki.navidroid.ui.glass.Rule
+import xyz.yuuki.navidroid.ui.glass.tap
+import xyz.yuuki.navidroid.ui.glass.Glyph
+import xyz.yuuki.navidroid.ui.glass.glassText
+import xyz.yuuki.navidroid.ui.glass.LocalPalette
+import xyz.yuuki.navidroid.ui.glass.GlassSheet
 import xyz.yuuki.navidroid.ui.glass.AlertDialog
 import xyz.yuuki.navidroid.ui.glass.GlassIcons
 import xyz.yuuki.navidroid.ui.glass.MenuShortcut
@@ -283,7 +297,10 @@ fun <T> rememberLoad(key: String, loader: suspend () -> T): Load<T> {
     var loading by remember(key) { mutableStateOf(true) }
     var tick by remember(key) { mutableIntStateOf(0) }
     val version = versions[key] ?: 0
-    LaunchedEffect(key, tick, version) {
+    // In Liquid Glass a page stays under the one on top of it: back in front it loads again, as one of Classic does.
+    val front = LocalFront.current
+    LaunchedEffect(key, tick, version, front) {
+        if (!front && data != null) return@LaunchedEffect
         loading = true
         // Nothing in memory yet: open from the server's last answers on disk while the fresh ones load.
         if (data == null) try {
@@ -304,7 +321,7 @@ fun <T> rememberLoad(key: String, loader: suspend () -> T): Load<T> {
         }
         loading = false
     }
-    return Load(data, error, loading) { tick++ }
+    return Load(data, error, loading) { loading = true; tick++ }
 }
 
 @Suppress("UNCHECKED_CAST")
