@@ -147,8 +147,10 @@ fun columns(each: Dp): Int {
     return ((LocalConfiguration.current.screenWidthDp.dp - e.start - e.end - MARGIN * 2 + 16.dp) / (each + 16.dp)).toInt().coerceAtLeast(2)
 }
 
-private fun under(state: LazyListState, density: Float, from: Float, to: Float) =
-    if (state.firstVisibleItemIndex > 0) 1f else ramp(from * density, to * density, state.firstVisibleItemScrollOffset.toFloat())
+/** [first] is the title's place in the list: what's before it, gone or not, doesn't count. */
+private fun under(state: LazyListState, density: Float, from: Float, to: Float, first: Int = 0) = state.firstVisibleItemIndex.let {
+    if (it > first) 1f else if (it < first) 0f else ramp(from * density, to * density, state.firstVisibleItemScrollOffset.toFloat())
+}
 
 /**
  * A page: large title that leaves with the content, veil under the bar, bounce at both ends. [title] null: no title of
@@ -168,9 +170,10 @@ fun GlassPage(
     val bounce = remember { IosBounce() }
     val root = page.key.startsWith("0:")
     val h = LocalHapticFeedback.current
+    val first = if (onRefresh != null) 1 else 0
     SideEffect {
         page.title = title.orEmpty()
-        page.under = { if (title == null) 0f else under(state, density, 24f, 40f) }
+        page.under = { if (title == null) 0f else under(state, density, 24f, 40f, first) }
         page.trailing = trailing
         page.toTop = { state.animateScrollToItem(0) }
     }
@@ -197,7 +200,7 @@ fun GlassPage(
             }
             content()
         }
-        Box(Modifier.fillMaxWidth().height(edges.top + 70.dp).softEdge(here, color, edges.top + 44.dp) { under(state, density, if (root) 2f else 30f, if (root) 26f else 54f) })
+        Box(Modifier.fillMaxWidth().height(edges.top + 70.dp).softEdge(here, color, edges.top + 44.dp) { under(state, density, if (root) 2f else 30f, if (root) 26f else 54f, first) })
         over(here)
     }
 }
