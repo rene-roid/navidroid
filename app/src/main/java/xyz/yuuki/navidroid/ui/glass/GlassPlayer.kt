@@ -266,7 +266,7 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
     val song = p.song ?: return
     val edges = LocalEdges.current
     val density = LocalDensity.current
-    val wide = isWide() && size.width > size.height
+    val wide = size.width > maxOf(size.height, with(density) { 560.dp.toPx() }) // half a phone's screen has no room for two panes
     val at = remember(size, density, edges, dock.lift, wide, largeControls) { Places(size, density, edges, dock.lift, wide, largeControls) }
     val mini = LocalPalette.current
     val palette = remember(mini.accent) { Palette(true, readable(mini.accent, true, OVER_COLOUR)) }
@@ -346,6 +346,7 @@ private fun Art(s: PlayerSheet, p: PlayerState, song: Song, at: Places, small: (
         Modifier.size(at.side).graphicsLayer {
             val a = place(); val e = a.width / size.width
             transformOrigin = TransformOrigin(0f, 0f); translationX = a.left; translationY = a.top; scaleX = e; scaleY = e
+            if (at.side < 72.dp) alpha = maxOf(1f - ramp(0.5f, 1f, s.p.value), s.mode.value).coerceIn(0f, 1f) // a stamp over the controls says nothing
             // The record is round; it squares into the cover as it goes to the corner or the mini.
             val round = if (vinyl) ramp(0.5f, 1f, s.p.value) * (1f - s.mode.value.coerceIn(0f, 1f)) else 0f
             shape = RoundedCornerShape(mix(mix(7f, 12f, s.p.value.coerceIn(0f, 1f)).dp.toPx() / e, size.width / 2, round).coerceAtLeast(0f)); clip = true
