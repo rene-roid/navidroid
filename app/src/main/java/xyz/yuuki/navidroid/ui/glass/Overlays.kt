@@ -185,8 +185,9 @@ fun OverlayHost(content: @Composable () -> Unit) {
                             // the caller captured could change without this ever hearing: a list that loads just then stayed on its spinner.
                             BoxWithConstraints(Modifier.fillMaxSize().focusRequester(into).focusGroup().layerBackdrop(own).then(if (i < overlays.list.lastIndex) Modifier.clearAndSetSemantics {} else Modifier)) {
                                 o.content(behind)
-                                // Not by touch: it would open the keyboard on a field.
-                                LaunchedEffect(o) { if (input.inputMode == InputMode.Keyboard) into.requestFocus() }
+                                // From the first key on. Not by touch: it would open the keyboard on a field.
+                                val keys = input.inputMode == InputMode.Keyboard && i == overlays.list.lastIndex
+                                LaunchedEffect(o, keys) { if (keys) into.requestFocus() }
                             }
                         }
                     }
