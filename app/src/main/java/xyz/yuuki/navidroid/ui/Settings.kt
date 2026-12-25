@@ -736,11 +736,15 @@ private fun setLayout(compact: Boolean = compactLists, style: Int = nowPlayingSt
 
 private val rainbow = Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red))
 
-/** A launcher entry in the manifest; Aurora is on unless another was picked. */
+/** A launcher entry in the manifest; the first is on unless another was picked. */
 private class AppIcon(val alias: String, val name: String, val res: Int)
 
 private val icons = listOf(
-    AppIcon("IconAurora", "Aurora", R.mipmap.ic_launcher),
+    AppIcon("IconAurora", "Solstice", R.mipmap.ic_launcher),
+    AppIcon("IconDuet", "Duet", R.mipmap.ic_launcher_duet),
+    AppIcon("IconNote", "Aurora note", R.mipmap.ic_launcher_note),
+    AppIcon("IconVinyl", "Vinyl", R.mipmap.ic_launcher_vinyl),
+    AppIcon("IconSky", "Aurora", R.mipmap.ic_launcher_aurora),
     AppIcon("IconMoonrise", "Moonrise", R.mipmap.ic_launcher_moonrise),
     AppIcon("IconPeaks", "Peaks", R.mipmap.ic_launcher_peaks),
     AppIcon("IconEclipse", "Eclipse", R.mipmap.ic_launcher_eclipse),
@@ -762,7 +766,7 @@ private fun setIcon(ctx: Context, chosen: Int) = icons.indices.sortedBy { it != 
     )
 }
 
-/** Before Aurora was the default, the classic icon was; whoever picked one keeps it instead of getting two. */
+/** Before IconAurora was the default, the classic icon was; whoever picked one keeps it instead of getting two. */
 fun migrateIcon(ctx: Context) {
     if (ctx.packageManager.getComponentEnabledSetting(iconComponent(ctx, 0)) != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) return
     icons.indices.drop(1).firstOrNull { ctx.packageManager.getComponentEnabledSetting(iconComponent(ctx, it)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED }

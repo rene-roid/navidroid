@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable-nodpi/icon_aurora.png" width="128" alt="navidroid" />
+<img src="docs/icon.png" width="128" alt="navidroid" />
 
 # navidroid
 
@@ -135,7 +135,7 @@ radio, put widgets on your home screen, or share a link and let friends pick the
 - 📊 **Your Stats & Sharing**: your top artists, albums, songs, genre and decade, and the time you listened. Share a song, album or playlist as a public link through the server
 - 🎤 **Synced Lyrics**: follow along line by line in the player
 - 👤 **Artist Pages**: albums, singles and EPs, and appearances in their own sections; songs with several artists let you pick which one to open
-- 🎨 **Look & Feel**: seven theme colours, your own, or the colours of your wallpaper; aurora palettes you can mix yourself; compact lists; a Vinyl or lyrics-first player and large controls; choose what Home shows and in which order; four aurora launcher icons plus the classic discs
+- 🎨 **Look & Feel**: seven theme colours, your own, or the colours of your wallpaper; aurora palettes you can mix yourself; compact lists; a Vinyl or lyrics-first player and large controls; choose what Home shows and in which order; ten launcher icons, from glass notes over an aurora to the classic discs
 - 👆 **Gestures & Buttons**: swipe the artwork or mini player to skip, swipe down to close the player; headset buttons play/pause, skip and go back
 - ⏯ **Persistent Queue**: picks up where you left off
 - 📶 **Quality Settings**: separate streaming quality for Wi-Fi and mobile data, ReplayGain, and a monthly data usage readout
