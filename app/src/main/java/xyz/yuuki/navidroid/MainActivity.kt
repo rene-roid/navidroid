@@ -77,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -133,6 +134,7 @@ import xyz.yuuki.navidroid.ui.isWide
 import xyz.yuuki.navidroid.ui.PlayerBar
 import xyz.yuuki.navidroid.ui.glass.GlassShell
 import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.placedWhile
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalConfiguration
 
@@ -280,7 +282,10 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
 
     CompositionLocalProvider(LocalNav provides nav) {
         if (isGlass) return@CompositionLocalProvider Box(Modifier.fillMaxSize()) {
-            Box(if (addingAccount) Modifier.clearAndSetSemantics {} else Modifier) { GlassShell(nowPlaying, { nowPlaying = it }, page) } // covered, so not for TalkBack either
+            val focus = LocalFocusManager.current
+            LaunchedEffect(addingAccount) { if (addingAccount) focus.clearFocus() }
+            // Covered by the login, it's not for TalkBack nor for a keyboard either.
+            Box((if (addingAccount) Modifier.clearAndSetSemantics {} else Modifier).placedWhile { !addingAccount }) { GlassShell(nowPlaying, { nowPlaying = it }, page) }
             if (addingAccount) Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { LoginScreen({ addingAccount = false }) {} }
         }
         // Liquid Glass can have Downloads for a tab; here it's a page over Home.

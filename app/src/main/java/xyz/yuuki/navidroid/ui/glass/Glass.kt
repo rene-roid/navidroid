@@ -33,6 +33,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequesterModifierNode
+import androidx.compose.ui.focus.requestFocus
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -180,15 +182,20 @@ class Press(private val scope: CoroutineScope) {
 @Composable
 fun rememberPress(): Press { val s = rememberCoroutineScope(); return remember(s) { Press(s) } }
 
+/** Goes back to what a keyboard was last on. */
+internal var lastFocus: (() -> Unit)? = null
+
 /** A grey over what's held, unless not [presses], and over what a keyboard is on. */
 private class Mark(private val presses: Boolean) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode, FocusRequesterModifierNode {
         private val a = Animatable(0f)
         private var focused by mutableStateOf(false)
+        private val back = { if (isAttached && currentValueOf(LocalFront)) requestFocus() }
+        override fun onDetach() { if (lastFocus === back) lastFocus = null }
         override fun onAttach() {
             coroutineScope.launch {
                 interactionSource.interactions.collect { i ->
-                    if (i is FocusInteraction) focused = i is FocusInteraction.Focus
+                    if (i is FocusInteraction) { focused = i is FocusInteraction.Focus; if (focused) lastFocus = back }
                     else if (!presses) return@collect
                     else if (i is PressInteraction.Press) launch { a.animateTo(1f, spring(1f, 1500f)) } else if (i is PressInteraction.Release || i is PressInteraction.Cancel) launch { a.animateTo(0f, spring(1f, 300f)) }
                 }
@@ -197,8 +204,8 @@ private class Mark(private val presses: Boolean) : IndicationNodeFactory {
 
         override fun ContentDrawScope.draw() {
             if (a.value > 0f) drawRect(currentValueOf(LocalPalette).text, alpha = 0.10f * a.value)
-            if (focused) drawRoundRect(currentValueOf(LocalPalette).text, alpha = 0.22f, cornerRadius = CornerRadius(minOf(12.dp.toPx(), size.minDimension / 2)))
             drawContent()
+            if (focused) drawRoundRect(currentValueOf(LocalPalette).text, alpha = 0.22f, cornerRadius = CornerRadius(minOf(12.dp.toPx(), size.minDimension / 2)))
         }
     }
     override fun hashCode() = presses.hashCode()

@@ -84,6 +84,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -116,6 +117,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -123,11 +125,13 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
@@ -514,7 +518,7 @@ private fun Bar(value: () -> Float, name: String, modifier: Modifier = Modifier,
     Box(modifier.height(34.dp).semantics {
         contentDescription = name; stateDescription = says(value()); progressBarRangeInfo = ProgressBarRangeInfo(value(), 0f..1f)
         setProgress { change(it); done(it); true }
-    }.pointerInput(Unit) {
+    }.arrows({ (v() + it * 0.02f).coerceIn(0f, 1f).let { to -> change(to); done(to) } }).pointerInput(Unit) {
         awaitEachGesture {
             val d = awaitFirstDown(); d.consume()
             val was = v(); var x = was; held = true; hold(true)
@@ -639,8 +643,13 @@ private fun SyncedLyrics(p: PlayerState, song: Song, lines: List<LyricLine>, mod
     var job by remember { mutableStateOf<Job?>(null) }
     fun comeBack(wait: Long) { job?.cancel(); job = scope.launch { delay(wait); moving = false; animate(manual, 0f, 0f, swiftSpring(0.6f, 0.95f, 0.5f)) { x, _ -> manual = x } } }
     val finger = rememberDraggableState { d -> job?.cancel(); moving = true; manual += d }
+    // By a screen reader or a keyboard, with time to read.
+    fun moveTo(y: Float) { moving = true; manual = y; comeBack(10_000) }
 
-    BoxWithConstraints(modifier.pointerInput(Unit) { detectTapGestures { onTouch() } }.draggable(finger, Orientation.Vertical, onDragStopped = { v ->
+    BoxWithConstraints(modifier.semantics {
+        verticalScrollAxisRange = ScrollAxisRange({ tops[(active + 1).coerceAtLeast(0)] - manual }, { tops.last() })
+        scrollBy { _, y -> moveTo(manual - y); true }
+    }.pointerInput(Unit) { detectTapGestures { onTouch() } }.draggable(finger, Orientation.Vertical, onDragStopped = { v ->
         job?.cancel()
         job = scope.launch {
             withContext(OwnPace) { Animatable(manual).animateDecay(v, exponentialDecay(0.7f)) { manual = value } }
@@ -678,7 +687,7 @@ private fun SyncedLyrics(p: PlayerState, song: Song, lines: List<LyricLine>, mod
                 fun part() = if (to <= from) 1f else ((pos - from) / (to - from).toFloat()).coerceIn(0f, 1.2f)
                 // Before the first line and where it says nothing, three dots count the wait.
                 if (i < 0 || lines[i].text.isBlank()) Dots(layer, ::part, i == active && to - from > 1500)
-                else Line(lines[i].text, i == active, ::part, layer.fillMaxWidth().padding(vertical = 11.dp).tap("Go to: ${lines[i].text}") { onTouch(); if (active != i || moving) p.c.seekTo(lines[i].ms); comeBack(0) }, size)
+                else Line(lines[i].text, i == active, ::part, layer.fillMaxWidth().padding(vertical = 11.dp).onFocusChanged { if (it.isFocused) moveTo(tops[(active + 1).coerceAtLeast(0)] - tops[i + 1]) }.tap("Go to: ${lines[i].text}") { onTouch(); if (active != i || moving) p.c.seekTo(lines[i].ms); comeBack(0) }, size)
             }
         }
     }

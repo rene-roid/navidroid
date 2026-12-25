@@ -6,8 +6,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +38,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -228,15 +237,27 @@ fun GlassSwitch(on: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier 
     val track = rememberLayerBackdrop()
     val sign = if (rtl) -1 else 1
     Box(
-        modifier.alpha(if (enabled) 1f else .4f).size(64.dp, 28.dp).semantics(mergeDescendants = true) {
-            role = Role.Switch; toggleableState = ToggleableState(on)
-            if (label != null) contentDescription = label
-            if (!enabled) disabled() else if (onChange != null) onClick { onChange(!on); true }
-        }.then(if (enabled && onChange != null) a.gestures else Modifier), Alignment.CenterStart,
+        modifier.alpha(if (enabled) 1f else .4f).size(64.dp, 28.dp).semantics { if (label != null) contentDescription = label }.then(
+            // The finger is for the lens, which takes it first: this is for a keyboard and a screen reader.
+            if (onChange != null) Modifier.toggleable(on, null, FocusMark, enabled, Role.Switch, onChange).then(if (enabled) a.gestures else Modifier)
+            else Modifier.semantics { role = Role.Switch; toggleableState = ToggleableState(on) },
+        ), Alignment.CenterStart,
     ) {
         Box(Modifier.layerBackdrop(track).fillMaxSize().clip(Capsule).drawBehind { drawRect(p.fill); drawRect(p.accent, alpha = a.fraction.coerceIn(0f, 1f)) })
         Box(Modifier.padding(horizontal = 2.dp).graphicsLayer { translationX = sign * a.fraction * 20.dp.toPx() }.lensOf(rememberCombinedBackdrop(behindControls(), track), a, Color.White).size(40.dp, 24.dp))
     }
+}
+
+/** For what is dragged sideways: a keyboard's arrows [move] it a step on (1) or back (-1), and let go they're [done]. */
+@Composable
+fun Modifier.arrows(move: (Int) -> Unit, done: () -> Unit = {}): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val on = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
+    return onKeyEvent {
+        if (it.key != Key.DirectionLeft && it.key != Key.DirectionRight) return@onKeyEvent false
+        if (it.type == KeyEventType.KeyDown) move(if (it.key == on) 1 else -1) else done()
+        true
+    }.indication(source, FocusMark).focusable(interactionSource = source)
 }
 
 /** [steps] as in Material: the stops between both ends, 0 for none. */
@@ -260,7 +281,7 @@ fun GlassSlider(
             if (label != null) contentDescription = label
             progressBarRangeInfo = ProgressBarRangeInfo(value, range, steps)
             setProgress { change(it.coerceIn(range)); done?.invoke(); true }
-        }, Alignment.CenterStart,
+        }.arrows({ change((value + it * length / if (steps > 0) steps + 1 else 100).coerceIn(range)) }) { done?.invoke() }, Alignment.CenterStart,
     ) {
         val room by rememberUpdatedState(constraints.maxWidth - with(LocalDensity.current) { 40.dp.toPx() })
         val a = remember {

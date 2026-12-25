@@ -2,6 +2,7 @@ package xyz.yuuki.navidroid.ui.glass
 
 import android.annotation.SuppressLint
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.foundation.background
@@ -167,6 +168,10 @@ fun OverlayHost(content: @Composable () -> Unit) {
     val all = rememberLayerBackdrop()
     val glass = isGlass
     val input = LocalInputModeManager.current
+    val back = LocalOnBackPressedDispatcherOwner.current
+    // A keyboard goes back to where it was.
+    var from by remember { mutableStateOf<(() -> Unit)?>(null) }
+    LaunchedEffect(overlays.any) { if (!overlays.any) { if (input.inputMode == InputMode.Keyboard) from?.invoke(); from = null } }
     CompositionLocalProvider(LocalOverlays provides overlays) {
         Box(propagateMinConstraints = true) {
             // What's behind something open is not read out, and a keyboard can't go there.
@@ -188,11 +193,18 @@ fun OverlayHost(content: @Composable () -> Unit) {
                             var fresh by remember { mutableStateOf(false) } // a key held since before this opened isn't for it
                             // Its own composition, done while laying out and so after its caller's. In the caller's frame but before it, what
                             // the caller captured could change without this ever hearing: a list that loads just then stayed on its spinner.
-                            BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) fresh = true; !fresh }.focusRequester(into).focusGroup().layerBackdrop(own).then(if (i < overlays.list.lastIndex) Modifier.clearAndSetSemantics {} else Modifier)) {
+                            BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) fresh = true; !fresh }
+                                // Escape closes it, as it does Material's.
+                                .onKeyEvent { k -> (k.key == Key.Escape && i == overlays.list.lastIndex).also { if (it && k.type == KeyEventType.KeyUp) back?.onBackPressedDispatcher?.onBackPressed() } }
+                                .focusRequester(into).focusGroup().layerBackdrop(own).then(if (i < overlays.list.lastIndex) Modifier.clearAndSetSemantics {} else Modifier)) {
                                 o.content(behind)
                                 // From the first key on. Not by touch: it would open the keyboard on a field.
                                 val keys = input.inputMode == InputMode.Keyboard && i == overlays.list.lastIndex
-                                LaunchedEffect(o, keys) { if (keys && !into.saveFocusedChild()) into.requestFocus() } // unless a field in it has it
+                                LaunchedEffect(o, keys) {
+                                    if (!keys) return@LaunchedEffect
+                                    if (from == null) from = lastFocus
+                                    if (!into.saveFocusedChild()) into.requestFocus() // unless a field in it has it
+                                }
                             }
                         }
                     }
