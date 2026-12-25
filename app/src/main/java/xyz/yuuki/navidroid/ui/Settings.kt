@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -600,16 +599,16 @@ internal fun IconTile(icon: ImageVector, tint: Color) = if (isGlass) {
 /**
  * Titles wrap rather than cut off, so a large font scale costs height, not words. A row that is a switch or an option says
  * so with [role], and whether it's on with [on]; its control is then only for the eyes and the finger. [ruled]: with
- * Liquid Glass' hairline over it.
+ * Liquid Glass' hairline over it. Not [merged], it's read as part of the row it's in.
  */
 @Composable
 internal fun SettingRow(
     title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, icon: ImageVector? = null, tint: Color = Accent, subtitleLines: Int = Int.MAX_VALUE,
-    color: Color = Color.Unspecified, role: Role = Role.Button, on: Boolean? = null, ruled: Boolean = true, trailing: @Composable () -> Unit = {},
+    color: Color = Color.Unspecified, role: Role = Role.Button, on: Boolean? = null, enabled: Boolean = true, ruled: Boolean = true, merged: Boolean = true, trailing: @Composable () -> Unit = {},
 ) = Row(
     Modifier.fillMaxWidth().then(if (ruled) Modifier.rowRule(if (icon != null) 58.dp else 16.dp) else Modifier)
-        .then(if (onClick != null) Modifier.clickable(role = role, onClick = onClick) else Modifier)
-        .semantics(mergeDescendants = true) { if (on != null) if (role == Role.Switch) toggleableState = ToggleableState(on) else selected = on }
+        .then(if (onClick != null) Modifier.clickable(enabled, role = role, onClick = onClick) else Modifier)
+        .semantics(mergeDescendants = merged) { if (on != null) if (role == Role.Switch) toggleableState = ToggleableState(on) else selected = on }
         .heightIn(min = if (isGlass) 52.dp else 60.dp).padding(horizontal = 16.dp, vertical = if (isGlass) 8.dp else 10.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -1193,7 +1192,7 @@ fun StorageScreen() {
                 fun part(i: Int, title: String, about: String, open: Route, trailing: @Composable () -> Unit) =
                     Row(Modifier.clickable { nav.go(open) }, verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.padding(start = 16.dp).size(10.dp).clip(CircleShape).background(storageColors[i]))
-                        Box(Modifier.weight(1f)) { SettingRow(title, "${formatBytes(storage[i])} • $about", trailing = trailing) }
+                        Box(Modifier.weight(1f)) { SettingRow(title, "${formatBytes(storage[i])} • $about", merged = false, trailing = trailing) }
                     }
                 part(0, "Downloads", "Pinned playlists and albums", Route.Downloads) {
                     TextButton({ nav.go(Route.Downloads) }, flush) { Text("Manage", color = AccentInk) }
@@ -1424,8 +1423,8 @@ private fun ResetButton(show: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun StyleRow(name: String, about: String, picked: Boolean, enabled: Boolean = true, onPick: () -> Unit) =
-    Box(if (enabled) Modifier else Modifier.alpha(.45f).semantics(mergeDescendants = true) { disabled() }) {
-        SettingRow(name, about, onPick.takeIf { enabled }, role = Role.RadioButton, on = picked) { Box(Modifier.clearAndSetSemantics {}) { RadioButton(picked, null) } }
+    Box(if (enabled) Modifier else Modifier.alpha(.45f)) {
+        SettingRow(name, about, onPick, role = Role.RadioButton, on = picked, enabled = enabled) { Box(Modifier.clearAndSetSemantics {}) { RadioButton(picked, null) } }
     }
 
 @Composable
