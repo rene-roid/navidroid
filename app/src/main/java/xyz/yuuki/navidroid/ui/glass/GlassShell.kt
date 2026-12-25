@@ -153,7 +153,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
         val sidebar = if (!wide) 0.dp else sideStart + 12.dp + (if (column) 300.dp else if (isTablet()) 92.dp else 68.dp)
         SideEffect { dock.lift = lift; dock.wide = if (wide) sidebar to sideEnd else null }
         val edges = Edges(
-            top = safe.calculateTopPadding() + if (wide) 12.dp else 6.dp, bottom = lift + (if (wide) WIDE_MINI else DOCK_HEIGHT) + 20.dp,
+            top = safe.calculateTopPadding() + if (wide) 12.dp else 6.dp, bottom = lift + (if (!wide) DOCK_HEIGHT else if (Selection.active) 118.dp else WIDE_MINI) + 20.dp,
             start = if (wide) sidebar else sideStart, end = sideEnd,
         )
 
@@ -197,6 +197,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
         }
         // Nav's pages and not the ones being animated: on the way back those change once the one leaving is gone, when something else may have begun.
         LaunchedEffect(nav.stack.toList()) { Selection.clear(); dock.shrink(false); focus.clearFocus() }
+        LaunchedEffect(Selection.active) { if (Selection.active) focus.clearFocus() } // its bar would be behind the keyboard
         BackHandler(Selection.active && !sheet.isOpen) { Selection.clear() }
     }
 }
