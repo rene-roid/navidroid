@@ -41,7 +41,7 @@ Three layers, so that no screen is left half in Material and no logic is written
 | `GlassShell.kt` | layers, top bar, sidebar on wide screens | Casco |
 | `Page.kt` | page scaffold, sections, carousels, rows, covers | Paginas, Piezas |
 | `GlassPlayer.kt` | player, lyrics, queue | Sonando |
-| `GlassHome.kt`, `GlassSearch.kt`, `GlassLibrary.kt`, `GlassCollection.kt` | pages | Paginas |
+| `GlassHome.kt`, `GlassDiscover.kt`, `GlassSearch.kt`, `GlassLibrary.kt`, `GlassCollection.kt`, `GlassSettings.kt` | pages | Paginas |
 
 ## Screens
 
@@ -49,11 +49,11 @@ Three layers, so that no screen is left half in Material and no logic is written
 |---|---|
 | Shell, phone portrait | always four tabs in one capsule (Home, Discover or else Downloads, Library, Search) with Search's drop, mini player above, both shrink into a row on scroll |
 | Shell, landscape and tablet | glass sidebar (rail on phones, labelled with the library on tablets), mini player floating at the bottom, player in two panes |
-| Home | large title with greeting, avatar opens Settings, top picks, Listening now, Home's sections in the chosen order |
+| Home | large title with greeting, avatar opens Settings, quick picks as tall cards, Listening now, Home's sections in the chosen order |
 | Discover, More, Stats, Jam, Downloads | page scaffold, rows and cards restyled |
 | Search | field that rises into the bar, recents, genres and decades as coloured cards, results by kind |
-| Library | large title, search, chips, sort and layout sheet, list or grid |
-| Album, playlist, mix, genre, decade, liked | full-bleed cover that tints the page, shuffle/play/heart, edit mode |
+| Library | large title, search, filters that stay under the bar, menu for order and layout, list or grid |
+| Album, playlist, mix, genre, decade, liked | full-bleed cover that tints the page (beside the title in landscape), shuffle/play/heart; a playlist is edited in a sheet |
 | Artist | same head, popular, albums, similar |
 | Player | one glass that grows from the mini, one flying cover, lyrics, queue, volume, output |
 | Settings and its pages, login, widget setup | grouped cards, glass switches, sliders, sheets and dialogs |
@@ -71,6 +71,17 @@ Three layers, so that no screen is left half in Material and no logic is written
 | App icon | same |
 | Aurora | off by default in this style, own switch: when on, the sky is behind the pages in dark mode, with every aurora option |
 | New: Appearance, Glass tint, Living background, Haptics | only here |
+
+## Decided on the way
+
+- Logic both styles need left the screens for holders with no drawing in them (`HomeState`, `DiscoverState`, `Hits`,
+  `LibraryRows`, `PlaylistEdit`...). Classic draws from them what it drew before.
+- A page's colour is a cover's, darkened until small white text can be read on it. The accent turns white where it
+  wouldn't stand out from that colour.
+- Glass has a limit to how light (dark mode) or dark (light mode) it gets, whatever is behind it.
+- What moves by itself (bars, headers, aurora, spinners) stops while its page is covered. The dock never shrinks with
+  a screen reader on.
+- An overlay has a composition of its own, so that it hears what changes in its caller while it opens.
 
 ## Order
 
