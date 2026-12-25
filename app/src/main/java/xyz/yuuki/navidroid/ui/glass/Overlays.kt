@@ -334,10 +334,10 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
         val gap = with(density) { 14.dp.toPx() }
         // A wide row opens its menu from its end, where its value is.
         val origin = if (preview == null && from.width > with(density) { 130.dp.toPx() }) Rect(Offset(from.right - with(density) { 64.dp.toPx() }, from.center.y - with(density) { 22.dp.toPx() }), Size(with(density) { 52.dp.toPx() }, with(density) { 44.dp.toPx() })) else from
-        // A card cut by the edge comes whole into the screen as its menu opens.
-        val lifted = if (preview == null) origin else Rect(
-            Offset(origin.left.coerceIn(margin, maxOf(margin, screen.width - margin - origin.width)), origin.top.coerceIn(roof, maxOf(roof, floor - origin.height))), origin.size,
-        )
+        // A card cut by the edge comes whole into the screen as its menu opens, and a row as wide as the screen clears both sides.
+        val lifted = if (preview == null) origin else minOf(origin.width, screen.width - 2 * margin).let { w ->
+            Rect(Offset(origin.left.coerceIn(margin, maxOf(margin, screen.width - margin - w)), origin.top.coerceIn(roof, maxOf(roof, floor - origin.height))), Size(w, origin.height))
+        }
         if (preview != null) {
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (if (p.dark) 0.34f else 0.20f) * o.shown.value.coerceIn(0f, 1f)) })
             Box(
