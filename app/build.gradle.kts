@@ -13,8 +13,8 @@ android {
         applicationId = "xyz.yuuki.navidroid"
         minSdk = 28
         targetSdk = 37
-        versionCode = 7
-        versionName = "1.5.1"
+        versionCode = 8
+        versionName = "1.5.2"
     }
 
     flavorDimensions += "target"
