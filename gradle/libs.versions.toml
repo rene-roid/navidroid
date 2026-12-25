@@ -10,6 +10,8 @@ coil = "3.6.3"
 palette = "1.0.0"
 glance = "1.2.0"
 junit = "4.13.2"
+robolectric = "4.18.1"
+mockwebserver = "4.12.0"
 
 [libraries]
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
@@ -27,6 +29,9 @@ coil-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", versio
 palette = { group = "androidx.palette", name = "palette-ktx", version.ref = "palette" }
 glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+# The okhttp that Coil and Media3 bring along.
+mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "mockwebserver" }
 json = { group = "org.json", name = "json", version = "20250517" }
 
 [plugins]

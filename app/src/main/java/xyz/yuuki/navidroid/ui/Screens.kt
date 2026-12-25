@@ -100,6 +100,7 @@ import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -150,6 +151,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.exoplayer.offline.Download
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -159,6 +161,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import xyz.yuuki.navidroid.Facet
 import xyz.yuuki.navidroid.ALWAYS
 import xyz.yuuki.navidroid.FACETS
@@ -199,7 +202,9 @@ import xyz.yuuki.navidroid.discoverPlaylists
 import xyz.yuuki.navidroid.discoverRadios
 import xyz.yuuki.navidroid.Collection
 import xyz.yuuki.navidroid.Home
+import xyz.yuuki.navidroid.Kept
 import xyz.yuuki.navidroid.Kind
+import xyz.yuuki.navidroid.MissingSongs
 import xyz.yuuki.navidroid.Pin
 import xyz.yuuki.navidroid.Recent
 import xyz.yuuki.navidroid.Song
@@ -261,10 +266,10 @@ suspend fun loadShelves(): List<Section> = coroutineScope {
     listOf(because, unplayed, throwback, jump).mapNotNull { runCatching { it.await() }.getOrNull() }.filter { it.tiles.isNotEmpty() }
 }
 
-/** Pinned collections as tiles, from their saved snapshots, for when the server is unreachable. */
-fun pinnedTiles(pins: List<Pin>) = pins.mapNotNull { p ->
-    offline.snapshot(p.kind, p.id)?.let { Tile(it.kind, it.id, it.title, "${it.songs.size} songs", it.coverArt, it.mix) }
-}
+/** The pinned collections, read off the main thread; [again] has them looked at again, as after a sync. Coming back they are there from the start, or the list would lose its place. */
+@Composable
+fun rememberKept(pins: List<Pin>, again: Any? = null): List<Kept> =
+    produceState(remember { offline.keptSoFar(pins) }, pins, again) { value = withContext(Dispatchers.IO) { offline.kept(pins) } }.value
 
 // ---- home -----------------------------------------------------------------------------------
 
@@ -303,7 +308,7 @@ fun HomeScreen() {
                     }
                 }
             }
-            if (!online || (home.data == null && home.error != null)) item("offline") { OfflineHome(pinnedTiles(pins)) }
+            if (!online || (home.data == null && home.error != null)) item("offline") { OfflineHome(rememberKept(pins).map { it.tile }) }
             if (weekly != null) item("weekly") { WeeklyCard(weekly) }
             home.data?.let { h ->
                 // Only the sections loaded with Home have a page of their own to open.
@@ -786,9 +791,10 @@ fun LibraryScreen(column: Boolean = false) {
     var query by rememberSaveable { mutableStateOf("") }
     fun hit(vararg text: String?) = query.isBlank() || text.any { it?.contains(query.trim(), ignoreCase = true) == true }
     val pins by offline.pins.collectAsStateWithLifecycle()
-    val downloaded = remember(pins) { pinnedTiles(pins) }
+    val kept = rememberKept(pins)
+    val downloaded = kept.map { it.tile }
     // An artist counts as downloaded when one of their albums or mixes is.
-    val pinnedArtists = remember(pins) { pins.mapNotNull { offline.snapshot(it.kind, it.id)?.artistId }.toSet() }
+    val pinnedArtists = remember(kept) { kept.mapNotNull { it.artistId }.toSet() }
     val playlists = rememberLoad("playlists") { api.playlists() }
     var creating by remember { mutableStateOf(false) }
     if (creating) NewPlaylist { id ->
@@ -893,8 +899,11 @@ fun LibraryScreen(column: Boolean = false) {
         val pinnedIds = pins.map { "${it.kind}:${it.id}" }.toSet()
         fun pinned(t: Tile) = if (t.kind == Kind.Artist) t.id in pinnedArtists else "${t.kind}:${t.id}" in pinnedIds
         // Saved items first; the server list is refreshed on every visit, overrides cover the gap.
-        val savedAlbums = starred.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from).filter { Likes.isLiked(it.id, true) }
-        val savedArtists = starred.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from).filter { Likes.isLiked(it.id, true) }
+        val (likedAlbums, likedArtists) = remember(starred.data) {
+            starred.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from) to starred.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from)
+        }
+        val savedAlbums = likedAlbums.filter { Likes.isLiked(it.id, true) }
+        val savedArtists = likedArtists.filter { Likes.isLiked(it.id, true) }
         val savedAlbumIds = savedAlbums.map { it.id }.toSet()
         val savedArtistIds = savedArtists.map { it.id }.toSet()
         fun saved(t: Tile) = when (t.kind) {
@@ -918,7 +927,7 @@ fun LibraryScreen(column: Boolean = false) {
         val chipColors = @Composable { on: Boolean -> if (on) Accent to OnAccent else Tile to Color.White }
         @Composable
         fun LazyItemScope.chip(on: Boolean, label: String, onClick: () -> Unit, content: @Composable () -> Unit) = chipColors(on).let { (bg, fg) ->
-            Surface(onClick, Modifier.animateItem().height(32.dp), shape = RoundedCornerShape(16.dp), color = bg, contentColor = fg) {
+            Surface(on, onClick, Modifier.animateItem().height(32.dp), shape = RoundedCornerShape(16.dp), color = bg, contentColor = fg) {
                 Row(Modifier.padding(horizontal = 12.dp).semantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) { content() }
             }
         }
@@ -930,10 +939,10 @@ fun LibraryScreen(column: Boolean = false) {
                 @Composable
                 fun LazyItemScope.facet(f: Facet) {
                     val on = f in filter.facets
-                    chip(on, f.name, { filter = filter.toggle(f) }) {
+                    val label = when (f) { Facet.ByYou -> "By you"; Facet.ByOthers -> "By others"; else -> f.name }
+                    chip(on, label, { filter = filter.toggle(f) }) {
                         when (f) {
-                            Facet.ByYou -> Text("By you", maxLines = 1, softWrap = false)
-                            Facet.ByOthers -> Text("By others", maxLines = 1, softWrap = false)
+                            Facet.ByYou, Facet.ByOthers -> Text(label, maxLines = 1, softWrap = false)
                             Facet.Saved -> Icon(if (on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, Modifier.size(18.dp))
                             Facet.Downloaded -> Icon(if (on) Icons.Rounded.ArrowCircleDown else Icons.Outlined.ArrowCircleDown, null, Modifier.size(18.dp))
                         }
@@ -1175,7 +1184,7 @@ fun CollectionScreen(kind: Kind, id: String) {
                 }
             }
             if (c == null) item("loading") { if (load.error != null) ErrorText(load.error) else Loading() }
-            if (edit.on) items(edit.rows, key = { "r${it.first}" }) { (n, s) ->
+            if (edit.on) itemsIndexed(edit.rows, key = { _, r -> "r${r.first}" }) { at, (n, s) ->
                 val key = "r$n"
                 val dragging = dragKey == key
                 Row(
@@ -1200,7 +1209,7 @@ fun CollectionScreen(kind: Kind, id: String) {
                                 onDragEnd = { dragKey = null; dragDy = 0f },
                                 onDragCancel = { dragKey = null; dragDy = 0f },
                             )
-                        }.padding(horizontal = 12.dp, vertical = 8.dp).size(28.dp),
+                        }.moves(at, edit.rows.size) { edit.rows.add(it, edit.rows.removeAt(at)) }.padding(horizontal = 12.dp, vertical = 8.dp).size(28.dp),
                         tint = Sub,
                     )
                 }
@@ -1220,9 +1229,17 @@ private class PlaylistEdit {
     var isPublic by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var asking by mutableStateOf(false)
+
+    /** How many songs saving would lose, as the server holds them without listing them; asked about when not 0. */
+    var missing by mutableIntStateOf(0)
     val rows = mutableStateListOf<Pair<Int, Song>>()
 
+    /** The songs when editing began. The page behind may load a newer list meanwhile, which [rows] knows nothing of. */
+    var original = emptyList<Song>()
+        private set
+
     fun start(c: Collection) {
+        original = c.songs
         name = c.title
         comment = c.description.orEmpty()
         isPublic = c.isPublic
@@ -1243,14 +1260,19 @@ private fun EditForm(e: PlaylistEdit, c: Collection) {
         e.busy = false
         toast("Couldn't $what: ${networkReason(t)}")
     }
-    fun save() {
+    fun save(dropMissing: Boolean = false) {
         val d = e.draft()
         if (d.name.isBlank() || e.busy) return
         e.busy = true
         scope.launch {
-            runCatching { api.editPlaylist(c.id, c.songs, d) }
+            runCatching { api.editPlaylist(c.id, e.original, d, dropMissing) }
                 .onSuccess { playlistsChanged(c.id); e.busy = false; e.on = false; toast("Saved") }
-                .onFailure { fail("save", it) }
+                .onFailure {
+                    if (it is MissingSongs) { e.busy = false; e.missing = it.count; return@launch }
+                    // The page behind loads again too, so cancelling shows what the server has now.
+                    playlistsChanged(c.id)
+                    fail("save", it)
+                }
         }
     }
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp, start = 16.dp, end = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1275,9 +1297,22 @@ private fun EditForm(e: PlaylistEdit, c: Collection) {
             TextButton({ e.asking = true }, enabled = !e.busy) { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.weight(1f))
             TextButton({ e.on = false }, enabled = !e.busy) { Text("Cancel", color = Sub) }
-            TextButton(::save, enabled = e.name.isNotBlank() && !e.busy) { Text("Save", color = Accent) }
+            TextButton({ save() }, enabled = e.name.isNotBlank() && !e.busy) { Text("Save", color = Accent) }
         }
     }
+    if (e.missing > 0) AlertDialog(
+        onDismissRequest = { e.missing = 0 },
+        containerColor = Elevated,
+        title = { Text(if (e.missing == 1) "One more song is missing" else "${e.missing} more songs are missing") },
+        text = {
+            Text(
+                if (e.missing == 1) "The server can't find its file right now, so it isn't listed here. Saving takes it out of the playlist for good."
+                else "The server can't find their files right now, so they aren't listed here. Saving takes them out of the playlist for good.",
+            )
+        },
+        confirmButton = { TextButton({ e.missing = 0; save(dropMissing = true) }) { Text("Save anyway", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ e.missing = 0 }) { Text("Cancel", color = Sub) } },
+    )
     if (e.asking) AlertDialog(
         onDismissRequest = { e.asking = false },
         containerColor = Elevated,

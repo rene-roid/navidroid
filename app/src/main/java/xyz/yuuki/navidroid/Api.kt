@@ -16,14 +16,19 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -206,6 +211,8 @@ data class Collection(
     val starred: Boolean = false,
     val isPublic: Boolean = false,
     val smart: Boolean = false,
+    /** Part of it didn't load, so what's missing here may still belong to it. */
+    val partial: Boolean = false,
 ) {
     val duration get() = songs.sumOf { it.duration }
 
@@ -257,8 +264,10 @@ fun splitDuplicates(existing: List<Song>, songs: List<Song>): Pair<List<Song>, L
     return songs.partition { it.id !in ids }
 }
 
-/** [songs]: every song found crediting them, on their releases or anyone else's. */
-data class ArtistPage(val artist: Artist, val albums: List<Album>, val top: List<Song>, val appearsOn: List<Album> = emptyList(), val songs: List<Song> = emptyList()) {
+/** [songs]: every song found crediting them, on their releases or anyone else's. [partial]: looking for those failed. */
+data class ArtistPage(
+    val artist: Artist, val albums: List<Album>, val top: List<Song>, val appearsOn: List<Album> = emptyList(), val songs: List<Song> = emptyList(), val partial: Boolean = false,
+) {
     /** Like the web UI: most artists have no photo, so their most played album stands in. */
     val image get() = albums.maxByOrNull { it.playCount }?.coverArt ?: artist.coverArt
 }
@@ -299,7 +308,14 @@ data class Lyrics(val synced: Boolean, val lines: List<LyricLine>)
 /** An LRC header line like `[ti:Song]` or `[ar:Artist]`, which some servers pass through as if it were lyrics. */
 fun isLrcTag(line: String) = line.trim().matches(Regex("""\[[a-zA-Z#]+:[^\]]*]"""))
 
-class ApiException(message: String) : Exception(message)
+/** The server's answer to what it won't do; [code] is Subsonic's. */
+class ApiException(message: String, private val code: Int = 0) : Exception(message) {
+    /** What was asked for is no longer there, or not for this user, as opposed to something that may pass. */
+    val gone get() = code == 50 || code == 70
+}
+
+/** A playlist can't be saved as edited without losing [count] songs of it that the server has no file for right now. */
+class MissingSongs(val count: Int) : Exception("$count songs are missing on the server")
 
 /** Makes [Api.call] answer only from what is saved on disk, to show a screen before the server answers. */
 class CacheOnly : AbstractCoroutineContextElement(CacheOnly) {
@@ -537,6 +553,23 @@ fun probeAddress(input: String): Pair<String, Probe> {
     return if (second is Probe.Found) plain to second else ep to first
 }
 
+/**
+ * Replaces what this file says, whole or not at all. False when that wasn't possible, as with a full disk: what the app
+ * keeps this way it can fetch or work out again, so it is never worth stopping for.
+ */
+fun File.save(text: String): Boolean = try {
+    val part = File.createTempFile("part", null, parentFile)
+    try {
+        part.writeText(text)
+        part.renameTo(this)
+    } finally {
+        // Gone already when it took this file's place.
+        part.delete()
+    }
+} catch (_: IOException) {
+    false
+}
+
 fun md5(s: String): String = MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
 // ---- client ---------------------------------------------------------------------------------
@@ -550,7 +583,10 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor { keepForm(it) }
         .build()
+    /** Never sends anything twice by itself, as [http] does when a connection it kept turns out to be dead. */
+    private val onceHttp by lazy { http.newBuilder().retryOnConnectionFailure(false).build() }
     private val pingHttp = http.newBuilder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .callTimeout(5, TimeUnit.SECONDS)
@@ -668,21 +704,28 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         } catch (e: IOException) {
             copy?.takeIf { it.exists() }?.readText() ?: throw e
         }
-        val r = JSONObject(body).getJSONObject("subsonic-response")
-        if (r.optString("status") != "ok") throw ApiException(r.optJSONObject("error")?.optString("message") ?: "Server error")
-        if (fresh && copy != null) File.createTempFile("part", null, saved).apply { writeText(body) }.renameTo(copy)
+        val r = envelope(body)
+        if (fresh) copy?.save(body)
         r
+    }
+
+    private fun envelope(body: String): JSONObject {
+        val r = JSONObject(body).getJSONObject("subsonic-response")
+        if (r.optString("status") != "ok") throw r.optJSONObject("error").let { ApiException(it?.optString("message") ?: "Server error", it?.optInt("code") ?: 0) }
+        return r
     }
 
     private suspend fun fetch(method: String, params: List<Pair<String, Any?>>): String {
         // Every endpoint just failed: answer at once so screens fall back to downloads without waiting on timeouts.
         if (System.currentTimeMillis() - lastFailedRace < 15_000) throw IOException("Server unreachable")
         val tried = active
+        // Songs are removed by position: asked twice, when only the first answer got lost, it takes the wrong ones too.
+        val once = params.any { it.first == "songIndexToRemove" }
         val body = try {
-            get(url(method, params))
+            get(url(method, params), if (once) onceHttp else http)
         } catch (e: IOException) {
             val next = pickFastest()
-            if (next == null || next == tried) throw e
+            if (next == null || next == tried || once) throw e
             get(url(method, params))
         }
         online.value = true
@@ -707,9 +750,32 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
 
     fun clearSaved() = saved.listFiles()?.forEach { it.delete() }
 
-    private fun get(url: String): String = http.newCall(Request.Builder().url(url).build()).execute().use {
+    /**
+     * Sent on to another address, such as from http to https, a form arrives there without its contents. So it is sent again,
+     * straight there, unless that is another server, as the login is in it.
+     */
+    private fun keepForm(chain: Interceptor.Chain): Response {
+        val asked = chain.request()
+        val r = chain.proceed(asked)
+        if (asked.method != "POST" || r.request.method == "POST" || r.request.url.host != asked.url.host) return r
+        r.close()
+        return chain.proceed(asked.newBuilder().url(r.request.url).build())
+    }
+
+    /** [url] as it is, or its parameters as a form when it is longer than proxies let through: around 8 KB, some 180 songs. */
+    private fun request(url: String): Request {
+        if (url.length < 6_000) return Request.Builder().url(url).build()
+        val u = url.toHttpUrl()
+        val form = FormBody.Builder().apply { for (i in 0 until u.querySize) add(u.queryParameterName(i), u.queryParameterValue(i).orEmpty()) }.build()
+        return Request.Builder().url(u.newBuilder().query(null).build()).post(form).build()
+    }
+
+    private fun get(url: String, by: OkHttpClient = http): String = by.newCall(request(url)).execute().use {
         if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-        it.body!!.string()
+        val body = it.body!!.string()
+        // A Wi-Fi's sign-in page or a proxy's own error, which come with a 200 too: as good as no answer.
+        if ("subsonic-response" !in body) throw IOException("the address answered, but not as a music server")
+        body
     }
 
     /** For lookups that never change during a session. */
@@ -771,15 +837,15 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
                     call("getSongsByGenre", "genre" to id, "count" to 500).getJSONObject("songsByGenre").list("song").map(Song::from))
                 Kind.ArtistMix, Kind.ArtistRadio -> artist(id).let { p ->
                     val mix = artistMix(kind, id, p.artist.name)
-                    val songs = if (kind == Kind.ArtistMix) artistMixSongs(p) else artistRadio(p, mix.title)
-                    Collection(kind, id, mix.title, mix.description, p.artist.name, p.image, songs, mix, artistId = id)
+                    var partial = p.partial
+                    val songs = if (kind == Kind.ArtistMix) artistMixSongs(p) { partial = true } else artistRadio(p, mix.title) { partial = true }
+                    Collection(kind, id, mix.title, mix.description, p.artist.name, p.image, songs, mix, artistId = id, partial = partial)
                 }
                 Kind.Decade -> decade(id.toInt()).let { albums ->
                     // Newest releases first, until 300 songs are in.
-                    val songs = coroutineScope {
-                        albums.take(40).map { a -> async { runCatching { collection(Kind.Album, a.id).songs }.getOrDefault(emptyList()) } }.awaitAll()
-                    }.flatten().take(300)
-                    Collection(Kind.Decade, id, "${id}s", null, null, albums.firstOrNull()?.coverArt, songs)
+                    var partial = false
+                    val songs = albumSongs(albums.take(40)) { partial = true }.take(300)
+                    Collection(Kind.Decade, id, "${id}s", null, null, albums.firstOrNull()?.coverArt, songs, partial = partial)
                 }
                 Kind.Artist -> error("artists are not collections")
             }
@@ -796,10 +862,11 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         val own = o.list("album").map(Album::from)
         // getArtist only lists albums credited to this artist. Their songs on releases credited to someone
         // else (a duo, a label, a compilation) are found by searching; a release made only of their songs is theirs.
-        val songs = runCatching {
+        val found = runCatching {
             call("search3", "query" to artist.name, "artistCount" to 0, "albumCount" to 0, "songCount" to 500)
                 .optJSONObject("searchResult3")?.list("song")?.filter { it.isBy(id) }
-        }.getOrNull().orEmpty()
+        }
+        val songs = found.getOrNull().orEmpty()
         val known = own.map { it.id }.toSet()
         // ponytail: one getAlbum per extra release, capped at 20; fine for featured artists, not for prolific session players.
         val extra = coroutineScope {
@@ -810,8 +877,13 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         val (theirs, others) = extra.partition { a -> a.list("song").all { it.isBy(id) } }
         ArtistPage(
             artist, (own + theirs.map(Album::from)).sortedByDescending { it.year },
-            top.ifEmpty { songs.map(Song::from).take(10) }, others.map(Album::from).sortedByDescending { it.year }, songs.map(Song::from),
+            top.ifEmpty { songs.map(Song::from).take(10) }, others.map(Album::from).sortedByDescending { it.year }, songs.map(Song::from), partial = found.isFailure,
         )
+    }
+
+    /** The songs of all [albums] in order, going on without those that don't load after telling [missed]. */
+    private suspend fun albumSongs(albums: List<Album>, missed: () -> Unit): List<Song> = coroutineScope {
+        albums.map { a -> async { runCatching { collection(Kind.Album, a.id).songs } } }.awaitAll().flatMap { it.getOrElse { missed(); emptyList() } }
     }
 
     /**
@@ -830,19 +902,17 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         s("artistId") == artistId || optJSONArray("artists").objects().any { it.s("id") == artistId }
 
     /** Their releases in full, newest first, then their songs on anyone else's. */
-    suspend fun artistSongs(page: ArtistPage): List<Song> = coroutineScope {
-        page.albums.map { async { runCatching { collection(Kind.Album, it.id).songs }.getOrDefault(emptyList()) } }.awaitAll().flatten()
-    }.plus(page.songs).distinctBy { it.id }
+    suspend fun artistSongs(page: ArtistPage, missed: () -> Unit = {}): List<Song> = albumSongs(page.albums, missed).plus(page.songs).distinctBy { it.id }
 
     /** "X Mix": every song of theirs, the popular ones first and the rest shuffled anew each day. */
-    private suspend fun artistMixSongs(p: ArtistPage) =
-        (p.top + artistSongs(p).shuffled(Random(p.artist.id.hashCode() * 31L + today()))).distinctBy { it.id }
+    private suspend fun artistMixSongs(p: ArtistPage, missed: () -> Unit) =
+        (p.top + artistSongs(p, missed).shuffled(Random(p.artist.id.hashCode() * 31L + today()))).distinctBy { it.id }
 
     /**
      * "X Radio": one of their songs, then two by artists like them, and so on. Those come from the server's
      * similar-artist data, topped up from the genres they play when it has little or none.
      */
-    private suspend fun artistRadio(p: ArtistPage, title: String) = daily("radio:${p.artist.id}", title) {
+    private suspend fun artistRadio(p: ArtistPage, title: String, missed: () -> Unit) = daily("radio:${p.artist.id}", title) {
         val id = p.artist.id
         fun JSONObject.others(k: String) = optJSONObject(k)?.list("song").orEmpty().filterNot { it.isBy(id) }.map(Song::from)
         val similar = runCatching { call("getSimilarSongs2", "id" to id, "count" to 60).others("similarSongs2") }.getOrDefault(emptyList())
@@ -850,7 +920,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         val alike = if (similar.size >= 30) similar else similar + genres.flatMap { g ->
             runCatching { call("getRandomSongs", "size" to 30, "genre" to g).others("randomSongs") }.getOrDefault(emptyList())
         }
-        interleave((p.top.take(5) + artistSongs(p).shuffled()).distinctBy { it.id }.take(17), alike.distinctBy { it.id }.shuffled().take(33))
+        interleave((p.top.take(5) + artistSongs(p, missed).shuffled()).distinctBy { it.id }.take(17), alike.distinctBy { it.id }.shuffled().take(33))
     }
 
     private fun today() = System.currentTimeMillis() / 86_400_000
@@ -868,7 +938,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         // Not from the first look at saved answers, which only has what happened to be saved.
         if (currentCoroutineContext()[CacheOnly] == null && songs.isNotEmpty()) withContext(Dispatchers.IO) {
             val mix = JSONObject().put("name", title).put("song", JSONArray(songs.map { it.toJson() }))
-            f.writeText(JSONObject().put("subsonic-response", JSONObject().put("status", "ok").put("mix", mix)).toString())
+            f.save(JSONObject().put("subsonic-response", JSONObject().put("status", "ok").put("mix", mix)).toString())
         }
         return songs
     }
@@ -1003,9 +1073,34 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         call("updatePlaylist", "playlistId" to playlistId, *songIds.map { "songIdToAdd" to it }.toTypedArray())
     }
 
-    /** Applies [draft] to playlist [id] the way [editPlan] says; one updatePlaylist call carries the rest. */
-    suspend fun editPlaylist(id: String, original: List<Song>, draft: EditDraft) {
-        val plan = editPlan(original, draft)
+    /**
+     * Applies [draft] to playlist [id] the way [editPlan] says; one updatePlaylist call carries the rest. [original]: its songs when
+     * editing began. Refuses when they have changed on the server since, as this would undo that change or remove other songs.
+     * Throws [MissingSongs] when the server holds songs it doesn't list, unless [dropMissing].
+     */
+    suspend fun editPlaylist(id: String, original: List<Song>, draft: EditDraft, dropMissing: Boolean = false) {
+        val before = original.map { it.id }
+        val wanted = draft.songs.map { it.id }
+        val plan = if (wanted == before) EditPlan(emptyList(), null) else {
+            // Straight from the server: the copy on disk may be the very one that is out of date.
+            suspend fun ask(method: String, vararg params: Pair<String, Any?>) = envelope(withContext(Dispatchers.IO) { fetch(method, params.toList()) })
+            val now = ask("getPlaylist", "id" to id).getJSONObject("playlist").list("entry").map(Song::from)
+            val ids = now.map { it.id }
+            // Navidrome leaves out of a playlist the songs whose file is gone, but still counts them in the list of playlists, and up to 0.64
+            // in the positions as well: taking out the second song shown can take out the first.
+            val held = ask("getPlaylists").optJSONObject("playlists")?.list("playlist").orEmpty().firstOrNull { it.s("id") == id }
+            val missing = (held?.optInt("songCount") ?: 0) - now.size
+            when {
+                // An earlier try got through and only its answer was lost.
+                ids == wanted -> EditPlan(emptyList(), null)
+                ids != before -> throw ApiException("it has changed on the server. Cancel and edit it again")
+                missing <= 0 -> editPlan(now, draft)
+                // Navidrome takes no songs at all for nothing to change.
+                dropMissing && wanted.isEmpty() -> EditPlan((0 until now.size + missing).toList(), null)
+                dropMissing -> EditPlan(emptyList(), wanted)
+                else -> throw MissingSongs(missing)
+            }
+        }
         // createPlaylist with an id replaces that playlist's songs and keeps its name and visibility.
         plan.rewrite?.let { ids -> call("createPlaylist", "playlistId" to id, *ids.map { "songId" to it }.toTypedArray()) }
         call(
@@ -1059,13 +1154,15 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         }
     }
 
-    private suspend fun flushScrobbles() {
+    private val flushing = Mutex()
+
+    // Every race that finds a server ends here, and two at once would count each play twice.
+    private suspend fun flushScrobbles() = flushing.withLock {
         for (entry in prefs.pendingScrobbles) {
-            val (id, time) = entry.split(':')
             try {
-                call("scrobble", "id" to id, "time" to time, "submission" to true)
+                call("scrobble", "id" to entry.substringBeforeLast(':'), "time" to entry.substringAfterLast(':'), "submission" to true)
             } catch (_: IOException) {
-                return
+                return@withLock
             } catch (_: ApiException) {
                 // the song is gone from the server; drop it
             }

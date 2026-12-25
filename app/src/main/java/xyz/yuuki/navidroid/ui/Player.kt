@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -90,6 +91,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,9 +104,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -119,6 +124,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.sp
@@ -131,6 +137,8 @@ import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.Jam
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.Song
 import xyz.yuuki.navidroid.hasNightcoreGenre
@@ -267,10 +275,11 @@ class PlayerState(val c: MediaController) : Player.Listener {
 }
 
 @Composable
-private fun rememberPosition(p: PlayerState, everyMs: Long = 250): Long {
+private fun rememberPosition(p: PlayerState, everyMs: Long = 250): State<Long> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Only while on screen: with the screen off nobody sees it, and the polling would keep waking the phone.
-    val pos by produceState(p.c.currentPosition, p.song?.id) {
+    // Handed on unread: whoever reads it is drawn again every time, and here that would be the whole player.
+    return produceState(p.c.currentPosition, p.song?.id) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 value = p.c.currentPosition
@@ -278,7 +287,6 @@ private fun rememberPosition(p: PlayerState, everyMs: Long = 250): Long {
             }
         }
     }
-    return pos
 }
 
 @Composable
@@ -296,10 +304,11 @@ fun MiniPlayer(p: PlayerState, onOpen: () -> Unit) {
     val color = rememberCoverColor(song.coverArt, Elevated)
     val pos = rememberPosition(p, 500)
     Box(
-        Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(58.dp).clip(RoundedCornerShape(6.dp))
+        Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp))
             .background(color).swipeToSkip(p, song).clickable(onClick = onOpen),
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Taller only for the largest text sizes, whose second line would sit on the progress line.
+        Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(song.coverArt, 120, Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.basicMarquee())
@@ -444,6 +453,12 @@ private class QueueUi(val p: PlayerState, val list: LazyListState) {
         dragged = draggedTo(rows, at, to)
     }
 
+    /** The song at row [from] trades places with the one at [to], without a finger to drag it. */
+    fun step(from: Int, to: Int) {
+        val rows = p.upNext
+        p.move(rows.getOrNull(from) ?: return, rows.getOrNull(to) ?: return, draggedTo(rows, from, to)[to].auto)
+    }
+
     fun drop() {
         val q = p.upNext.firstOrNull { it.index == dragging }
         val moved = dragged?.firstOrNull { it.index == dragging }
@@ -515,7 +530,7 @@ private fun LazyListScope.queue(ui: QueueUi, start: Dp, cover: Dp = 44.dp) {
                 IconButton({ p.c.removeMediaItem(q.index) }) { Icon(Icons.Rounded.Close, "Remove", tint = Sub) }
                 Icon(
                     Icons.Rounded.DragHandle, "Hold and drag to reorder", tint = Sub,
-                    modifier = Modifier.size(40.dp).padding(8.dp).pointerInput(Unit) {
+                    modifier = Modifier.size(40.dp).moves(n, rows.size) { ui.step(n, it) }.padding(8.dp).pointerInput(Unit) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -693,6 +708,13 @@ private fun Modifier.swipeToSkip(p: PlayerState, song: Song): Modifier {
     val dx = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(song.id) { dx.snapTo(0f) }
+    /** Out of the way at [to], then on to the song at [index]. When that's the same one again nothing else brings the cover back. */
+    suspend fun leave(to: Float, index: Int, skip: () -> Unit) {
+        val same = p.c.getMediaItemAt(index).mediaId == p.c.currentMediaItem?.mediaId
+        dx.animateTo(to)
+        skip()
+        if (same) dx.snapTo(0f)
+    }
     return graphicsLayer {
         translationX = dx.value
         alpha = 1f - (abs(dx.value) / size.width).coerceIn(0f, .6f)
@@ -702,8 +724,8 @@ private fun Modifier.swipeToSkip(p: PlayerState, song: Song): Modifier {
                 val w = size.width.toFloat()
                 scope.launch {
                     when {
-                        dx.value < -w / 4 && p.c.hasNextMediaItem() -> { dx.animateTo(-w); p.c.seekToNextMediaItem() }
-                        dx.value > w / 4 && p.c.hasPreviousMediaItem() -> { dx.animateTo(w); p.c.seekToPreviousMediaItem() }
+                        dx.value < -w / 4 && p.c.hasNextMediaItem() -> leave(-w, p.c.nextMediaItemIndex, p.c::seekToNextMediaItem)
+                        dx.value > w / 4 && p.c.hasPreviousMediaItem() -> leave(w, p.c.previousMediaItemIndex, p.c::seekToPreviousMediaItem)
                         else -> dx.animateTo(0f)
                     }
                 }
@@ -771,7 +793,7 @@ fun DockedPlayer(p: PlayerState, modifier: Modifier = Modifier) {
             @Composable
             fun seg(label: String, on: Boolean, onClick: () -> Unit) = Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (on) Color.White.copy(alpha = .14f) else Color.Transparent)
-                    .clickable(onClick = onClick).padding(vertical = if (tablet) 8.dp else 6.dp),
+                    .selectable(on, role = Role.Tab, onClick = onClick).padding(vertical = if (tablet) 8.dp else 6.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.W700, color = if (on) Color.White else Sub) }
             @Composable
@@ -866,21 +888,25 @@ fun PlayerBar(p: PlayerState, onOpen: () -> Unit, modifier: Modifier = Modifier)
     }
 }
 
+/** How much of [dur] ms has gone by at [pos]; none of a song whose length nobody knows yet. */
+fun played(pos: Long, dur: Float) = if (dur > 0) (pos / dur).coerceIn(0f, 1f) else 0f
+
 /** A thin, untouchable progress line along the bottom of the mini player and the bar. */
 @Composable
-private fun Progress(p: PlayerState, song: Song, pos: Long, modifier: Modifier) {
-    val dur = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
-    Box(modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = .25f))) {
-        Box(Modifier.fillMaxWidth((pos / dur).coerceIn(0f, 1f)).height(2.dp).background(Color.White))
-    }
-}
+private fun Progress(p: PlayerState, song: Song, pos: State<Long>, modifier: Modifier) = Box(
+    modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = .25f)).drawBehind {
+        val dur = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
+        val w = size.width * played(pos.value, dur)
+        drawRect(Color.White, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f, 0f), Size(w, size.height))
+    },
+)
 
 @Composable
 private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = Sub, modifier = Modifier.padding(16.dp))
 
 @Composable
-private fun LyricLines(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long, modifier: Modifier, size: TextUnit = 18.sp) {
-    val current = if (l.synced) l.lines.indexOfLast { it.ms <= pos } else -1
+private fun LyricLines(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: State<Long>, modifier: Modifier, size: TextUnit = 18.sp) {
+    val current by remember(l, pos) { derivedStateOf { if (l.synced) l.lines.indexOfLast { it.ms <= pos.value } else -1 } }
     val list = rememberLazyListState()
     LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 1).coerceAtLeast(0)) }
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
@@ -901,11 +927,11 @@ private fun LyricLines(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Seek(p: PlayerState, song: Song, pos: Long, inset: Dp = 16.dp, inline: Boolean = false, large: Boolean = false) {
+private fun Seek(p: PlayerState, song: Song, pos: State<Long>, inset: Dp = 16.dp, inline: Boolean = false, large: Boolean = false) {
     val time = MaterialTheme.typography.run { if (large) titleMedium else labelSmall }
     var dragging by remember { mutableStateOf<Float?>(null) }
     val dur = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
-    val value = dragging ?: (pos / dur).coerceIn(0f, 1f)
+    val value = dragging ?: played(pos.value, dur)
     val slider = @Composable { m: Modifier ->
         Slider(
             value = value,
@@ -981,8 +1007,8 @@ private fun PlayPause(p: PlayerState, size: Dp) = Box(Modifier.size(size).clip(C
 }
 
 @Composable
-private fun LyricsCard(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: Long, color: Color) {
-    val current = if (l.synced) l.lines.indexOfLast { it.ms <= pos } else -1
+private fun LyricsCard(p: PlayerState, l: xyz.yuuki.navidroid.Lyrics, pos: State<Long>, color: Color) {
+    val current by remember(l, pos) { derivedStateOf { if (l.synced) l.lines.indexOfLast { it.ms <= pos.value } else -1 } }
     val list = rememberLazyListState()
     LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 2).coerceAtLeast(0)) }
     Column(

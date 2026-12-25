@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
@@ -75,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.session.MediaController
@@ -187,7 +190,8 @@ class MainActivity : ComponentActivity() {
         if (future != null) return
         val f = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         future = f
-        f.addListener({ player = PlayerState(f.get()) }, mainExecutor)
+        // Cancelled when the activity goes before the service answers, as when the phone turns dark mode on while the app opens.
+        f.addListener({ runCatching { f.get() }.onSuccess { player = PlayerState(it) }.onFailure { Log.w("navidroid", "no player", it) } }, mainExecutor)
     }
 
     private fun logout() {
@@ -209,6 +213,7 @@ class MainActivity : ComponentActivity() {
         prefs.discoveryHistory = emptyList()
         forgetAccount()
         app.dir("queue.json").delete()
+        app.dir("queue_place.json").delete()
         app.api.clearSaved()
         if (left.list.isNotEmpty()) return app.restartAs(left)
         app.accounts = left
@@ -382,7 +387,7 @@ private fun RailItem(label: String, icon: ImageVector, selected: Boolean, onClic
     val tint = if (selected) Color.White else Sub
     val pill = if (selected) Color.White.copy(alpha = .16f) else Color.Transparent
     if (isTablet()) Column(
-        Modifier.width(76.dp).clickable(remember { MutableInteractionSource() }, null, onClick = onClick).padding(vertical = 4.dp),
+        Modifier.width(76.dp).selectable(selected, remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(56.dp, 32.dp).clip(RoundedCornerShape(16.dp)).background(pill), contentAlignment = Alignment.Center) {
@@ -390,7 +395,7 @@ private fun RailItem(label: String, icon: ImageVector, selected: Boolean, onClic
         }
         Text(label, style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
     } else Box(
-        Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(pill).clickable(onClick = onClick),
+        Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(pill).selectable(selected, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, label, Modifier.size(26.dp), tint = tint)
@@ -400,7 +405,7 @@ private fun RailItem(label: String, icon: ImageVector, selected: Boolean, onClic
 /** Home and Search above the library column of a landscape tablet. */
 @Composable
 private fun ColumnItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp),
+    Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).selectable(selected, role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     val tint = if (selected) Color.White else Sub
@@ -411,10 +416,10 @@ private fun ColumnItem(label: String, icon: ImageVector, selected: Boolean, onCl
 
 @Composable
 private fun TabItem(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
-    modifier.heightIn(min = 60.dp).clickable(remember { MutableInteractionSource() }, null, onClick = onClick).padding(top = 8.dp),
+    modifier.heightIn(min = 60.dp).selectable(selected, remember { MutableInteractionSource() }, null, role = Role.Tab, onClick = onClick).padding(top = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     val tint = if (selected) Color.White else Sub
-    Icon(icon, label, Modifier.size(26.dp), tint = tint)
+    Icon(icon, null, Modifier.size(26.dp), tint = tint)
     Text(label, style = MaterialTheme.typography.labelSmall, color = tint, textAlign = TextAlign.Center)
 }

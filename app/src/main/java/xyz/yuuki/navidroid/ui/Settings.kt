@@ -1107,7 +1107,7 @@ fun DownloadsScreen() {
     }
     val done = states.count { it.value == Download.STATE_COMPLETED }
     val failed = states.count { it.value == Download.STATE_FAILED }
-    val tiles = remember(pins, states.size) { pinnedTiles(pins) }
+    val kept = rememberKept(pins, states.size to syncing)
 
     LazyColumn(Modifier.fillMaxSize()) {
         item { BackTitle("Downloads") }
@@ -1149,13 +1149,13 @@ fun DownloadsScreen() {
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
-        if (tiles.isEmpty()) item {
+        if (pins.isEmpty()) item {
             Text("Nothing yet. Tap the download button on any playlist or album.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
         }
-        items(tiles, key = { "${it.kind}:${it.id}" }) { t ->
-            val c = offline.snapshot(t.kind, t.id)
-            val total = c?.songs?.size ?: 0
-            val have = c?.songs?.count { states[it.id] == Download.STATE_COMPLETED } ?: 0
+        items(kept, key = { "${it.tile.kind}:${it.tile.id}" }) { k ->
+            val t = k.tile
+            val total = k.songs.size
+            val have = k.songs.count { states[it] == Download.STATE_COMPLETED }
             Row(Modifier.fillMaxWidth().clickable { nav.open(t) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(56.dp), 120)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -1185,7 +1185,7 @@ fun DownloadsScreen() {
                 }
             }
         }
-        if (tiles.isNotEmpty()) item {
+        if (pins.isNotEmpty()) item {
             HorizontalDivider(Modifier.padding(top = 24.dp), color = Elevated)
             TextButton({ confirmClear = true }, Modifier.padding(8.dp)) { Text("Remove all downloads", color = Color(0xFFF15E6C)) }
         }

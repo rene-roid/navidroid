@@ -109,6 +109,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
@@ -669,7 +672,7 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
         App.it.offline.states.map { it[song.id] == androidx.media3.exoplayer.offline.Download.STATE_COMPLETED }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(App.it.offline.isDownloaded(song.id))
     SwipeActions(
-        Icons.AutoMirrored.Rounded.PlaylistPlay to "Play next", Icons.AutoMirrored.Rounded.QueueMusic to "Add to queue",
+        Icons.AutoMirrored.Rounded.PlaylistPlay, Icons.AutoMirrored.Rounded.QueueMusic,
         onRight = { player?.playNext(listOf(song)); toast("Playing next") },
         onLeft = { player?.enqueue(listOf(song)); toast("Added to queue") },
     ) { Row(
@@ -697,12 +700,20 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
     } }
 }
 
+/** For who can't drag the handle of row [at] of [size]: a screen reader offers these on it instead. */
+fun Modifier.moves(at: Int, size: Int, to: (Int) -> Unit) = semantics {
+    customActions = listOfNotNull(
+        if (at > 0) CustomAccessibilityAction("Move up") { to(at - 1); true } else null,
+        if (at < size - 1) CustomAccessibilityAction("Move down") { to(at + 1); true } else null,
+    )
+}
+
 /**
  * A row that follows the finger sideways and always slides back. Let go past a quarter of its width and it does
  * [onRight] or [onLeft]; the icon of that side ([right], [left]) shows how close it is, with a tick when it arms.
  */
 @Composable
-private fun SwipeActions(right: Pair<ImageVector, String>, left: Pair<ImageVector, String>, onRight: () -> Unit, onLeft: () -> Unit, content: @Composable () -> Unit) {
+private fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> Unit, onLeft: () -> Unit, content: @Composable () -> Unit) {
     val dx = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -728,8 +739,9 @@ private fun SwipeActions(right: Pair<ImageVector, String>, left: Pair<ImageVecto
         },
     ) {
         @Composable
-        fun side(icon: Pair<ImageVector, String>, at: Alignment, sign: Float) = Icon(
-            icon.first, icon.second,
+        fun side(icon: ImageVector, at: Alignment, sign: Float) = Icon(
+            // Unnamed, as it would be read out on every row; the row's menu has both actions.
+            icon, null,
             Modifier.align(at).padding(horizontal = 20.dp).graphicsLayer { alpha = (sign * dx.value / 96.dp.toPx()).coerceIn(0f, 1f) },
             tint = Accent,
         )

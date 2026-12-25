@@ -46,6 +46,10 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // Robolectric reads the app's own manifest and resources.
+        unitTests.isIncludeAndroidResources = true
+    }
     lint {
         // Media3's offline/cache APIs are all marked unstable; we use them deliberately.
         disable += "UnsafeOptInUsageError"
@@ -70,4 +74,7 @@ dependencies {
     testImplementation(libs.junit)
     // Android's org.json is a stub in local unit tests; the real one runs the parsers.
     testImplementation(libs.json)
+    // The app itself against a server that misbehaves on cue: downloads, saved answers and what plays when the network goes.
+    testImplementation(libs.robolectric)
+    testImplementation(libs.mockwebserver)
 }

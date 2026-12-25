@@ -1,0 +1,103 @@
+package xyz.yuuki.navidroid
+
+import android.content.Intent
+import androidx.media3.common.Player
+import okhttp3.mockwebserver.MockResponse
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import java.util.concurrent.CopyOnWriteArrayList
+
+class PlaybackTest : ServerTest() {
+    private var service: ServiceController<PlaybackService>? = null
+    private val saved get() = app.dir("queue.json")
+
+    /** The service as Android starts it, with whatever queue the last one left. */
+    private fun start(): Player {
+        service = Robolectric.buildService(PlaybackService::class.java).create()
+        return Jam.player!!
+    }
+
+    private fun leaveQueue(vararg ids: String, rest: String = "") = saved.writeText("""{"items":[${ids.joinToString { songJson(it) }}],"index":1,"position":5000$rest}""")
+
+    @After
+    fun stop() {
+        service?.destroy()
+    }
+
+    @Test
+    fun aRestoredSongThatFailsToLoadStaysPaused() {
+        on("stream") { MockResponse().setResponseCode(503) }
+        leaveQueue("1", "2")
+        val player = start()
+        until("the song to fail") { player.playerError != null }
+        until("a second try") { player.playerError == null }
+        assertFalse("music started by itself", player.playWhenReady)
+    }
+
+    @Test
+    fun aQueueThatCannotBeSavedDoesNotCloseTheApp() {
+        val crashes = CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crashes += e }
+        try {
+            // A file that is a folder refuses writes like a full disk does.
+            saved.mkdirs()
+            val player = start()
+            Thread.sleep(100)
+            until("it to be ready") { true }
+            player.setMediaItem(song("1").toMediaItem())
+            until("it to be saved") { true }
+            Thread.sleep(300)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList<Throwable>(), crashes)
+    }
+
+    @Test
+    fun aServiceThatEndsBeforeTheQueueIsBackKeepsIt() {
+        leaveQueue("1", "2")
+        // Whether it was lost came down to which of two threads was faster.
+        repeat(10) {
+            start()
+            service!!.destroy()
+            service = null
+            until("everything to settle") { true }
+            Thread.sleep(50)
+        }
+        val player = start()
+        until("the queue to come back") { player.mediaItemCount == 2 }
+        assertEquals(1, player.currentMediaItemIndex)
+        assertEquals(5000, player.currentPosition)
+    }
+
+    @Test
+    fun whereItWasSurvivesTheServiceEnding() {
+        leaveQueue("1", "2", "3")
+        val player = start()
+        until("the queue to come back") { player.mediaItemCount == 3 }
+        player.seekTo(2, 42_000)
+        service!!.destroy()
+        service = null
+        until("everything to settle") { true }
+        Thread.sleep(300)
+        val again = start()
+        until("the queue to come back") { again.mediaItemCount == 3 }
+        assertEquals(2 to 42_000L, again.currentMediaItemIndex to again.currentPosition)
+    }
+
+    @Test
+    fun playOnTheWidgetWithNothingToPlayLeavesTheAppRunning() {
+        val press = Intent(app, PlaybackService::class.java).putExtra(EXTRA_PLAY, true)
+        service = Robolectric.buildService(PlaybackService::class.java, press).create().startCommand(0, 1)
+        // What Android waits 30 seconds for before it closes the app.
+        until("the notification to come and go") { shadowOf(service!!.get()).isForegroundStopped }
+        assertTrue(shadowOf(service!!.get()).isStoppedBySelf)
+    }
+}

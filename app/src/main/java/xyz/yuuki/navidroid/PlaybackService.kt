@@ -5,13 +5,19 @@ import android.graphics.Bitmap
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.LruCache
 import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.IntentCompat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -19,6 +25,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSourceBitmapLoader
@@ -33,6 +40,7 @@ import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
@@ -68,13 +76,12 @@ import xyz.yuuki.navidroid.ui.Likes
 import xyz.yuuki.navidroid.ui.Saves
 import xyz.yuuki.navidroid.ui.action
 import xyz.yuuki.navidroid.ui.coverRequest
+import xyz.yuuki.navidroid.ui.toast
 import java.io.IOException
 import kotlin.random.Random
 
 /** [auto]: the song this one was picked to follow, when the app queued it (radio, autoplay) and not the user. [jam]: the Jam guest who added it. */
 fun Song.toMediaItem(auto: String? = null, jam: String? = null): MediaItem {
-    val app = App.it
-    val art = coverArt?.let { id -> app.offline.coverFile(id).takeIf { it.exists() }?.let(Uri::fromFile) ?: Uri.parse(app.api.coverUrl(id, 600)) }
     return MediaItem.Builder()
         .setMediaId(id)
         .setUri(songUri(id, external = isExternal))
@@ -87,7 +94,7 @@ fun Song.toMediaItem(auto: String? = null, jam: String? = null): MediaItem {
                 .setDisplayTitle(title)
                 .setSubtitle(artist)
                 .setAlbumTitle(album)
-                .setArtworkUri(art)
+                .setArtworkUri(coverArt?.let(CoverProvider::uri))
                 .setDurationMs(duration * 1000L)
                 .setIsPlayable(true)
                 .setIsBrowsable(false)
@@ -97,7 +104,14 @@ fun Song.toMediaItem(auto: String? = null, jam: String? = null): MediaItem {
         .build()
 }
 
-val MediaItem.song: Song? get() = mediaMetadata.extras?.getString("song")?.let { Song.from(JSONObject(it)) }
+/** The songs read last, by their JSON: every skip goes through up to 400 around the current one, in the player, the queue and the widget. */
+private val songs by lazy { LruCache<String, Song>(500) }
+
+/** Null as well for what another app sent in that isn't a song. */
+val MediaItem.song: Song?
+    get() = mediaMetadata.extras?.getString("song")?.let { json ->
+        songs[json] ?: runCatching { Song.from(JSONObject(json)) }.getOrNull()?.also { songs.put(json, it) }
+    }
 val MediaItem.auto: String? get() = mediaMetadata.extras?.getString("auto")
 val MediaItem.jam: String? get() = mediaMetadata.extras?.getString("jam")
 
@@ -189,7 +203,13 @@ class PlaybackService : MediaLibraryService() {
     private var fade = 1f
     private val heartSong = mutableStateOf<Song?>(null)
     private val scope = MainScope()
+    /** The songs queued, written again only when they change. */
     private val queueFile by lazy { App.it.dir("queue.json") }
+
+    /** Which one was playing and where, written every few seconds; "queue" names the [queueFile] it is about. */
+    private val placeFile by lazy { App.it.dir("queue_place.json") }
+    @Volatile private var queueChanged = false
+    private var queueId = 0L
     private val buttons = Handler(Looper.getMainLooper())
     private var presses = 0
     private var restoring: Job? = null
@@ -230,6 +250,10 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             private var retries = 0
 
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) queueChanged = true
+            }
+
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 retries = 0
                 saveQueue(player)
@@ -264,8 +288,8 @@ class PlaybackService : MediaLibraryService() {
                     val failed = player.currentMediaItem
                     app.api.pickFastest()
                     if (player.currentMediaItem != failed || player.playerError == null) return@launch
+                    // Goes on playing by itself if it was; a paused song, like the one restored at launch, stays paused.
                     player.prepare()
-                    player.play()
                 }
             }
         })
@@ -292,9 +316,11 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(
             this, player,
             object : MediaLibrarySession.Callback {
+                // Any app may connect, like a car or a watch does. Rearranging the queue is only for the app's own screens.
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo) =
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).setAvailableSessionCommands(
-                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE).add(Playback.MOVE).add(Playback.ADD).add(Playback.CLEAR).build(),
+                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(Playback.LIKE)
+                            .apply { if (controller.uid == Process.myUid()) add(Playback.MOVE).add(Playback.ADD).add(Playback.CLEAR) }.build(),
                     ).build()
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
@@ -412,7 +438,7 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             while (isActive) {
                 delay(15_000)
-                if (player.isPlaying) saveQueue(player)
+                if (player.isPlaying || queueChanged) saveQueue(player)
             }
         }
     }
@@ -444,7 +470,8 @@ class PlaybackService : MediaLibraryService() {
                 }
                 fade = sleepFade(left)
                 setVolume()
-                delay(if (left > SLEEP_FADE_MS + 1_000) 1_000 else 50)
+                // Small steps only to fade: paused near the end of a song, this would go on all night.
+                delay(if (left > SLEEP_FADE_MS + 1_000 || !player.isPlaying) 1_000 else 50)
             }
             Playback.sleep.value = null
         } finally {
@@ -496,9 +523,24 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             restoring?.join()
             super.onStartCommand(intent, flags, startId)
-            if (intent?.getBooleanExtra(EXTRA_PLAY, false) == true) Util.handlePlayButtonAction(session?.player)
+            if (intent?.getBooleanExtra(EXTRA_PLAY, false) == true) {
+                Util.handlePlayButtonAction(session?.player)
+                if (session?.player?.run { playWhenReady && (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) } != true) playedNothing()
+            }
         }
         return START_STICKY
+    }
+
+    /** Started to play with nothing in the queue. Android closes an app that never shows the notification such a start is for, so it comes and goes. */
+    private fun playedNothing() {
+        val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+        NotificationManagerCompat.from(this).createNotificationChannel(
+            NotificationChannelCompat.Builder(channel, NotificationManagerCompat.IMPORTANCE_LOW).setName(getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID)).build(),
+        )
+        startForeground(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, NotificationCompat.Builder(this, channel).setSmallIcon(R.drawable.ic_play_label).build())
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        if (session?.player?.mediaItemCount == 0) toast("Nothing to play")
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -517,10 +559,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun saveQueue(player: Player) {
-        val items = JSONArray()
-        for (i in 0 until player.mediaItemCount) player.getMediaItemAt(i).run { song?.let { items.put(it.toJson().put("auto", auto).put("jam", jam)) } }
-        val json = JSONObject()
-            .put("items", items)
+        // Nothing to say before the last queue is back, and saying so would lose it.
+        if (restoring?.isCompleted != true) return
+        val items = if (queueChanged) List(player.mediaItemCount, player::getMediaItemAt) else null
+        queueChanged = false
+        if (items != null) queueId = System.currentTimeMillis()
+        val place = JSONObject()
+            .put("queue", queueId)
             .put("index", player.currentMediaItemIndex)
             .put("position", player.currentPosition)
             .put("shuffle", player.shuffleModeEnabled)
@@ -528,14 +573,27 @@ class PlaybackService : MediaLibraryService() {
             .put("mode", autoplay.policy.mode.name)
             .put("nightcoreOnly", autoplay.policy.nightcoreOnly)
             .put("from", player.playlistMetadata.title?.toString())
-            .toString()
-        scope.launch(Dispatchers.IO) { queueFile.writeText(json) }
+        // Not in the service's own scope, which ends right behind the last of these.
+        App.it.scope.launch(writer) {
+            if (items != null) {
+                val songs = JSONArray()
+                for (i in items) i.song?.let { songs.put(it.toJson().put("auto", i.auto).put("jam", i.jam)) }
+                // The place goes in too, for when the other file is lost or an older version of the app reads this one.
+                if (!queueFile.save(JSONObject(place.toString()).put("items", songs).toString())) queueChanged = true
+            }
+            placeFile.save(place.toString())
+        }
     }
 
     private fun restoreQueue(player: Player) =
         scope.launch {
-            val o = withContext(Dispatchers.IO) { runCatching { JSONObject(queueFile.readText()) }.getOrNull() } ?: return@launch
-            val songs = o.getJSONArray("items").objects().map { Song.from(it).toMediaItem(it.s("auto"), it.s("jam")) }
+            val (o, songs) = withContext(writer) {
+                runCatching {
+                    val queue = JSONObject(queueFile.readText())
+                    val place = runCatching { JSONObject(placeFile.readText()) }.getOrNull()?.takeIf { it.optLong("queue") == queue.optLong("queue") }
+                    (place ?: queue) to queue.getJSONArray("items").objects().map { Song.from(it).toMediaItem(it.s("auto"), it.s("jam")) }
+                }.getOrNull()
+            } ?: return@launch
             if (songs.isEmpty() || player.mediaItemCount > 0) return@launch
             val index = o.optInt("index").coerceIn(0, songs.lastIndex)
             player.playlistMetadata = MediaMetadata.Builder().setTitle(o.s("from")).build()
@@ -544,13 +602,18 @@ class PlaybackService : MediaLibraryService() {
             player.shuffleModeEnabled = o.optBoolean("shuffle")
             player.repeatMode = o.optInt("repeat")
             if (player.currentMediaItem?.song?.isExternal != true) player.prepare()
+            queueId = o.optLong("queue")
+            // One saved before queues had a name gets written again with one.
+            queueChanged = queueId == 0L
         }
+
+    companion object {
+        /** One at a time and in order, across a service that ends and the one that follows it. */
+        private val writer = Dispatchers.IO.limitedParallelism(1)
+    }
 }
 
-/**
- * Notification and lock screen art through Coil, so it shares the app's disk cache and the
- * downloaded covers, and still loads after the endpoint baked into the artwork URL went away.
- */
+/** Notification and lock screen art through Coil, so it shares the app's disk cache and the downloaded covers. */
 private class CoverLoader(private val app: App) : BitmapLoader {
     private val fallback = DataSourceBitmapLoader.Builder(app).build()
 
@@ -559,7 +622,7 @@ private class CoverLoader(private val app: App) : BitmapLoader {
     override fun decodeBitmap(data: ByteArray) = fallback.decodeBitmap(data)
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-        val id = uri.getQueryParameter("id")?.takeIf { uri.path?.endsWith("/getCoverArt") == true }
+        val id = CoverProvider.coverId(uri)
         val req = (if (id != null) coverRequest(app, id, 600).memoryCacheKey("notif:$id") else ImageRequest.Builder(app).data(uri))
             .allowHardware(false)
             .build()

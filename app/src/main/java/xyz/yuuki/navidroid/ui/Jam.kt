@@ -71,6 +71,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
@@ -99,7 +101,7 @@ private val accentButton @Composable get() = ButtonDefaults.buttonColors(contain
 
 @Composable
 private fun Chip(label: String, on: Boolean, onClick: () -> Unit) = Box(
-    Modifier.clip(CircleShape).background(if (on) Accent else Tile).clickable(onClick = onClick).heightIn(min = 40.dp).padding(horizontal = 16.dp),
+    Modifier.clip(CircleShape).background(if (on) Accent else Tile).selectable(on, role = Role.RadioButton, onClick = onClick).heightIn(min = 40.dp).padding(horizontal = 16.dp),
     contentAlignment = Alignment.Center,
 ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) OnAccent else Color.White) }
 
