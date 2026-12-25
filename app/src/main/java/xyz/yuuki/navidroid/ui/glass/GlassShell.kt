@@ -178,7 +178,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                     TopBar(stack, behind, edges)
                     val away by animateFloatAsState(if (Selection.active || WindowInsets.isImeVisible && !wide) 1f else 0f, swiftSpring(0.35f, 1f), label = "away")
                     if (wide) {
-                        Sidebar(tabs, tab, behind, column, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(sidebar).padding(start = sideStart + 12.dp, top = safe.calculateTopPadding() + 12.dp, bottom = maxOf(12.dp, below)), ::pick)
+                        Sidebar(tabs, tab, behind, column, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(sidebar).padding(start = sideStart + 12.dp, top = safe.calculateTopPadding() + 12.dp, bottom = maxOf(12.dp, below)), { pick(it) })
                         player?.song?.let { song ->
                             val drop: Dp = lift + WIDE_MINI + 20.dp
                             Box(Modifier.fillMaxSize().graphicsLayer { translationY = away * drop.toPx() }) {
@@ -187,7 +187,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                                 Mini(dock, player, song, place, { sheet.p.value }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
                             }
                         }
-                    } else Dock(dock, tabs, tab.coerceAtLeast(0), if (tab == tabs.lastIndex) before else tab.coerceAtLeast(0), size, behind, player, { sheet.p.value }, { away }, ::pick, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
+                    } else Dock(dock, tabs, tab.coerceAtLeast(0), if (tab == tabs.lastIndex) before else tab.coerceAtLeast(0), size, behind, player, { sheet.p.value }, { away }, { pick(it) }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
                     SelectionBar(Modifier.align(Alignment.BottomCenter).padding(start = edges.start, end = edges.end, bottom = lift).widthIn(max = 560.dp), behind)
                 }
             }
