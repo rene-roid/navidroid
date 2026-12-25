@@ -775,7 +775,7 @@ internal fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> 
                     change.consume()
                     val was = dx.value
                     val now = (was + amount).coerceIn(-size.width / 2f, size.width / 2f)
-                    if (abs(was) < armed() && abs(now) >= armed()) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                    if (abs(was) < armed() && abs(now) >= armed() && (!isGlass || xyz.yuuki.navidroid.ui.glass.haptics.value)) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                     scope.launch { dx.snapTo(now) }
                 },
             )
