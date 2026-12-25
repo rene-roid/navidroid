@@ -1408,6 +1408,7 @@ private fun TopBar(title: String, color: Color, solid: Boolean, backdrop: Graphi
     val frost = acrylic && !wide
     // In landscape it paints exactly the shell's background (the tint fading to Bg over the top 45% of the window), so it has no edges.
     val shellH = LocalWindowInfo.current.containerSize.height * .45f
+    val bg = Bg
     Box(Modifier.fillMaxWidth()) {
         // The page behind the bar, sharp while the header shows, frosting over as the bar fills in.
         if (frost) Box(
@@ -1423,7 +1424,7 @@ private fun TopBar(title: String, color: Color, solid: Boolean, backdrop: Graphi
                     frost -> drawRect(lerp(color, Color.Black, .45f), alpha = .55f * t)
                     // Landscape over the aurora: no bar at all, the page fades out under the title instead (see underBar).
                     acrylic -> {}
-                    wide -> drawRect(Brush.verticalGradient(listOf(color, Bg), startY = 0f, endY = shellH), alpha = t)
+                    wide -> drawRect(Brush.verticalGradient(listOf(color, bg), startY = 0f, endY = shellH), alpha = t)
                     else -> drawRect(lerp(color, Color.Black, .45f), alpha = t)
                 }
             },

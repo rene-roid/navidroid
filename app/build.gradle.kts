@@ -71,6 +71,7 @@ dependencies {
     implementation(libs.coil.okhttp)
     implementation(libs.palette)
     implementation(libs.glance.appwidget)
+    implementation(libs.backdrop)
     testImplementation(libs.junit)
     // Android's org.json is a stub in local unit tests; the real one runs the parsers.
     testImplementation(libs.json)

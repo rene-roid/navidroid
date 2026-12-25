@@ -122,10 +122,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import xyz.yuuki.navidroid.ui.Accent
 import xyz.yuuki.navidroid.ui.Bg
+import xyz.yuuki.navidroid.ui.ClassicBg
+import xyz.yuuki.navidroid.ui.ClassicSub
+import xyz.yuuki.navidroid.ui.ClassicSurface
 import xyz.yuuki.navidroid.ui.NavidroidTheme
 import xyz.yuuki.navidroid.ui.OnAccent
 import xyz.yuuki.navidroid.ui.Sub
-import xyz.yuuki.navidroid.ui.Surface
 import xyz.yuuki.navidroid.ui.coverRequest
 import androidx.media3.session.R as Media3R
 
@@ -235,9 +237,9 @@ class NowPlayingWidgetReceiver : GlanceAppWidgetReceiver() {
 
 /** The widget's own colour for the background at [bg] in [backgrounds]. */
 private fun backdrop(bg: Int, np: NowPlaying?) = when (bg) {
-    1 -> Bg
+    1 -> ClassicBg
     2 -> Color(0x99000000)
-    else -> np?.color?.takeIf { it != 0 }?.let { Color(ColorUtils.blendARGB(it, AndroidColor.BLACK, .45f)) } ?: Surface
+    else -> np?.color?.takeIf { it != 0 }?.let { Color(ColorUtils.blendARGB(it, AndroidColor.BLACK, .45f)) } ?: ClassicSurface
 }
 
 /** The wide widget redrawn in plain Compose, on a stand-in wallpaper so the translucent background shows as one. */
@@ -252,7 +254,7 @@ private fun Preview(s: Shown?, bg: Int, controls: Boolean) = UiBox(
         s?.cover?.let { UiImage(it.asImageBitmap(), null, Modifier.uiFillMaxHeight().aspectRatio(1f).clip(RoundedCornerShape(8.dp))) }
         UiColumn(Modifier.weight(1f).uiPadding(horizontal = 10.dp)) {
             UiText(s?.np?.title ?: "Song title", fontSize = 15.sp, fontWeight = UiFontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            UiText(s?.np?.artist ?: "Artist", fontSize = 13.sp, color = Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            UiText(s?.np?.artist ?: "Artist", fontSize = 13.sp, color = ClassicSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (controls) {
             Icon(Icons.Rounded.SkipPrevious, null, Modifier.uiSize(32.dp).uiPadding(4.dp))
@@ -308,9 +310,9 @@ private fun Content(s: Shown?, bg: Int, controls: Boolean) {
 
 @Composable
 private fun Titles(np: NowPlaying, modifier: GlanceModifier = GlanceModifier, from: Boolean = false) = Column(modifier) {
-    if (from && np.from != null) Text("PLAYING FROM ${np.from.uppercase()}", style = TextStyle(ColorProvider(Sub), 10.sp, FontWeight.Medium), maxLines = 1)
+    if (from && np.from != null) Text("PLAYING FROM ${np.from.uppercase()}", style = TextStyle(ColorProvider(ClassicSub), 10.sp, FontWeight.Medium), maxLines = 1)
     Text(np.title, style = TextStyle(ColorProvider(Color.White), 15.sp, FontWeight.Bold), maxLines = 1)
-    Text(np.artist, style = TextStyle(ColorProvider(Sub), 13.sp), maxLines = 1)
+    Text(np.artist, style = TextStyle(ColorProvider(ClassicSub), 13.sp), maxLines = 1)
 }
 
 @Composable

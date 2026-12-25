@@ -696,7 +696,7 @@ private val categories = listOf(
         },
     ),
     listOf(
-        Category("About", Icons.Rounded.Info, Sub, Route.About) { "Version ${appVersion(LocalContext.current)}" },
+        Category("About", Icons.Rounded.Info, ClassicSub, Route.About) { "Version ${appVersion(LocalContext.current)}" },
     ),
 )
 

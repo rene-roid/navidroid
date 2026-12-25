@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.withFrameNanos
 import androidx.palette.graphics.Palette
 import xyz.yuuki.navidroid.App
+import xyz.yuuki.navidroid.ui.glass.isGlass
 import xyz.yuuki.navidroid.Levels
 import kotlin.math.PI
 import kotlin.math.abs
@@ -180,9 +181,11 @@ private fun fromPalette(p: Palette): List<Color>? {
  */
 @Composable
 fun Aurora(art: String?, page: Color?, pageArt: String? = null, modifier: Modifier = Modifier, plain: Color? = page) {
-    SideEffect { Levels.listening = auroraOn.on && auroraMusic.on }
+    // Liquid Glass only draws it when its own switch is on.
+    val on = auroraOn.on || isGlass
+    SideEffect { Levels.listening = on && auroraMusic.on }
     // Off, it's the plain background the app had before: the page's colour fading into the dark.
-    if (auroraOn.on) Sky(art, page, pageArt, modifier) else Box(modifier.background(Brush.verticalGradient(0f to (plain ?: Bg), .45f to Bg)))
+    if (on) Sky(art, page, pageArt, modifier) else Box(modifier.background(Brush.verticalGradient(0f to (plain ?: Bg), .45f to Bg)))
 }
 
 @Composable
@@ -233,9 +236,10 @@ private fun Sky(art: String?, page: Color?, pageArt: String?, modifier: Modifier
 
     val showStars = auroraStars.on
     val shooting = auroraShootingStars.on
+    val bg = Bg
     Box(
         modifier.drawBehind {
-            drawRect(Brush.verticalGradient(0f to sky, .45f to Bg))
+            drawRect(Brush.verticalGradient(0f to sky, .45f to bg))
             if (showStars) drawStars(clock.floatValue, kick.floatValue)
             if (shooting) drawShootingStar(clock.floatValue)
         },

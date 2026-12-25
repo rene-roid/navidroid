@@ -464,6 +464,15 @@ class Prefs(account: String, open: (String) -> SharedPreferences) {
     var nowPlayingStyle by int("nowPlayingStyle", 0, device)
     var largeControls by bool("largeControls", false, device)
 
+    // Classic or Liquid Glass (a STYLE_ value, unset until picked), and what only Liquid Glass has
+    var style by int("style", -1, device)
+    var glassAppearance by int("glassAppearance", 0, device)
+    /** From clear, 0, to tinted, 100. */
+    var glassTint by int("glassTint", 42, device)
+    var glassLive by bool("glassLive", true, device)
+    var glassAurora by bool("glassAurora", false, device)
+    var haptics by bool("haptics", true, device)
+
     // Player: ReplayGain, as a [GainMode] ordinal
     var replayGain by int("replayGain", 0, device)
 
