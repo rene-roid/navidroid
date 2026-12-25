@@ -83,6 +83,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -181,13 +182,14 @@ fun OverlayHost(content: @Composable () -> Unit) {
                     CompositionLocalProvider(o.locals) {
                         CompositionLocalProvider(LocalOverlays provides overlays) {
                             val into = remember { FocusRequester() }
+                            var fresh by remember { mutableStateOf(false) } // a key held since before this opened isn't for it
                             // Its own composition, done while laying out and so after its caller's. In the caller's frame but before it, what
                             // the caller captured could change without this ever hearing: a list that loads just then stayed on its spinner.
-                            BoxWithConstraints(Modifier.fillMaxSize().focusRequester(into).focusGroup().layerBackdrop(own).then(if (i < overlays.list.lastIndex) Modifier.clearAndSetSemantics {} else Modifier)) {
+                            BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) fresh = true; !fresh }.focusRequester(into).focusGroup().layerBackdrop(own).then(if (i < overlays.list.lastIndex) Modifier.clearAndSetSemantics {} else Modifier)) {
                                 o.content(behind)
                                 // From the first key on. Not by touch: it would open the keyboard on a field.
                                 val keys = input.inputMode == InputMode.Keyboard && i == overlays.list.lastIndex
-                                LaunchedEffect(o, keys) { if (keys) into.requestFocus() }
+                                LaunchedEffect(o, keys) { if (keys && !into.saveFocusedChild()) into.requestFocus() } // unless a field in it has it
                             }
                         }
                     }
