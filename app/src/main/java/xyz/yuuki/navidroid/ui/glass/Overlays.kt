@@ -60,6 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -524,7 +525,11 @@ fun GlassSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Uni
     var height by remember { mutableFloatStateOf(1f) }
     val drag = remember { Animatable(0f) }
     fun pull(d: Float) { if (!o.leaving) scope.launch { drag.snapTo((drag.value + if (drag.value + d < 0f) d * 0.2f else d).coerceAtLeast(-24f)) } }
-    fun release(v: Float) { if (o.leaving) return; if (v > 900f || (drag.value > height * 0.3f && v > -300f)) dismiss() else scope.launch { drag.animateTo(0f, swiftSpring(0.4f, 0.85f, 0.5f)) } }
+    fun release(v: Float) { if (o.leaving) return; scope.launch {
+        // Asked to close it may stay, to ask whether to discard what's written.
+        if (v > 900f || (drag.value > height * 0.3f && v > -300f)) { dismiss(); repeat(2) { withFrameNanos { } }; if (o.leaving) return@launch }
+        drag.animateTo(0f, swiftSpring(0.4f, 0.85f, 0.5f))
+    } }
     BackHandler(!o.leaving) { dismiss() }
     Scrim(o, if (p.dark) 0.36f else 0.22f) { dismiss() }
     val pane = rememberLayerBackdrop()
