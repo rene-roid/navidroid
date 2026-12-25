@@ -128,7 +128,8 @@ class DockState(private val scope: CoroutineScope, private val reading: () -> Bo
         private var sum = 0f
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             sum = if (consumed.y < 0f) sum + consumed.y else 0f
-            if (sum < -40f) shrink(true) else if (available.y > 0.5f) shrink(false)
+            // Only under the finger: a page still coasting would undo a tap on it.
+            if (sum < -40f && source == NestedScrollSource.UserInput) shrink(true) else if (available.y > 0.5f) shrink(false)
             return Offset.Zero
         }
     }
