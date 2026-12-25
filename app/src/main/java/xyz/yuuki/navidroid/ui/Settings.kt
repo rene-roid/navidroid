@@ -46,8 +46,17 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -63,6 +72,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +84,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -88,6 +100,16 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.semantics.heading
+import xyz.yuuki.navidroid.ui.glass.readable
+import xyz.yuuki.navidroid.ui.glass.glassText
+import xyz.yuuki.navidroid.ui.glass.behindControls
+import xyz.yuuki.navidroid.ui.glass.Rule
+import xyz.yuuki.navidroid.ui.glass.GlassButton
 import xyz.yuuki.navidroid.ui.glass.Button
 import androidx.compose.material3.ButtonDefaults
 import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
@@ -96,6 +118,7 @@ import xyz.yuuki.navidroid.ui.glass.DropdownMenuItem
 import xyz.yuuki.navidroid.ui.glass.HorizontalDivider
 import xyz.yuuki.navidroid.ui.glass.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import xyz.yuuki.navidroid.ui.glass.IconButton
 import xyz.yuuki.navidroid.ui.glass.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -113,6 +136,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import xyz.yuuki.navidroid.ui.glass.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -125,8 +149,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -193,6 +220,26 @@ import xyz.yuuki.navidroid.Api
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.song
 import xyz.yuuki.navidroid.ui.glass.AlertDialog
+import xyz.yuuki.navidroid.ui.glass.Empty
+import xyz.yuuki.navidroid.ui.glass.GlassIcons
+import xyz.yuuki.navidroid.ui.glass.GlassLook
+import xyz.yuuki.navidroid.ui.glass.GlassPage
+import xyz.yuuki.navidroid.ui.glass.Group
+import xyz.yuuki.navidroid.ui.glass.GroupFoot
+import xyz.yuuki.navidroid.ui.glass.GroupTitle
+import xyz.yuuki.navidroid.ui.glass.LocalPalette
+import xyz.yuuki.navidroid.ui.glass.RadioButton
+import xyz.yuuki.navidroid.ui.glass.SettingsColumn
+import xyz.yuuki.navidroid.ui.glass.Slice
+import xyz.yuuki.navidroid.ui.glass.Waiting
+import xyz.yuuki.navidroid.ui.glass.columns
+import xyz.yuuki.navidroid.ui.glass.glassAurora
+import xyz.yuuki.navidroid.ui.glass.glassDefault
+import xyz.yuuki.navidroid.ui.glass.glassSupported
+import xyz.yuuki.navidroid.ui.glass.grid
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.resetGlass
+import xyz.yuuki.navidroid.ui.glass.rowRule
 
 val fieldColors @Composable get() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = Surface, unfocusedContainerColor = Surface, disabledContainerColor = Surface,
@@ -209,6 +256,44 @@ internal val fieldShape = RoundedCornerShape(14.dp)
  */
 private val labelFieldColors @Composable get() = fieldColors.copy(focusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent)
 
+/** Something that went well, in a green that can be read. */
+private val Good @Composable get() = if (isGlass) readable(Green, LocalPalette.current.dark) else Green
+
+/**
+ * A line of text to fill in under a floating [label]. [inCard]: a row of a [FieldCard] in Liquid Glass, which has the background.
+ */
+@Composable
+private fun FormField(
+    value: String, onValueChange: (String) -> Unit, label: String, icon: ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true, inCard: Boolean = true, keys: KeyboardOptions, onGo: () -> Unit = {},
+    secret: Boolean = false, supportingText: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null,
+) {
+    val name = @Composable { StateText(label) }
+    val lead = @Composable { Icon(icon, null, if (isGlass) Modifier.size(20.dp) else Modifier) }
+    val hidden = if (secret) PasswordVisualTransformation() else VisualTransformation.None
+    val actions = KeyboardActions(onGo = { onGo() })
+    if (!isGlass || !inCard) return TextField(
+        value, onValueChange, modifier.fillMaxWidth(), shape = fieldShape, colors = labelFieldColors, enabled = enabled, singleLine = true, label = name, leadingIcon = lead, trailingIcon = trailingIcon,
+        supportingText = supportingText, visualTransformation = hidden, keyboardOptions = keys, keyboardActions = actions,
+    )
+    val p = LocalPalette.current
+    val none = Color.Transparent
+    androidx.compose.material3.TextField(
+        value, onValueChange, modifier.fillMaxWidth(), enabled, textStyle = glassText(17f), singleLine = true, label = name, leadingIcon = lead, trailingIcon = trailingIcon,
+        supportingText = supportingText, visualTransformation = hidden, keyboardOptions = keys, keyboardActions = actions,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = none, unfocusedContainerColor = none, disabledContainerColor = none, focusedIndicatorColor = none, unfocusedIndicatorColor = none, disabledIndicatorColor = none,
+            focusedLabelColor = p.text2, unfocusedLabelColor = p.text2, cursorColor = p.accent, focusedLeadingIconColor = p.text2, unfocusedLeadingIconColor = p.text2,
+        ),
+    )
+}
+
+/** Holds the fields of a form: one card in Liquid Glass, nothing in Classic, where each field is its own box. */
+@Composable
+private fun FieldCard(content: @Composable () -> Unit) = if (isGlass) Column(Modifier.fillMaxWidth().clip(CardShape).background(cardColor)) { content() } else content()
+
+private val CardShape = RoundedCornerShape(24.dp)
+private val cardColor @Composable get() = LocalPalette.current.run { if (dark) fill else bg.copy(alpha = .82f) }
+
 /** A server address being typed and what answered at it; [result] is null while it is blank or being checked. */
 internal class ServerField {
     var text by mutableStateOf("")
@@ -222,7 +307,7 @@ internal class ServerField {
 /** An address field that asks the address what it is as you type; [found] words the good news from the server's name. */
 @Composable
 internal fun ProbeField(
-    f: ServerField, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, hint: String = "",
+    f: ServerField, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, hint: String = "", inCard: Boolean = false,
     none: String = "No Subsonic server here", found: (String) -> String = { it }, onGo: () -> Unit = {},
 ) {
     LaunchedEffect(f.text, f.retries) {
@@ -232,37 +317,36 @@ internal fun ProbeField(
         f.result = withContext(Dispatchers.IO) { probeAddress(f.text) }
     }
     val r = f.result
-    TextField(
-        f.text, { f.text = it }, modifier.fillMaxWidth(), shape = fieldShape, colors = labelFieldColors, enabled = enabled, singleLine = true,
-        label = { StateText(label) }, leadingIcon = { Icon(Icons.Rounded.Dns, null) },
+    FormField(
+        f.text, { f.text = it }, label, Icons.Rounded.Dns, modifier, enabled, inCard,
+        KeyboardOptions(keyboardType = KeyboardType.Uri, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Go), onGo,
         trailingIcon = {
             when {
                 f.text.isBlank() -> {}
                 r == null -> CircularProgressIndicator(Modifier.size(20.dp), color = Sub, strokeWidth = 2.dp)
-                r.second is Probe.Found -> Icon(Icons.Rounded.Check, null, tint = Green)
+                r.second is Probe.Found -> Icon(Icons.Rounded.Check, null, if (isGlass) Modifier.size(18.dp) else Modifier, tint = Good)
                 else -> IconButton({ f.retries++ }) { Icon(Icons.Rounded.Refresh, "Check again") }
             }
         },
         supportingText = {
             val (text, color) = when {
-                f.text.isBlank() -> hint to Faint
+                f.text.isBlank() -> hint to if (isGlass) Sub else Faint
                 r == null -> "Checking…" to Sub
                 else -> when (val p = r.second) {
-                    is Probe.Found -> found(p.name) + (if (r.first.startsWith("http://")) " • not encrypted (http)" else "") to Green
+                    is Probe.Found -> found(p.name) + (if (r.first.startsWith("http://")) " • not encrypted (http)" else "") to Good
                     Probe.NotSubsonic -> none to Danger
                     is Probe.Unreachable -> "Can't reach this address: ${p.reason}" to Danger
                 }
             }
-            Text(text, color = color, style = MaterialTheme.typography.bodySmall)
+            // In a card it lines up with what's typed, off the card's edge.
+            Text(text, if (isGlass && inCard) Modifier.padding(start = 36.dp, bottom = 12.dp) else Modifier, color = color, style = MaterialTheme.typography.bodySmall)
         },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = { onGo() }),
     )
 }
 
 @Composable
 private fun ErrorBox(lines: List<String>) = Row(
-    Modifier.fillMaxWidth().clip(fieldShape).background(Danger.copy(alpha = .14f)).padding(14.dp),
+    Modifier.fillMaxWidth().clip(if (isGlass) CardShape else fieldShape).background(Danger.copy(alpha = .14f)).padding(14.dp),
     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Icon(Icons.Rounded.ErrorOutline, null, tint = Danger)
@@ -334,6 +418,77 @@ fun LoginScreen(onCancel: (() -> Unit)? = null, onDone: () -> Unit) {
 
     BackHandler(onCancel != null && !busy) { onCancel?.invoke() }
     BackHandler(account && !busy) { account = false }
+    val about = if (onCancel != null) "Add another account. The ones already here stay on this phone." else "Your whole library, streamed from your own server."
+    @Composable
+    fun Go(label: String, enabled: Boolean, onClick: () -> Unit) = Button(
+        onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent, disabledContainerColor = if (isGlass) Tile else Elevated, disabledContentColor = Faint),
+    ) {
+        if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = OnAccent, strokeWidth = 2.dp)
+        else Text(label, color = LocalContentColor.current, style = MaterialTheme.typography.titleMedium)
+    }
+    // The step at hand, the same in both styles; what's around it isn't.
+    val form = @Composable {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (account) "Your account" else "Your server", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Text(if (account) "Step 2 of 2" else "Step 1 of 2", style = MaterialTheme.typography.labelMedium, color = if (isGlass) Sub else Faint)
+        }
+        if (!account) {
+            FieldCard {
+                servers.forEachIndexed { i, f ->
+                    key(f) {
+                        if (isGlass && i > 0) Rule(52.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProbeField(
+                                f, if (i == 0) "Server address" else "Another address", Modifier.weight(1f),
+                                hint = if (i == 0) "music.example.com or 192.168.1.10:4533" else "Another way to the same server", inCard = true,
+                            ) { if (reachable.isNotEmpty()) account = true }
+                            if (i > 0) IconButton({ servers.remove(f) }) { Icon(Icons.Rounded.Close, "Remove address", if (isGlass) Modifier.size(16.dp) else Modifier, tint = Sub) }
+                        }
+                    }
+                }
+            }
+            TextButton({ servers += ServerField() }) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = AccentInk)
+                Spacer(Modifier.width(6.dp))
+                Text("Add another address (e.g. your home network)", color = AccentInk)
+            }
+            Go("Continue", reachable.isNotEmpty()) { account = true }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().clip(if (isGlass) CardShape else fieldShape).background(if (isGlass) cardColor else Ink.copy(alpha = .06f)).padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Check, null, if (isGlass) Modifier.size(18.dp) else Modifier, tint = Good)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Text(servers.firstNotNullOfOrNull { (it.result?.second as? Probe.Found)?.name } ?: "Server", style = MaterialTheme.typography.bodyLarge)
+                    Text(reachable.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton({ account = false }, enabled = !busy) { Text("Change", color = AccentInk) }
+            }
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            FieldCard {
+                FormField(
+                    user, { user = it }, "Username", Icons.Rounded.Person, Modifier.focusRequester(focus).semantics { contentType = ContentType.Username }, !busy,
+                    keys = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                )
+                if (isGlass) Rule(52.dp)
+                FormField(
+                    pass, { pass = it }, "Password", Icons.Rounded.Lock, Modifier.semantics { contentType = ContentType.Password }, !busy,
+                    keys = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go), onGo = ::submit, secret = !showPass,
+                    trailingIcon = {
+                        IconButton({ showPass = !showPass }) {
+                            Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password", if (isGlass) Modifier.size(20.dp) else Modifier)
+                        }
+                    },
+                )
+            }
+            if (errors.isNotEmpty()) ErrorBox(errors)
+            Go("Log in", canSubmit, ::submit)
+        }
+    }
+    if (isGlass) return LoginPage(about, busy, onCancel, form)
     Box(Modifier.fillMaxSize().background(Bg)) {
         Aurora(null, null, modifier = Modifier.fillMaxSize())
         Column(
@@ -342,88 +497,43 @@ fun LoginScreen(onCancel: (() -> Unit)? = null, onDone: () -> Unit) {
         ) {
             LauncherIcon(icons[remember { currentIcon(ctx) }].res, 88.dp)
             Text("Navidroid", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 12.dp))
-            Text(
-                if (onCancel != null) "Add another account. The ones already here stay on this phone." else "Your whole library, streamed from your own server.",
-                style = MaterialTheme.typography.bodyMedium, color = Sub, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp),
-            )
-            Column(
-                // Phone width on a tablet instead of fields across the whole screen.
-                Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = .45f)).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (account) "Your account" else "Your server", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    Text(if (account) "Step 2 of 2" else "Step 1 of 2", style = MaterialTheme.typography.labelMedium, color = Faint)
-                }
-                if (!account) {
-                    servers.forEachIndexed { i, f ->
-                        key(f) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                ProbeField(
-                                    f, if (i == 0) "Server address" else "Another address", Modifier.weight(1f),
-                                    hint = if (i == 0) "music.example.com or 192.168.1.10:4533" else "Another way to the same server",
-                                ) { if (reachable.isNotEmpty()) account = true }
-                                if (i > 0) IconButton({ servers.remove(f) }) { Icon(Icons.Rounded.Close, "Remove address", tint = Sub) }
-                            }
-                        }
-                    }
-                    TextButton({ servers += ServerField() }) {
-                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = AccentInk)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add another address (e.g. your home network)", color = AccentInk)
-                    }
-                    Button(
-                        { account = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = reachable.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent, disabledContainerColor = Elevated, disabledContentColor = Faint),
-                    ) { Text("Continue", color = LocalContentColor.current, style = MaterialTheme.typography.titleMedium) }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth().clip(fieldShape).background(Ink.copy(alpha = .06f)).padding(start = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.Check, null, tint = Green)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                            Text(servers.firstNotNullOfOrNull { (it.result?.second as? Probe.Found)?.name } ?: "Server", style = MaterialTheme.typography.bodyLarge)
-                            Text(reachable.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton({ account = false }, enabled = !busy) { Text("Change", color = AccentInk) }
-                    }
-                    val focus = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { focus.requestFocus() }
-                    TextField(
-                        user, { user = it }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentType = ContentType.Username },
-                        shape = fieldShape, colors = labelFieldColors, enabled = !busy, singleLine = true,
-                        label = { StateText("Username") }, leadingIcon = { Icon(Icons.Rounded.Person, null) },
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-                    )
-                    TextField(
-                        pass, { pass = it }, Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
-                        shape = fieldShape, colors = labelFieldColors, enabled = !busy, singleLine = true,
-                        label = { StateText("Password") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) },
-                        trailingIcon = {
-                            IconButton({ showPass = !showPass }) {
-                                Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPass) "Hide password" else "Show password")
-                            }
-                        },
-                        visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { submit() }),
-                    )
-                    if (errors.isNotEmpty()) ErrorBox(errors)
-                    Button(
-                        ::submit, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = canSubmit,
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent, disabledContainerColor = Elevated, disabledContentColor = Faint),
-                    ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = OnAccent, strokeWidth = 2.dp)
-                        else Text("Log in", color = LocalContentColor.current, style = MaterialTheme.typography.titleMedium)
-                    }
-                }
-            }
+            Text(about, style = MaterialTheme.typography.bodyMedium, color = Sub, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
+            // Phone width on a tablet instead of fields across the whole screen.
+            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = .45f)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { form() }
             if (onCancel != null) TextButton(onCancel, Modifier.padding(top = 8.dp), enabled = !busy) { Text("Cancel", color = Ink) }
         }
     }
 }
 
+/** Liquid Glass' login: who the app is and the [form] under it, or beside it on a phone on its side, over a page with a breath of the accent. */
+@Composable
+private fun LoginPage(about: String, busy: Boolean, onCancel: (() -> Unit)?, form: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val head = @Composable {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            LauncherIcon(icons[remember { currentIcon(ctx) }].res, 76.dp)
+            Text(if (onCancel != null) "Add account" else "Navidroid", Modifier.padding(top = 14.dp).semantics { heading() }, style = glassText(34f, 800, leading = 1.12f), textAlign = TextAlign.Center)
+            Text(about, Modifier.padding(top = 6.dp), style = glassText(16f, color = p.text2, leading = 1.3f), textAlign = TextAlign.Center)
+        }
+    }
+    Box(Modifier.fillMaxSize().background(if (p.dark) p.bg else p.raised).drawWithCache {
+        fun light(x: Float, y: Float, a: Float) = Brush.radialGradient(listOf(p.accent.copy(alpha = a), Color.Transparent), Offset(size.width * x, size.height * y), size.maxDimension * .6f)
+        val lights = listOf(light(.1f, 0f, .30f), light(1f, .9f, .16f))
+        onDrawBehind { lights.forEach { drawRect(it) } }
+    }) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val screen = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)
+            if (isWide() && !isTablet()) Row(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                Column(Modifier.weight(.8f).then(screen), Arrangement.Center) { head() }
+                Column(Modifier.weight(1f).then(screen), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) { form() }
+            } else Column(screen, Arrangement.Center, Alignment.CenterHorizontally) {
+                Column(Modifier.widthIn(max = 440.dp), Arrangement.spacedBy(12.dp)) { head(); Spacer(Modifier.height(12.dp)); form() }
+            }
+            if (onCancel != null) GlassButton(GlassIcons.Close, "Cancel", behindControls(), Modifier.padding(start = 16.dp, top = 6.dp), color = if (busy) p.text3 else p.text) { if (!busy) onCancel() }
+        }
+    }
+}
 
 /** Our typography bakes in text colors, which would override the field's focused/disabled colors. */
 @Composable
@@ -433,20 +543,24 @@ private fun StateText(text: String) = Text(text, color = LocalContentColor.curre
 
 internal val SettingsWidth = Modifier.widthIn(max = 640.dp).fillMaxWidth()
 
-/** A settings page: its title, then [content] in a column no wider than a phone. */
+/** A settings page: its title, then [content] in a column no wider than a phone; in Classic, as wide as the screen with [wide]. */
 @Composable
-internal fun SettingsPage(title: String, content: LazyListScope.() -> Unit) =
-    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        item { Box(SettingsWidth) { BackTitle(title) } }
+internal fun SettingsPage(title: String, wide: Boolean = false, content: LazyListScope.() -> Unit) {
+    if (isGlass) return SettingsColumn { GlassPage(title, content = content) }
+    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally) {
+        item { Box(if (wide) Modifier else SettingsWidth) { BackTitle(title) } }
         content()
         item { BottomSpacer() }
     }
+}
 
-/** A card holding one group of settings, under a header if it has a [title]; [action] sits at the header's end. */
+/**
+ * A card holding one group of settings, under a header if it has a [title]; [action] sits at the header's end.
+ * [foot] goes under the card in Liquid Glass; Classic says it inside.
+ */
 @Composable
-internal fun Section(
-    title: String? = null, modifier: Modifier = SettingsWidth, action: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
-) = Column(modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+internal fun Section(title: String? = null, foot: String? = null, action: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = if (isGlass) Group(title, foot, action, content)
+else Column(SettingsWidth.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
     if (title != null) Row(Modifier.padding(start = 4.dp, top = 8.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp, color = Sub, modifier = Modifier.weight(1f))
         action()
@@ -454,27 +568,57 @@ internal fun Section(
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink.copy(alpha = .06f)).padding(vertical = 4.dp), content = content)
 }
 
+/** A few words about the card above. */
 @Composable
-internal fun IconTile(icon: ImageVector, tint: Color) =
+private fun Footnote(text: String) =
+    if (isGlass) GroupFoot(text) else Text(text, SettingsWidth.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+
+/** A card with something else than rows in it; [classic] is what Classic draws it on. */
+@Composable
+private fun Card(classic: Modifier, content: @Composable ColumnScope.() -> Unit) =
+    if (isGlass) Section { Column(Modifier.padding(16.dp), content = content) }
+    else Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().then(classic).padding(16.dp), content = content)
+
+/** The size of the glyphs on a row, which Material leaves at 24 dp. */
+private val small @Composable get() = if (isGlass) Modifier.size(17.dp) else Modifier
+
+/** For a text button at the end of a row, whose words then end where the other rows do. */
+private val flush @Composable get() = if (isGlass) Modifier.offset(x = 12.dp) else Modifier
+
+@Composable
+internal fun IconTile(icon: ImageVector, tint: Color) = if (isGlass) {
+    // Solid, over the card: the greys of this style let what's under through.
+    val fill = tint.compositeOver(Elevated)
+    Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(fill), Alignment.Center) {
+        Icon(icon, null, Modifier.size(18.dp), tint = if (fill.luminance() > .6f) Color.Black else Color.White)
+    }
+} else
     Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(20.dp), tint = tint)
     }
 
-/** Titles wrap rather than cut off, so a large font scale costs height, not words. */
+/**
+ * Titles wrap rather than cut off, so a large font scale costs height, not words. A row that is a switch or an option says
+ * so with [role], and whether it's on with [on]; its control is then only for the eyes and the finger. [ruled]: with
+ * Liquid Glass' hairline over it.
+ */
 @Composable
 internal fun SettingRow(
-    title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, icon: ImageVector? = null, tint: Color = Accent,
-    subtitleLines: Int = Int.MAX_VALUE, trailing: @Composable () -> Unit = {},
+    title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, icon: ImageVector? = null, tint: Color = Accent, subtitleLines: Int = Int.MAX_VALUE,
+    color: Color = Color.Unspecified, role: Role = Role.Button, on: Boolean? = null, ruled: Boolean = true, trailing: @Composable () -> Unit = {},
 ) = Row(
-    Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+    Modifier.fillMaxWidth().then(if (ruled) Modifier.rowRule(if (icon != null) 58.dp else 16.dp) else Modifier)
+        .then(if (onClick != null) Modifier.clickable(role = role, onClick = onClick) else Modifier)
+        .semantics(mergeDescendants = true) { if (on != null) if (role == Role.Switch) toggleableState = ToggleableState(on) else selected = on }
+        .heightIn(min = if (isGlass) 52.dp else 60.dp).padding(horizontal = 16.dp, vertical = if (isGlass) 8.dp else 10.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     if (icon != null) {
         IconTile(icon, tint)
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(if (isGlass) 12.dp else 14.dp))
     }
     Column(Modifier.weight(1f).padding(end = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(title, color = color, style = MaterialTheme.typography.bodyLarge)
         subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis) }
     }
     trailing()
@@ -483,12 +627,15 @@ internal fun SettingRow(
 /** A row that opens a page. */
 @Composable
 internal fun NavRow(title: String, subtitle: String?, icon: ImageVector? = null, tint: Color = Accent, onClick: () -> Unit) =
-    SettingRow(title, subtitle, onClick, icon, tint, subtitleLines = 2) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Faint) }
+    SettingRow(title, subtitle, onClick, icon, tint, subtitleLines = 2) { Chevron() }
+
+@Composable
+private fun Chevron() = Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, if (isGlass) Modifier.size(14.dp) else Modifier, tint = Faint)
 
 @Composable
 internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, icon: ImageVector? = null, tint: Color = Accent, onChange: (Boolean) -> Unit) =
-    SettingRow(title, subtitle, { onChange(!checked) }, icon, tint) {
-        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
+    SettingRow(title, subtitle, { onChange(!checked) }, icon, tint, role = Role.Switch, on = checked) {
+        Box(Modifier.clearAndSetSemantics {}) { Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = Accent)) }
     }
 
 private fun quality(br: Int) = qualities.firstOrNull { it.first == br }?.second ?: "$br kbps"
@@ -501,8 +648,13 @@ internal fun ChoiceRow(
     title: String, value: Int, options: List<Pair<Int, String>> = qualities, icon: ImageVector? = null, tint: Color = Accent, onChange: (Int) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    val now = options.firstOrNull { it.first == value }?.second ?: "$value kbps"
     Box {
-        SettingRow(title, options.firstOrNull { it.first == value }?.second ?: "$value kbps", { open = true }, icon, tint) {
+        if (isGlass) SettingRow(title, null, { open = true }, icon, tint, role = Role.DropdownList) {
+            // The name alone: what it means is in the menu.
+            Text(now.substringBefore(": "), Modifier.widthIn(max = 180.dp), color = Sub, textAlign = TextAlign.End, style = MaterialTheme.typography.bodyLarge)
+            Icon(Icons.Rounded.UnfoldMore, null, Modifier.padding(start = 6.dp).size(13.dp), tint = Faint)
+        } else SettingRow(title, now, { open = true }, icon, tint) {
             Icon(Icons.Rounded.UnfoldMore, null, tint = Faint)
         }
         DropdownMenu(open, { open = false }, containerColor = Elevated) {
@@ -649,7 +801,7 @@ private fun ColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -
                 Slider(value, { value = it }, valueRange = .3f..1f, colors = sliderColors)
             }
         },
-        confirmButton = { TextButton({ onPick(c); onDismiss() }) { Text("Use", color = c) } },
+        confirmButton = { TextButton({ onPick(c); onDismiss() }) { Text("Use", color = if (isGlass) readable(c, LocalPalette.current.dark) else c) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel", color = Ink) } },
     )
 }
@@ -661,7 +813,7 @@ private fun onOff(on: Boolean) = if (on) "on" else "off"
 private fun appVersion(ctx: Context) = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
 
 /** A row of the settings home: the page it opens, and a line saying how things there stand right now. */
-private class Category(val title: String, val icon: ImageVector, val tint: Color, val route: Route, val summary: @Composable () -> String)
+private class Category(val title: String, val icon: ImageVector, val tint: Color?, val route: Route, val summary: @Composable () -> String)
 
 /** The settings home, one card per group. */
 private val categories = listOf(
@@ -677,7 +829,7 @@ private val categories = listOf(
     listOf(
         Category("Appearance", Icons.Rounded.Palette, Purple, Route.Appearance) {
             val ctx = LocalContext.current
-            "${themeName()} theme • ${icons[remember { currentIcon(ctx) }].name} icon • Aurora ${onOff(auroraOn.on)}"
+            "${if (isGlass) "Liquid Glass" else "Classic"} • ${themeName()} theme • ${icons[remember { currentIcon(ctx) }].name} icon • Aurora ${onOff(auroraShown)}"
         },
         Category("Library", Icons.Rounded.LibraryMusic, Color(0xFFF59E0B), Route.HiddenPlaylists) {
             Hidden.playlists.size.let { if (it == 0) "No hidden playlists" else "$it hidden playlists" }
@@ -696,7 +848,7 @@ private val categories = listOf(
         },
     ),
     listOf(
-        Category("About", Icons.Rounded.Info, ClassicSub, Route.About) { "Version ${appVersion(LocalContext.current)}" },
+        Category("About", Icons.Rounded.Info, null, Route.About) { "Version ${appVersion(LocalContext.current)}" },
     ),
 )
 
@@ -742,26 +894,44 @@ private fun AccountCard(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         }
     }
     val where = (server as? Probe.Found)?.name ?: conn.active.substringAfter("://")
-    Column(
+    val ms = latency[conn.active]
+    val known = conn.active in latency
+    val status = if (ms != null) "Connected • $ms ms" else if (known) "Can't reach the server" else "Checking…"
+    @Composable
+    fun light() = Box(Modifier.size(8.dp).clip(CircleShape).background(if (ms != null) Green else if (known) Danger else Faint))
+    fun photo() = pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    if (isGlass) Section {
+        Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Box(Modifier.clearAndSetSemantics { contentDescription = "Change your photo"; role = Role.Button; onClick { photo(); true } }) {
+                CompositionLocalProvider(LocalContentColor provides Color.White, LocalTextStyle provides MaterialTheme.typography.headlineMedium) { Avatar(64.dp, ::photo) }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(displayName(), style = MaterialTheme.typography.headlineSmall)
+                Text("${App.it.prefs.username} on $where", style = MaterialTheme.typography.bodyMedium, color = Sub)
+            }
+        }
+        SettingRow("Server", onClick = { nav.go(Route.Server) }) {
+            light()
+            Text(status, Modifier.padding(horizontal = 8.dp).widthIn(max = 180.dp), color = Sub, style = MaterialTheme.typography.bodyMedium)
+            Chevron()
+        }
+        SettingRow("Switch account", onClick = { switching = true }) { Chevron() }
+        SettingRow("Log out", onClick = { confirm = true }, color = Danger)
+    } else Column(
         SettingsWidth.padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
             .background(Brush.linearGradient(listOf(Accent.copy(alpha = .3f), Ink.copy(alpha = .06f)))).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The avatar's initial is sized by the text style around it.
             ProvideTextStyle(MaterialTheme.typography.headlineMedium) {
-                Avatar(72.dp) { pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                Avatar(72.dp, ::photo)
             }
             Column(Modifier.padding(start = 16.dp).weight(1f)) {
                 Text(displayName(), style = MaterialTheme.typography.headlineSmall)
                 Text("${App.it.prefs.username} on $where", style = MaterialTheme.typography.bodyMedium, color = Sub)
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val ms = latency[conn.active]
-                    val known = conn.active in latency
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (ms != null) Green else if (known) Danger else Faint))
-                    Text(
-                        if (ms != null) "Connected • $ms ms" else if (known) "Can't reach the server" else "Checking…",
-                        Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall,
-                    )
+                    light()
+                    Text(status, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -823,7 +993,7 @@ private fun AccountsSheet(onDismiss: () -> Unit, onAdd: () -> Unit) {
                 val active = a.id == app.account
                 row(
                     a.label, { if (active) onDismiss() else app.restartAs(accounts.copy(active = a.id)) },
-                    { Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFE1118C)), contentAlignment = Alignment.Center) { Text(a.label.take(1).uppercase(), fontWeight = FontWeight.W800) } },
+                    { Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFE1118C)), contentAlignment = Alignment.Center) { Text(a.label.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.W800) } },
                 ) { if (active) Icon(Icons.Rounded.Check, "In use", tint = AccentInk) }
             }
             row("Add account", onAdd, { Box(Modifier.size(40.dp).clip(CircleShape).background(Tile), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Ink) } })
@@ -837,7 +1007,7 @@ fun SettingsScreen(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     SettingsPage("Settings") {
         item { AccountCard(onLogout, onAddAccount) }
         items(categories) { group ->
-            Section { group.forEach { c -> NavRow(c.title, c.summary(), c.icon, c.tint) { nav.go(c.route) } } }
+            Section { group.forEach { c -> NavRow(c.title, c.summary(), c.icon, c.tint ?: Sub) { nav.go(c.route) } } }
         }
     }
 }
@@ -929,7 +1099,7 @@ fun ServerScreen() {
         item {
             Section("Addresses", action = {
                 if (conn.checking) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = AccentInk, strokeWidth = 2.dp)
-                else IconButton(conn.recheck) { Icon(Icons.Rounded.Refresh, "Check again") }
+                else IconButton(conn.recheck) { Icon(Icons.Rounded.Refresh, "Check again", small) }
             }) {
                 endpoints.forEachIndexed { i, ep ->
                     val ms = latency[ep]
@@ -945,18 +1115,13 @@ fun ServerScreen() {
                             "In use", Modifier.clip(CircleShape).background(Accent.copy(alpha = .22f)).padding(horizontal = 10.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium,
                         )
-                        if (endpoints.size > 1) IconButton({ save(endpoints - ep) }) { Icon(Icons.Rounded.Close, "Remove $ep", tint = Sub) }
+                        if (endpoints.size > 1) IconButton({ save(endpoints - ep) }) { Icon(Icons.Rounded.Close, "Remove $ep", small, tint = Sub) }
                     }
                 }
                 SettingRow("Add address", "Another way to the same server, like your home network", { adding = true }, Icons.Rounded.Add)
             }
         }
-        item {
-            Text(
-                "The preferred address is used whenever it answers, otherwise the fastest of the others. Tap an address to prefer it.",
-                SettingsWidth.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        item { Footnote("The preferred address is used whenever it answers, otherwise the fastest of the others. Tap an address to prefer it.") }
         item {
             Section("Server") {
                 val found = info as? Probe.Found
@@ -1027,19 +1192,19 @@ fun StorageScreen() {
                         Box(Modifier.weight(1f)) { SettingRow(title, "${formatBytes(storage[i])} • $about", trailing = trailing) }
                     }
                 part(0, "Downloads", "Pinned playlists and albums", Route.Downloads) {
-                    TextButton({ nav.go(Route.Downloads) }) { Text("Manage", color = AccentInk) }
+                    TextButton({ nav.go(Route.Downloads) }, flush) { Text("Manage", color = AccentInk) }
                 }
                 part(1, "Song cache", "Songs heard or lined up next, up to 1 GB", Route.SongCache) {
-                    TextButton({ clear(app.offline::clearStreamCache) }) { Text("Clear", color = AccentInk) }
+                    TextButton({ clear(app.offline::clearStreamCache) }, flush) { Text("Clear", color = AccentInk) }
                 }
                 part(2, "Image cache", "Covers, fetched again as you browse", Route.ImageCache) {
                     TextButton({
                         ctx.imageLoader.memoryCache?.clear()
                         clear { ctx.imageLoader.diskCache?.clear() }
-                    }) { Text("Clear", color = AccentInk) }
+                    }, flush) { Text("Clear", color = AccentInk) }
                 }
                 part(3, "Saved info", "Albums, artists and playlists, to open fast and offline", Route.SavedInfo) {
-                    TextButton({ clear { app.api.clearSaved() } }) { Text("Clear", color = AccentInk) }
+                    TextButton({ clear { app.api.clearSaved() } }, flush) { Text("Clear", color = AccentInk) }
                 }
             }
         }
@@ -1052,12 +1217,7 @@ fun StorageScreen() {
                 }
             }
         }
-        item {
-            Text(
-                "Counted by Android, so it can lag by an hour or two.", SettingsWidth.padding(horizontal = 20.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        item { Footnote("Counted by Android, so it can lag by an hour or two.") }
     }
 }
 
@@ -1080,7 +1240,7 @@ fun AboutScreen() {
                 NavRow("Source code", REPO.substringAfter("://"), Icons.Rounded.Code, Sub) { open(REPO) }
                 NavRow("Report a problem", "Open an issue on GitHub", Icons.Rounded.BugReport, Sub) { open("$REPO/issues") }
                 SettingRow(
-                    "Licenses", "Navidroid is MIT licensed. It is built on Jetpack Compose, Media3, OkHttp and Coil (Apache 2.0) and set in Figtree (OFL).",
+                    "Licenses", "Navidroid is MIT licensed. It is built on Jetpack Compose, Media3, OkHttp, Coil and Kyant's Backdrop (Apache 2.0), with parts of ai-usage-companion and Framework7 Icons (MIT), and set in Figtree and Inter (SIL OFL 1.1).",
                     { open("$REPO/blob/main/LICENSE") }, Icons.Rounded.Gavel, Sub,
                 )
             }
@@ -1110,10 +1270,9 @@ fun DownloadsScreen() {
     val failed = states.count { it.value == Download.STATE_FAILED }
     val kept = rememberKept(pins, states.size to syncing)
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { BackTitle("Downloads") }
+    SettingsPage("Downloads", wide = true) {
         item {
-            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Surface).padding(16.dp)) {
+            Card(Modifier.clip(RoundedCornerShape(8.dp)).background(Surface)) {
                 Text("$done songs • ${formatBytes(used)}", style = MaterialTheme.typography.titleLarge)
                 Text(
                     buildString {
@@ -1124,8 +1283,9 @@ fun DownloadsScreen() {
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val half = if (isGlass) Modifier.weight(1f) else Modifier
                     Button(
-                        { offline.sync() }, enabled = !syncing,
+                        { offline.sync() }, half, enabled = !syncing,
                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                     ) {
                         if (syncing) CircularProgressIndicator(Modifier.size(16.dp), color = OnAccent, strokeWidth = 2.dp) else Icon(Icons.Rounded.Sync, null, Modifier.size(18.dp))
@@ -1135,7 +1295,7 @@ fun DownloadsScreen() {
                     OutlinedButton({
                         if (paused) offline.resume() else offline.pause()
                         paused = !paused
-                    }) {
+                    }, half) {
                         Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null, Modifier.size(18.dp), tint = Ink)
                         Spacer(Modifier.width(6.dp))
                         Text(if (paused) "Resume" else "Pause", color = Ink)
@@ -1143,21 +1303,21 @@ fun DownloadsScreen() {
                 }
             }
         }
-        item {
-            Text("Kept on this phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 4.dp))
-            Text(
-                "Pinned playlists re-sync when you open the app: new songs download, removed ones are deleted.",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp),
-            )
+        val about = "Pinned playlists re-sync when you open the app: new songs download, removed ones are deleted."
+        val how = "Tap the download button on any playlist or album."
+        if (!isGlass || pins.isNotEmpty()) item {
+            ListTitle("Kept on this phone")
+            if (!isGlass) Text(about, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
         }
         if (pins.isEmpty()) item {
-            Text("Nothing yet. Tap the download button on any playlist or album.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
+            if (isGlass) Empty("Nothing kept on this phone yet", how, GlassIcons.Download)
+            else Text("Nothing yet. $how", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
         }
-        items(kept, key = { "${it.tile.kind}:${it.tile.id}" }) { k ->
+        itemsIndexed(kept, key = { _, it -> "${it.tile.kind}:${it.tile.id}" }) { i, k ->
             val t = k.tile
             val total = k.songs.size
             val have = k.songs.count { states[it] == Download.STATE_COMPLETED }
-            Row(Modifier.fillMaxWidth().clickable { nav.open(t) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Slice(i, kept.size, 84.dp) { Row(Modifier.fillMaxWidth().clickable { nav.open(t) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(56.dp), 120)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1167,14 +1327,16 @@ fun DownloadsScreen() {
                         color = AccentInk, trackColor = Ink.copy(alpha = .1f),
                     )
                 }
-                IconButton({ offline.unpin(t.kind, t.id) }) { Icon(Icons.Rounded.Close, "Remove download", tint = Sub) }
-            }
+                IconButton({ offline.unpin(t.kind, t.id) }) { Icon(Icons.Rounded.Close, "Remove download", small, tint = Sub) }
+            } }
         }
+        if (isGlass && pins.isNotEmpty()) item { Footnote(about) }
         if (active.isNotEmpty()) {
-            item { Text("In progress", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 4.dp)) }
-            items(active.take(50), key = { "dl" + it.request.id }) { d ->
+            item { ListTitle("In progress") }
+            val some = active.take(50)
+            itemsIndexed(some, key = { _, it -> "dl" + it.request.id }) { i, d ->
                 val s = runCatching { xyz.yuuki.navidroid.Song.from(org.json.JSONObject(String(d.request.data))) }.getOrNull()
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Slice(i, some.size, 68.dp) { Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Cover(s?.coverArt, 120, Modifier.size(40.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(s?.title ?: d.request.id, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1183,14 +1345,15 @@ fun DownloadsScreen() {
                             color = AccentInk, trackColor = Ink.copy(alpha = .1f),
                         )
                     }
-                }
+                } }
             }
         }
         if (pins.isNotEmpty()) item {
-            HorizontalDivider(Modifier.padding(top = 24.dp), color = Elevated)
-            TextButton({ confirmClear = true }, Modifier.padding(8.dp)) { Text("Remove all downloads", color = Danger) }
+            if (isGlass) Section { SettingRow("Remove all downloads", onClick = { confirmClear = true }, color = Danger) } else {
+                HorizontalDivider(Modifier.padding(top = 24.dp), color = Elevated)
+                TextButton({ confirmClear = true }, Modifier.padding(8.dp)) { Text("Remove all downloads", color = Danger) }
+            }
         }
-        item { BottomSpacer() }
     }
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
@@ -1202,10 +1365,15 @@ fun DownloadsScreen() {
     )
 }
 
+/** Over a list that's drawn as a card of its own in Liquid Glass. */
+@Composable
+private fun ListTitle(text: String) =
+    if (isGlass) GroupTitle(text) else Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 4.dp))
+
 /** A round choice with its name under it; [fill] paints the circle. */
 @Composable
 private fun Swatch(name: String, fill: Brush, selected: Boolean, onClick: () -> Unit) = Column(
-    Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+    (if (isGlass) Modifier.widthIn(min = 72.dp) else Modifier.width(72.dp)).clip(RoundedCornerShape(12.dp)).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 6.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     Box(Modifier.size(48.dp).border(2.dp, if (selected) Ink else Color.Transparent, CircleShape).padding(5.dp).clip(CircleShape).background(fill))
@@ -1226,11 +1394,14 @@ private fun setCustom(i: Int, c: Color) {
     App.it.prefs.auroraCustom = auroraCustom.joinToString(",") { it.toArgb().toString() }
 }
 
-private val auroraDefault get() = auroraOn.on && auroraDetails.all { it.on } && auroraMode == 0 && auroraPalette == 0 &&
+/** Each style has its own switch for the aurora: on in Classic, off in Liquid Glass until asked for. The rest is the same in both. */
+private val auroraShown get() = if (isGlass) glassAurora.value else auroraOn.on
+
+private val auroraDefault get() = auroraShown != isGlass && auroraDetails.all { it.on } && auroraMode == 0 && auroraPalette == 0 &&
     auroraBrightness == 1f && auroraCustom == auroraPalettes[0].second
 
 private fun resetAurora() {
-    auroraOn.on = true
+    if (isGlass) glassAurora.value = false else auroraOn.on = true
     auroraDetails.forEach { it.on = true }
     auroraMode = 0
     App.it.prefs.auroraColors = 0
@@ -1248,6 +1419,12 @@ private fun ResetButton(show: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
+private fun StyleRow(name: String, about: String, picked: Boolean, enabled: Boolean = true, onPick: () -> Unit) =
+    Box(if (enabled) Modifier else Modifier.alpha(.45f).semantics(mergeDescendants = true) { disabled() }) {
+        SettingRow(name, about, onPick.takeIf { enabled }, role = Role.RadioButton, on = picked) { Box(Modifier.clearAndSetSemantics {}) { RadioButton(picked, null) } }
+    }
+
+@Composable
 fun AppearanceScreen() {
     val ctx = LocalContext.current
     val prefs = App.it.prefs
@@ -1259,12 +1436,18 @@ fun AppearanceScreen() {
         icon = 0
         setIcon(ctx, 0)
     }
-    val wide = Modifier.widthIn(max = 640.dp).fillMaxWidth()
-    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        item { Box(wide) { BackTitle("Appearance") } }
+    SettingsPage("Appearance") {
         item {
-            Section("Theme", wide, action = { ResetButton(Accent != Blue) { setAccent(Blue) } }) {
-                Text("Buttons, sliders and highlights", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.bodySmall)
+            Section("Style") {
+                StyleRow("Liquid Glass", if (glassSupported) "Panes that bend what's behind them" else "Liquid Glass needs Android 13 or later", isGlass, glassSupported) { isGlass = true }
+                StyleRow("Classic", "Flat and dark, as it always was", !isGlass) { isGlass = false }
+            }
+        }
+        if (isGlass) item { GlassLook { show, act -> ResetButton(show, act) } }
+        item {
+            val about = "Buttons, sliders and highlights"
+            Section("Theme", about, action = { ResetButton(Accent != Blue) { setAccent(Blue) } }) {
+                if (!isGlass) Text(about, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 Swatches {
                     themes.forEach { (name, c) -> Swatch(name, SolidColor(c), !accentFromWallpaper && Accent == c) { setAccent(c) } }
                     wallpaperAccent(ctx)?.let { w ->
@@ -1280,7 +1463,7 @@ fun AppearanceScreen() {
             }
         }
         item {
-            Section("Layout", wide, action = { ResetButton(compactLists || nowPlayingStyle != 0 || largeControls) { setLayout(false, 0, false) } }) {
+            Section("Layout", action = { ResetButton(compactLists || nowPlayingStyle != 0 || largeControls) { setLayout(false, 0, false) } }) {
                 ChoiceRow("List density", if (compactLists) 1 else 0, densities) { setLayout(compact = it == 1) }
                 ChoiceRow("Now Playing style", nowPlayingStyle, playerStyles) { setLayout(style = it) }
                 SwitchRow("Large controls", "Bigger buttons and text in Now Playing, for the car", largeControls) { setLayout(large = it) }
@@ -1288,30 +1471,31 @@ fun AppearanceScreen() {
         }
         item {
             val order = homeOrder(homeSaved, homeKeys)
-            Section("Home", wide, action = { ResetButton(order != homeKeys || homeHidden.isNotEmpty()) { setHome(emptyList(), emptySet()) } }) {
-                Text(
-                    "What Home shows, from the top. A section with nothing in it stays out.",
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
+            val about = "What Home shows, from the top. A section with nothing in it stays out."
+            Section("Home", about, action = { ResetButton(order != homeKeys || homeHidden.isNotEmpty()) { setHome(emptyList(), emptySet()) } }) {
+                if (!isGlass) Text(
+                    about, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
                 )
                 order.forEachIndexed { i, key ->
                     val name = HOME_SECTIONS.first { it.first == key }.second
                     val shown = key !in homeHidden
                     fun move(to: Int) = setHome(order.toMutableList().apply { add(to, removeAt(i)) })
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (shown) Ink else Faint)
-                        IconButton({ move(i - 1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Move $name up") }
-                        IconButton({ move(i + 1) }, enabled = i < order.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, "Move $name down") }
-                        Switch(shown, { setHome(hidden = if (it) homeHidden - key else homeHidden + key) }, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
+                    Row(Modifier.fillMaxWidth().rowRule().heightIn(min = if (isGlass) 52.dp else 0.dp).padding(start = 16.dp, end = if (isGlass) 16.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f).padding(vertical = if (isGlass) 8.dp else 0.dp), style = MaterialTheme.typography.bodyLarge, color = if (shown) Ink else Faint)
+                        IconButton({ move(i - 1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Move $name up", small) }
+                        IconButton({ move(i + 1) }, enabled = i < order.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, "Move $name down", small) }
+                        Switch(shown, { setHome(hidden = if (it) homeHidden - key else homeHidden + key) }, Modifier.semantics { contentDescription = "Show $name" }, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
                     }
                 }
             }
         }
         item {
-            Section("App icon", wide, action = { ResetButton(icon != 0, ::resetIcon) }) {
+            val about = "Your launcher may take a few seconds to show the new one."
+            Section("App icon", about, action = { ResetButton(icon != 0, ::resetIcon) }) {
                 FlowRow(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     icons.forEachIndexed { i, ic ->
                         Column(
-                            Modifier.width(84.dp).clip(RoundedCornerShape(12.dp)).clickable { icon = i; setIcon(ctx, i) }.padding(vertical = 8.dp),
+                            Modifier.width(84.dp).clip(RoundedCornerShape(12.dp)).selectable(i == icon, role = Role.RadioButton) { icon = i; setIcon(ctx, i) }.padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Box(Modifier.border(2.dp, if (i == icon) Accent else Color.Transparent, RoundedCornerShape(18.dp)).padding(5.dp)) { LauncherIcon(ic.res, 56.dp) }
@@ -1319,18 +1503,18 @@ fun AppearanceScreen() {
                         }
                     }
                 }
-                Text(
-                    "Your launcher may take a few seconds to show the new one.", style = MaterialTheme.typography.bodySmall,
+                if (!isGlass) Text(
+                    about, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 )
             }
         }
         item {
-            Section("Aurora", wide, action = { ResetButton(!auroraDefault, ::resetAurora) }) {
-                AuroraSwitch(auroraOn)
-                if (auroraOn.on) {
-                    Text("Your palette", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.bodyLarge)
-                    Text("Shown when no cover is colouring the sky, like right now", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            Section("Aurora", action = { ResetButton(!auroraDefault, ::resetAurora) }) {
+                if (isGlass) SwitchRow(auroraOn.title, "${auroraOn.subtitle}, only in dark mode", glassAurora.value) { glassAurora.value = it } else AuroraSwitch(auroraOn)
+                if (auroraShown) {
+                    Text("Your palette", Modifier.fillMaxWidth().rowRule().padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text("Shown when no cover is colouring the sky" + if (isGlass && !LocalPalette.current.dark) "" else ", like right now", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
                     Swatches {
                         auroraPalettes.forEachIndexed { i, (name, colors) -> Swatch(name, Brush.sweepGradient(colors + colors[0]), auroraPalette == i) { setPalette(i) } }
                         Swatch("Custom", Brush.sweepGradient(auroraCustom + auroraCustom[0]), auroraPalette == auroraPalettes.size) { setPalette(auroraPalettes.size) }
@@ -1340,10 +1524,10 @@ fun AppearanceScreen() {
                     ) {
                         Text("Tap to change", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                         auroraCustom.forEachIndexed { i, c ->
-                            Box(Modifier.size(40.dp).clip(CircleShape).background(c).clickable { editing = c to { setCustom(i, it) } })
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(c).clickable(onClickLabel = "Change") { editing = c to { setCustom(i, it) } }.semantics { contentDescription = "Colour ${i + 1}" })
                         }
                     }
-                    if (Build.VERSION.SDK_INT >= 33) Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    if (Build.VERSION.SDK_INT >= 33) Column(Modifier.rowRule().padding(horizontal = 16.dp, vertical = if (isGlass) 10.dp else 4.dp)) {
                         Text("Brightness", style = MaterialTheme.typography.bodyLarge)
                         Slider(
                             auroraBrightness, { auroraBrightness = it }, valueRange = .4f..1.8f,
@@ -1356,19 +1540,24 @@ fun AppearanceScreen() {
                 }
             }
         }
-        if (Accent != Blue || icon != 0 || !auroraDefault || !layoutDefault) item {
-            Box(wide.padding(8.dp)) {
+        if (Accent != Blue || icon != 0 || !auroraDefault || !layoutDefault || isGlass && !glassDefault) item {
+            if (isGlass) Section { SettingRow("Reset all to defaults", onClick = { confirmReset = true }, color = Danger) }
+            else Box(SettingsWidth.padding(8.dp)) {
                 TextButton({ confirmReset = true }) { Text("Reset all to defaults", color = Danger) }
             }
         }
-        item { BottomSpacer() }
     }
     editing?.let { (c, pick) -> ColorDialog(c, { editing = null }, pick) }
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
         containerColor = Elevated,
         title = { Text("Reset appearance?") },
-        text = { Text("Back to the blue theme, the usual layout and Home, the Aurora icon and the classic aurora with everything on. Your custom colours are cleared.") },
+        text = {
+            Text(
+                if (isGlass) "Back to the blue theme, the usual layout and Home, the Aurora icon, light or dark as the phone, the glass as it came, a living background, haptics and no aurora. Your custom colours are cleared. The style stays."
+                else "Back to the blue theme, the usual layout and Home, the Aurora icon and the classic aurora with everything on. Your custom colours are cleared.",
+            )
+        },
         confirmButton = {
             TextButton({
                 setAccent(Blue)
@@ -1376,6 +1565,7 @@ fun AppearanceScreen() {
                 setHome(emptyList(), emptySet())
                 resetIcon()
                 resetAurora()
+                if (isGlass) resetGlass()
                 confirmReset = false
             }) { Text("Reset", color = Danger) }
         },
@@ -1387,44 +1577,47 @@ fun AppearanceScreen() {
 fun HiddenPlaylistsScreen() {
     val playlists = rememberLoad("playlists") { App.it.api.playlists() }
     val hidden = playlists.data.orEmpty().filter { it.id in Hidden.playlists }
-    val wide = Modifier.widthIn(max = 640.dp).fillMaxWidth()
-    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        item { Box(wide) { BackTitle("Hidden playlists") } }
-        item {
-            Text(
-                if (hidden.isEmpty() && !playlists.loading) "Nothing hidden. To hide playlists, long-press them in your library and tap Hide."
-                else "They stay on the server, just out of your home and library on this phone.",
-                wide.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        items(hidden, key = { it.id }) { p ->
+    SettingsPage("Hidden playlists") {
+        val none = hidden.isEmpty() && !playlists.loading
+        val how = "To hide playlists, long-press them in your library and tap Hide."
+        val about = "They stay on the server, just out of your home and library on this phone."
+        if (!isGlass) item {
+            Text(if (none) "Nothing hidden. $how" else about, SettingsWidth.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+        } else if (hidden.isEmpty()) item {
+            if (!none) Waiting()
+            else if (playlists.data == null && Hidden.playlists.isNotEmpty()) Empty("Couldn't load your playlists", playlists.error, GlassIcons.Offline) { OutlinedButton(playlists.refresh) { Text("Try again") } }
+            else Empty("Nothing hidden", how, GlassIcons.Hide)
+        } else item { Spacer(Modifier.height(16.dp)) }
+        itemsIndexed(hidden, key = { _, it -> it.id }) { i, p ->
             val t = p.tile()
-            Row(wide.padding(start = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Slice(i, hidden.size, 76.dp) { Row(SettingsWidth.padding(start = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(48.dp), 120)
                 Box(Modifier.weight(1f)) {
-                    SettingRow(t.title, if (p.mix != null) "Mix" else "Playlist • ${p.owner}") {
-                        TextButton({ Hidden.set(listOf(p.id), false) }) { Text("Unhide", color = AccentInk) }
+                    SettingRow(t.title, if (p.mix != null) "Mix" else "Playlist • ${p.owner}", ruled = false) {
+                        TextButton({ Hidden.set(listOf(p.id), false) }, flush) { Text("Unhide", color = AccentInk) }
                     }
                 }
-            }
+            } }
         }
-        item { BottomSpacer() }
+        if (isGlass && hidden.isNotEmpty()) item { Footnote(about) }
     }
 }
 
 /** The figures on top of a cache page. */
 @Composable
-private fun CacheSummary(title: String, about: String) =
-    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink.copy(alpha = .06f)).padding(16.dp)) {
+private fun CacheSummary(title: String, about: String) {
+    Card(Modifier.clip(RoundedCornerShape(20.dp)).background(Ink.copy(alpha = .06f))) {
         Text(title, style = MaterialTheme.typography.titleLarge)
         Text(about, style = MaterialTheme.typography.bodySmall)
     }
+    if (isGlass) Spacer(Modifier.height(16.dp))
+}
 
 @Composable
 fun SongCacheScreen() {
     val songs by produceState<List<Streamed>?>(null) { value = withContext(Dispatchers.IO) { App.it.offline.streamed() } }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { BackTitle("Song cache") }
+    SettingsPage("Song cache", wide = true) {
+        if (isGlass && songs == null) item { Waiting() }
         songs?.let { list ->
             item {
                 CacheSummary(
@@ -1434,9 +1627,8 @@ fun SongCacheScreen() {
                         "are swapped for a copy at it, so more fit.",
                 )
             }
-            items(list, key = { it.key }) { CachedSong(it) }
+            itemsIndexed(list, key = { _, it -> it.key }) { i, it -> Slice(i, list.size, 76.dp) { CachedSong(it) } }
         }
-        item { BottomSpacer() }
     }
 }
 
@@ -1457,12 +1649,23 @@ private fun CachedSong(c: Streamed) {
 }
 
 @Composable
+private fun ImageSummary(files: List<File>) = CacheSummary("${files.size} images • ${formatBytes(files.sumOf { it.length() })}", "Covers and artist photos, newest first, up to 512 MB.")
+
+@Composable
 fun ImageCacheScreen() {
     val ctx = LocalContext.current
     // Coil keeps each image as <key>.1 beside its headers in <key>.0; a cover's pointer to its picture has an empty .1.
     val files by produceState<List<File>?>(null) {
         value = withContext(Dispatchers.IO) {
             ctx.imageLoader.diskCache?.directory?.toFile()?.listFiles { f -> f.name.endsWith(".1") && f.length() > 0 }?.sortedByDescending { it.lastModified() }.orEmpty()
+        }
+    }
+    if (isGlass) return SettingsColumn {
+        val across = columns(96.dp)
+        GlassPage("Image cache") {
+            val list = files ?: return@GlassPage item { Waiting() }
+            item { ImageSummary(list) }
+            grid(list, across, { it.name }, gap = 8.dp, top = 8.dp) { f, m -> AsyncImage(f, null, m.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(Tile), contentScale = ContentScale.Crop) }
         }
     }
     LazyVerticalGrid(
@@ -1472,9 +1675,7 @@ fun ImageCacheScreen() {
         item(span = { GridItemSpan(maxLineSpan) }) { BackTitle("Image cache") }
         files?.let { list ->
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.padding(bottom = 8.dp)) {
-                    CacheSummary("${list.size} images • ${formatBytes(list.sumOf { it.length() })}", "Covers and artist photos, newest first, up to 512 MB.")
-                }
+                Box(Modifier.padding(bottom = 8.dp)) { ImageSummary(list) }
             }
             items(list, key = { it.name }) { f ->
                 AsyncImage(f, null, Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(Tile), contentScale = ContentScale.Crop)
@@ -1504,8 +1705,8 @@ private fun describeSaved(f: File): Pair<String, String?> = runCatching {
 fun SavedInfoScreen() {
     val files by produceState<List<File>?>(null) { value = withContext(Dispatchers.IO) { App.it.api.savedFiles() } }
     var open by remember { mutableStateOf<File?>(null) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { BackTitle("Saved info") }
+    SettingsPage("Saved info", wide = true) {
+        if (isGlass && files == null) item { Waiting() }
         files?.let { list ->
             item {
                 CacheSummary(
@@ -1513,17 +1714,16 @@ fun SavedInfoScreen() {
                     "The server's last answers, so pages open at once and work offline. Newest first; tap one to read it.",
                 )
             }
-            items(list, key = { it.name }) { f ->
+            itemsIndexed(list, key = { _, it -> it.name }) { i, f ->
                 val about by produceState<Pair<String, String?>?>(null, f) { value = withContext(Dispatchers.IO) { describeSaved(f) } }
-                SettingRow(
+                Slice(i, list.size) { SettingRow(
                     about?.let { it.second ?: it.first } ?: "…",
                     listOfNotNull(about?.first?.takeIf { about?.second != null }, formatBytes(f.length()), DateUtils.getRelativeTimeSpanString(f.lastModified()))
                         .joinToString(" • "),
                     { open = f },
-                )
+                ) }
             }
         }
-        item { BottomSpacer() }
     }
     open?.let { f ->
         val text by produceState<String?>(null, f) {
