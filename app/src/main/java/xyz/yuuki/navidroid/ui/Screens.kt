@@ -1414,7 +1414,7 @@ internal fun playlistSaver(e: PlaylistEdit, c: Collection): () -> Unit {
                         offline.unpin(c.kind, c.id)
                         playlistsChanged(c.id)
                         e.busy = false
-                        nav.back()
+                        nav.stack.removeAll { it == Route.Open(c.kind, c.id) } // whatever was opened over it meanwhile stays
                         toast("Deleted ${c.title}")
                     }.onFailure { fail("delete", it) }
                 }

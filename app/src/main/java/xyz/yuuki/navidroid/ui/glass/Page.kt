@@ -91,6 +91,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -446,7 +447,8 @@ fun TileMenu(t: Tile, open: Boolean, onDismiss: () -> Unit, anchor: Anchor, prev
         /** Closes, fetches the songs, and then [act]s on them. */
         fun withSongs(act: (List<Song>) -> Unit) {
             onDismiss()
-            scope.launch { runCatching { songsOf(t) }.onSuccess { if (it.isEmpty()) toast("Nothing to play in ${t.title}") else act(it) }.onFailure { toast("Couldn't load ${t.title}") } }
+            // Not the card's: scrolled away, it would take this with it.
+            App.it.scope.launch(Dispatchers.Main) { runCatching { songsOf(t) }.onSuccess { if (it.isEmpty()) toast("Nothing to play in ${t.title}") else act(it) }.onFailure { toast("Couldn't load ${t.title}") } }
         }
         MenuShortcuts {
             MenuShortcut("Shuffle", GlassIcons.Shuffle) { withSongs { player?.play(it, shuffled = true, from = t.title) } }
@@ -471,7 +473,7 @@ fun TileMenu(t: Tile, open: Boolean, onDismiss: () -> Unit, anchor: Anchor, prev
             item(if (pinned) "Remove download" else "Download", if (pinned) GlassIcons.Downloaded else GlassIcons.Download) {
                 onDismiss()
                 if (pinned) App.it.offline.unpin(t.kind, t.id)
-                else scope.launch { runCatching { App.it.api.collection(t.kind, t.id) }.onSuccess { App.it.offline.pin(it) }.onFailure { toast("Couldn't download ${t.title}") } }
+                else App.it.scope.launch(Dispatchers.Main) { runCatching { App.it.api.collection(t.kind, t.id) }.onSuccess { App.it.offline.pin(it) }.onFailure { toast("Couldn't download ${t.title}") } }
             }
         }
         if (t.kind == Kind.Album || t.kind == Kind.Playlist) {

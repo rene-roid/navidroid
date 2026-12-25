@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.App
@@ -422,7 +423,7 @@ fun GlassArtist(id: String) {
     val beside = isLandscape()
     val title = a?.artist?.name.orEmpty()
     /** Everything of theirs, for [act]. */
-    fun withSongs(p: ArtistPage, act: (List<Song>) -> Unit) = scope.launch { runCatching { api.artistSongs(p) }.onSuccess(act).onFailure { toast("Couldn't load $title") } }
+    fun withSongs(p: ArtistPage, act: (List<Song>) -> Unit) = App.it.scope.launch(Dispatchers.Main) { runCatching { api.artistSongs(p) }.onSuccess(act).onFailure { toast("Couldn't load $title") } }
 
     ColourPage(
         title, color, trailing = a?.let {
