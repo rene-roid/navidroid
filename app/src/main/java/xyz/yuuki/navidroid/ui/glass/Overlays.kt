@@ -352,10 +352,11 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
         val lifted = if (preview == null) origin else minOf(origin.width, screen.width - 2 * margin).let { w ->
             Rect(Offset(origin.left.coerceIn(margin, maxOf(margin, screen.width - margin - w)), origin.top.coerceIn(roof, maxOf(roof, floor - origin.height))), Size(w, origin.height))
         }
+        var push by remember { mutableFloatStateOf(0f) } // down, to leave the menu room over what it's for
         if (preview != null) {
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = (if (p.dark) 0.34f else 0.20f) * o.shown.value.coerceIn(0f, 1f)) })
             Box(
-                Modifier.offset { val v = o.shown.value; IntOffset(mix(origin.left, lifted.left, v).roundToInt(), mix(origin.top, lifted.top, v).roundToInt()) }
+                Modifier.offset { val v = o.shown.value; IntOffset(mix(origin.left, lifted.left, v).roundToInt(), mix(origin.top, lifted.top + push, v).roundToInt()) }
                     .size(with(density) { lifted.width.toDp() }, with(density) { lifted.height.toDp() })
                     .graphicsLayer { val e = 1f + 0.04f * o.shown.value; scaleX = e; scaleY = e; alpha = ramp(0f, 0.2f, o.shown.value) },
             ) { preview() }
@@ -367,7 +368,8 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
             val below = if (preview != null) lifted.bottom + gap else lifted.top
             val height = natural.coerceAtMost((floor - roof).coerceAtLeast(0f))
             val up = below + height > floor
-            val top = (if (!up) below else if (preview != null) lifted.top - gap - height else lifted.bottom - height).coerceIn(roof, maxOf(roof, floor - height))
+            push = if (preview == null || !up) 0f else (roof + height + gap - lifted.top).coerceIn(0f, maxOf(0f, floor - lifted.bottom))
+            val top = (if (!up) below else if (preview != null) lifted.top + push - gap - height else lifted.bottom - height).coerceIn(roof, maxOf(roof, floor - height))
             end[0] = left; end[1] = top; end[2] = height; end[3] = if (up) 1f else 0f
             return Rect(Offset(left, top), Size(width, height))
         }
