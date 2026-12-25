@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.Button
+import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +41,7 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import xyz.yuuki.navidroid.ui.Accent
+import xyz.yuuki.navidroid.ui.AccentInk
 import xyz.yuuki.navidroid.ui.Bg
 import xyz.yuuki.navidroid.ui.NavidroidTheme
 import xyz.yuuki.navidroid.ui.OnAccent
@@ -100,7 +100,7 @@ class PlaylistWidgetConfigActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding()) {
                     Text("Playlist widget", Modifier.padding(24.dp), style = MaterialTheme.typography.headlineMedium)
                     when {
-                        saving || (choices == null && error == null) -> Center { CircularProgressIndicator(color = Accent) }
+                        saving || (choices == null && error == null) -> Center { CircularProgressIndicator(color = AccentInk) }
                         choices == null -> Center {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                                 Text(error!!, color = Sub, style = MaterialTheme.typography.bodyMedium)

@@ -6,8 +6,8 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
+import xyz.yuuki.navidroid.ui.glass.AlertDialog
+import xyz.yuuki.navidroid.ui.glass.OutlinedTextField
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -74,16 +74,17 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.CircularProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.Icon
+import xyz.yuuki.navidroid.ui.glass.IconButton
+import androidx.compose.material3.LinearProgressIndicator as M3LinearProgress
+import androidx.compose.material3.CircularProgressIndicator as M3CircularProgress
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import xyz.yuuki.navidroid.ui.glass.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -180,9 +181,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
+import xyz.yuuki.navidroid.ui.glass.ModalBottomSheet
+import xyz.yuuki.navidroid.ui.glass.RadioButton
+import xyz.yuuki.navidroid.ui.glass.Switch
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.semantics.semantics
@@ -383,7 +384,7 @@ private fun QuickGrid(tiles: List<Tile>, modifier: Modifier = Modifier.padding(h
 
 @Composable
 fun Loading() = Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-    CircularProgressIndicator(color = Accent, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
+    CircularProgressIndicator(color = AccentInk, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
 }
 
 @Composable
@@ -540,7 +541,7 @@ fun SearchScreen() {
                 }
                 // Always takes its room, so results don't jump when a search starts or ends.
                 Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(2.dp)) {
-                    if (searching) LinearProgressIndicator(Modifier.fillMaxSize(), color = Accent, trackColor = Color.Transparent)
+                    if (searching) M3LinearProgress(Modifier.fillMaxSize(), color = AccentInk, trackColor = Color.Transparent)
                 }
             }
         }
@@ -888,7 +889,7 @@ fun LibraryScreen(column: Boolean = false) {
                         if (query.isEmpty()) Text("Search your library", color = Sub, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         BasicTextField(
                             query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White), cursorBrush = SolidColor(Accent),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink), cursorBrush = SolidColor(Accent),
                         )
                     }
                     if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear", Modifier.size(20.dp), tint = Sub) }
@@ -924,7 +925,7 @@ fun LibraryScreen(column: Boolean = false) {
         val all = rows + downloaded.filter { "${it.kind}:${it.id}" !in keys && Hidden.shows(it) }
         val shown = libraryRows(all, filter, sort, user, showMixes, ::saved, ::pinned) { hit(it.title, creator(it, user)) }
 
-        val chipColors = @Composable { on: Boolean -> if (on) Accent to OnAccent else Tile to Color.White }
+        val chipColors = @Composable { on: Boolean -> if (on) Accent to OnAccent else Tile to Ink }
         @Composable
         fun LazyItemScope.chip(on: Boolean, label: String, onClick: () -> Unit, content: @Composable () -> Unit) = chipColors(on).let { (bg, fg) ->
             Surface(on, onClick, Modifier.animateItem().height(32.dp), shape = RoundedCornerShape(16.dp), color = bg, contentColor = fg) {
@@ -1297,7 +1298,7 @@ private fun EditForm(e: PlaylistEdit, c: Collection) {
             TextButton({ e.asking = true }, enabled = !e.busy) { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.weight(1f))
             TextButton({ e.on = false }, enabled = !e.busy) { Text("Cancel", color = Sub) }
-            TextButton({ save() }, enabled = e.name.isNotBlank() && !e.busy) { Text("Save", color = Accent) }
+            TextButton({ save() }, enabled = e.name.isNotBlank() && !e.busy) { Text("Save", color = AccentInk) }
         }
     }
     if (e.missing > 0) AlertDialog(
@@ -1449,11 +1450,11 @@ private fun PinButton(c: Collection) {
     val done = c.songs.count { !it.isExternal && states[it.id] == Download.STATE_COMPLETED }
     IconButton({ if (pinned) offline.unpin(c.kind, c.id) else offline.pin(c) }) {
         Box(contentAlignment = Alignment.Center) {
-            if (pinned && done < total) CircularProgressIndicator(
+            if (pinned && done < total) M3CircularProgress(
                 progress = { done / total.toFloat() },
-                Modifier.size(30.dp), color = Accent, strokeWidth = 2.dp, trackColor = Color.White.copy(alpha = .15f),
+                Modifier.size(30.dp), color = AccentInk, strokeWidth = 2.dp, trackColor = Ink.copy(alpha = .15f),
             )
-            Icon(Icons.Rounded.ArrowCircleDown, if (pinned) "Remove download" else "Download", Modifier.size(if (pinned && done < total) 22.dp else 30.dp), tint = if (pinned) Accent else Sub)
+            Icon(Icons.Rounded.ArrowCircleDown, if (pinned) "Remove download" else "Download", Modifier.size(if (pinned && done < total) 22.dp else 30.dp), tint = if (pinned) AccentInk else Sub)
         }
     }
 }

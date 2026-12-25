@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -248,8 +249,8 @@ fun CircularProgressIndicator(modifier: Modifier = Modifier, color: Color = Prog
     if (isGlass) Spinner(modifier, LocalPalette.current.text2) else M3CircularProgressIndicator(modifier, color, strokeWidth)
 
 @Composable
-fun LinearProgressIndicator(progress: () -> Float, modifier: Modifier = Modifier, color: Color = ProgressIndicatorDefaults.linearColor, trackColor: Color = ProgressIndicatorDefaults.linearTrackColor) {
-    if (!isGlass) return M3LinearProgressIndicator(progress, modifier, color, trackColor)
+fun LinearProgressIndicator(progress: () -> Float, modifier: Modifier = Modifier, color: Color = ProgressIndicatorDefaults.linearColor, trackColor: Color = ProgressIndicatorDefaults.linearTrackColor, drawStopIndicator: (DrawScope.() -> Unit)? = null) {
+    if (!isGlass) return if (drawStopIndicator == null) M3LinearProgressIndicator(progress, modifier, color, trackColor) else M3LinearProgressIndicator(progress, modifier, color, trackColor, drawStopIndicator = drawStopIndicator)
     val fill = LocalPalette.current.fill
     Spacer(modifier.progressSemantics(progress().coerceIn(0f, 1f)).defaultMinSize(120.dp, 5.dp).clip(Capsule).drawBehind {
         drawRect(fill)

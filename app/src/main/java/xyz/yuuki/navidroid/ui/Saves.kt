@@ -7,9 +7,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.Icon
+import xyz.yuuki.navidroid.ui.glass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -144,9 +144,9 @@ fun SaveButton(song: Song, size: Dp = 22.dp) {
     val state = Saves.state(song)
     IconButton({ Saves.save(song) }, enabled = state.canSave) {
         when (state) {
-            LibraryState.Saving -> CircularProgressIndicator(Modifier.size(size), Color.White, 2.dp)
+            LibraryState.Saving -> CircularProgressIndicator(Modifier.size(size), Ink, 2.dp)
             LibraryState.Saved -> LikedHeart(Modifier.size(size), state.action)
-            LibraryState.Streaming -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = Color.White)
+            LibraryState.Streaming -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = Ink)
             LibraryState.Held -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = HoldColor)
             LibraryState.Failed -> Icon(Icons.Rounded.Refresh, state.action, Modifier.size(size), tint = MaterialTheme.colorScheme.error)
         }
@@ -167,7 +167,7 @@ fun ServerMark(song: Song, full: Boolean = false) {
     val tint = when (state) {
         LibraryState.Held -> HoldColor
         LibraryState.Failed -> MaterialTheme.colorScheme.error
-        else -> Color.White.copy(alpha = .85f)
+        else -> Ink.copy(alpha = .85f)
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 5.dp)) {
         Icon(Icons.Rounded.CloudQueue, if (state == LibraryState.Streaming && !full) label else null, Modifier.size(16.dp), tint)

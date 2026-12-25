@@ -23,9 +23,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.Icon
+import xyz.yuuki.navidroid.ui.glass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,7 +65,7 @@ fun WeeklyCard(playlist: Playlist) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("NEW THIS WEEK", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
             Text(playlist.name, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(if (playlist.songCount == 1) "1 song picked for you" else "${playlist.songCount} songs picked for you", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .8f))
+            Text(if (playlist.songCount == 1) "1 song picked for you" else "${playlist.songCount} songs picked for you", style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = .8f))
         }
         Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, null, Modifier.size(18.dp))
     }
@@ -154,7 +154,7 @@ private fun RadioCard(song: Song, loading: Boolean, play: () -> Unit) {
             Cover(song.coverArt, 300, Modifier.size(136.dp), RoundedCornerShape(8.dp))
             Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).background(Color.Black.copy(alpha = .78f), CircleShape),
                 contentAlignment = Alignment.Center) {
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), Color.White, 2.dp)
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp), Ink, 2.dp)
                 else Icon(Icons.Rounded.Radio, "Start radio", Modifier.size(21.dp))
             }
         }

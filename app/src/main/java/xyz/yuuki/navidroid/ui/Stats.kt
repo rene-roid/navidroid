@@ -51,8 +51,8 @@ private fun StatCard(i: Int, modifier: Modifier = Modifier, content: @Composable
 
 @Composable
 private fun Big(value: String, label: String, modifier: Modifier = Modifier) = Column(modifier) {
-    Text(label.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp, color = Color.White.copy(alpha = .8f))
-    Text(value, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(18.sp, 40.sp), fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(label.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp, color = Ink.copy(alpha = .8f))
+    Text(value, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(18.sp, 40.sp), fontWeight = FontWeight.ExtraBold, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -60,12 +60,12 @@ private fun RankRow(rank: Int, cover: String?, title: String, sub: String, round
     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 5.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Text("$rank", Modifier.width(28.dp), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White.copy(alpha = .7f))
+    Text("$rank", Modifier.width(28.dp), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ink.copy(alpha = .7f))
     Cover(cover, 120, Modifier.size(48.dp), if (round) CircleShape else RoundedCornerShape(6.dp))
     Spacer(Modifier.width(12.dp))
     Column(Modifier.weight(1f)) {
-        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = Ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(sub, style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = .8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

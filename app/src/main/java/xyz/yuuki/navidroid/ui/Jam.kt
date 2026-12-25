@@ -32,25 +32,25 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import xyz.yuuki.navidroid.ui.glass.AlertDialog
+import xyz.yuuki.navidroid.ui.glass.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.Icon
+import xyz.yuuki.navidroid.ui.glass.IconButton
+import xyz.yuuki.navidroid.ui.glass.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import xyz.yuuki.navidroid.ui.glass.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
+import xyz.yuuki.navidroid.ui.glass.OutlinedTextField
+import xyz.yuuki.navidroid.ui.glass.RadioButton
+import xyz.yuuki.navidroid.ui.glass.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
+import xyz.yuuki.navidroid.ui.glass.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import xyz.yuuki.navidroid.ui.glass.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,7 +103,7 @@ private val accentButton @Composable get() = ButtonDefaults.buttonColors(contain
 private fun Chip(label: String, on: Boolean, onClick: () -> Unit) = Box(
     Modifier.clip(CircleShape).background(if (on) Accent else Tile).selectable(on, role = Role.RadioButton, onClick = onClick).heightIn(min = 40.dp).padding(horizontal = 16.dp),
     contentAlignment = Alignment.Center,
-) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) OnAccent else Color.White) }
+) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) OnAccent else Ink) }
 
 // ---- hosting --------------------------------------------------------------------------------
 
@@ -117,11 +117,11 @@ fun JamPill(modifier: Modifier = Modifier) {
     val live = session
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.clip(CircleShape).background(if (live != null) Accent else Color.White.copy(alpha = .12f)).clickable { open = true }
+            Modifier.clip(CircleShape).background(if (live != null) Accent else Ink.copy(alpha = .12f)).clickable { open = true }
                 .heightIn(min = 40.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val tint = if (live != null) OnAccent else Color.White
+            val tint = if (live != null) OnAccent else Ink
             Icon(Icons.Rounded.Groups, null, Modifier.size(20.dp), tint = tint)
             Text(
                 if (live != null) "${settings.name} · ${people(live.guests.size)}" else "Start a Jam", style = MaterialTheme.typography.labelLarge, color = tint,
@@ -147,7 +147,7 @@ fun JamSheet(onDismiss: () -> Unit) {
             Text(if (live == null) "Start a Jam" else "Your Jam", style = MaterialTheme.typography.titleLarge)
             if (live == null) Text("Friends on your Wi-Fi open a link and pick songs for your queue. They don't need the app.", style = MaterialTheme.typography.bodySmall)
             else {
-                Text(live.url, style = MaterialTheme.typography.bodyLarge, color = Accent)
+                Text(live.url, style = MaterialTheme.typography.bodyLarge, color = AccentInk)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         {
@@ -164,7 +164,7 @@ fun JamSheet(onDismiss: () -> Unit) {
                             ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Jam link", live.url))
                             Toast.makeText(ctx, "Link copied", Toast.LENGTH_SHORT).show()
                         },
-                        Modifier.weight(1f).heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(containerColor = Tile, contentColor = Color.White),
+                        Modifier.weight(1f).heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(containerColor = Tile, contentColor = Ink),
                     ) {
                         Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
                         Text("Copy", Modifier.padding(start = 8.dp), color = LocalContentColor.current, style = MaterialTheme.typography.labelLarge)
@@ -189,7 +189,7 @@ fun JamSheet(onDismiss: () -> Unit) {
                 Column {
                     Row {
                         Text("Songs each guest can have waiting", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Text(if (s.maxPerGuest == 0) "No limit" else "${s.maxPerGuest}", style = MaterialTheme.typography.bodyLarge, color = Accent)
+                        Text(if (s.maxPerGuest == 0) "No limit" else "${s.maxPerGuest}", style = MaterialTheme.typography.bodyLarge, color = AccentInk)
                     }
                     // 1 to 10, and one notch further for no limit.
                     Slider(
@@ -247,7 +247,7 @@ fun JoinJam(onDone: () -> Unit) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { join() }),
             )
         },
-        confirmButton = { TextButton(::join, enabled = base != null) { Text("Join", color = if (base != null) Accent else Faint) } },
+        confirmButton = { TextButton(::join, enabled = base != null) { Text("Join", color = if (base != null) AccentInk else Faint) } },
         dismissButton = { TextButton(onDone) { Text("Cancel", color = Sub) } },
     )
 }
@@ -384,7 +384,7 @@ fun JamScreen(base: String) {
                                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                                     Text(now.song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(now.song.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    now.by?.let { Text("Added by $it", style = MaterialTheme.typography.bodySmall, color = Accent, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    now.by?.let { Text("Added by $it", style = MaterialTheme.typography.bodySmall, color = AccentInk, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                     // Runs on between polls while the host plays.
                                     val pos by produceState(st.positionMs, st.positionMs, st.playing, now.song.id) {
                                         val since = SystemClock.elapsedRealtime()
@@ -397,14 +397,14 @@ fun JamScreen(base: String) {
                                     val dur = now.song.duration * 1000f
                                     LinearProgressIndicator(
                                         { if (dur > 0) (pos / dur).coerceIn(0f, 1f) else 0f }, Modifier.padding(top = 10.dp).fillMaxWidth(),
-                                        color = Color.White, trackColor = Color.White.copy(alpha = .2f), drawStopIndicator = {},
+                                        color = Ink, trackColor = Ink.copy(alpha = .2f), drawStopIndicator = {},
                                     )
                                 }
                             }
                         }
                         if (st.votesNeeded > 0 && now != null) Button(
                             { act("skip") }, Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 48.dp), enabled = !st.voted,
-                            colors = ButtonDefaults.buttonColors(containerColor = Tile, contentColor = Color.White, disabledContainerColor = Tile, disabledContentColor = Sub),
+                            colors = ButtonDefaults.buttonColors(containerColor = Tile, contentColor = Ink, disabledContainerColor = Tile, disabledContentColor = Sub),
                         ) {
                             Text("${if (st.voted) "You voted to skip" else "Vote to skip"} · ${st.votes} of ${st.votesNeeded}", color = LocalContentColor.current, style = MaterialTheme.typography.labelLarge)
                         }
@@ -430,7 +430,7 @@ fun JamScreen(base: String) {
                     JamRow(base, s, null) {
                         val added = s.id in queued
                         TextButton({ act("add", "Added ${s.title}", "id" to s.id) }, enabled = st.canAdd && !full && !added) {
-                            Text(if (added) "Added" else "Add", color = if (st.canAdd && !full && !added) Accent else Faint, style = MaterialTheme.typography.labelLarge)
+                            Text(if (added) "Added" else "Add", color = if (st.canAdd && !full && !added) AccentInk else Faint, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

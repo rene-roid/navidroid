@@ -370,7 +370,7 @@ fun HeartButton(liked: Boolean, size: Dp = 28.dp, onClick: () -> Unit) = IconBut
 @Composable
 fun LikedHeart(modifier: Modifier, description: String?) = Box(modifier) {
     Icon(Icons.Rounded.Favorite, description, Modifier.matchParentSize(), tint = Color.White)
-    Icon(Icons.Rounded.Favorite, null, Modifier.matchParentSize().scale(.82f), tint = Accent)
+    Icon(Icons.Rounded.Favorite, null, Modifier.matchParentSize().scale(.82f), tint = AccentInk)
 }
 
 /** Playlists hidden from home and the library, on this phone only; Settings lists them to bring back. */
@@ -511,7 +511,7 @@ fun coverRequest(ctx: Context, id: String, size: Int): ImageRequest.Builder {
 
 @Composable
 fun Cover(
-    id: String?, size: Int, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(4.dp), alpha: Float = 1f, colorFilter: ColorFilter? = null,
+    id: String?, size: Int, modifier: Modifier = Modifier, shape: Shape = coverShape(4.dp, size <= 120), alpha: Float = 1f, colorFilter: ColorFilter? = null,
     onError: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
@@ -522,6 +522,10 @@ fun Cover(
         modifier = modifier.clip(shape).background(Elevated),
     )
 }
+
+/** How round a cover is: [classic], or iOS' in Liquid Glass, tighter for the small ones of a list. */
+@Composable
+fun coverShape(classic: Dp, small: Boolean = false) = RoundedCornerShape(if (!isGlass) classic else if (small) 7.dp else 10.dp)
 
 private val colors = LruCache<String, Color>(300)
 
@@ -562,7 +566,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
     ) {
         if (value == null && mix.subject != null) value = runCatching { App.it.api.artistCover(mix.subject) }.getOrNull() ?: coverArt
     }
-    BoxWithConstraints(modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(Elevated)) {
+    BoxWithConstraints(modifier.aspectRatio(1f).clip(coverShape(6.dp)).background(Elevated)) {
         val w = maxWidth
         val sp = with(LocalDensity.current) { { f: Float -> (w * f).toSp() } }
         val shadow = Shadow(Color(0x40000000), androidx.compose.ui.geometry.Offset(0f, 2f), 12f)
@@ -582,7 +586,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
             if (w >= 96.dp) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(.28f).padding(horizontal = w * .07f), contentAlignment = Alignment.CenterStart) {
                 Text(
                     mix.title, fontSize = sp(.10f), lineHeight = sp(.105f), fontWeight = FontWeight.W800, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(color = Color.White, shadow = shadow),
                 )
             }
         } else {
@@ -590,7 +594,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
             Cover(art, 300, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), alpha = .35f, colorFilter = grayscale)
             if (w >= 96.dp) Text(
                 mix.title, fontSize = sp(.13f), lineHeight = sp(.135f), fontWeight = FontWeight.W800, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(color = Color.White, shadow = shadow),
                 modifier = Modifier.align(Alignment.BottomStart).padding(w * .07f),
             )
         }
@@ -602,7 +606,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
 
 @Composable
 fun LikedCover(modifier: Modifier = Modifier) = BoxWithConstraints(
-    modifier.aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
+    modifier.aspectRatio(1f).clip(coverShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
     contentAlignment = Alignment.Center,
 ) {
     Icon(Icons.Rounded.Favorite, null, Modifier.size(maxWidth * .38f), tint = Color.White)
@@ -610,9 +614,9 @@ fun LikedCover(modifier: Modifier = Modifier) = BoxWithConstraints(
 
 @Composable
 fun GenreCover(name: String, modifier: Modifier = Modifier) = BoxWithConstraints(
-    modifier.aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(Color(xyz.yuuki.navidroid.paletteColor(name))),
+    modifier.aspectRatio(1f).clip(coverShape(4.dp)).background(Color(xyz.yuuki.navidroid.paletteColor(name))),
 ) {
-    Text(name, Modifier.padding(maxWidth * .08f), fontWeight = FontWeight.W800, fontSize = with(LocalDensity.current) { (maxWidth * .14f).toSp() }, maxLines = 2)
+    Text(name, Modifier.padding(maxWidth * .08f), Color.White, fontWeight = FontWeight.W800, fontSize = with(LocalDensity.current) { (maxWidth * .14f).toSp() }, maxLines = 2)
 }
 
 /** The right artwork for any tile: mix art, Liked Songs, an artist (round) or plain cover. */
@@ -671,7 +675,7 @@ fun PlayButton(playing: Boolean, size: Dp = 56.dp, onClick: () -> Unit) = Box(
 fun FavoriteMark() = LikedHeart(Modifier.padding(end = 4.dp).size(14.dp), "Saved")
 
 @Composable
-fun DownloadedMark() = Icon(Icons.Rounded.ArrowCircleDown, "Downloaded", Modifier.padding(end = 4.dp).size(14.dp), tint = Accent)
+fun DownloadedMark() = Icon(Icons.Rounded.ArrowCircleDown, "Downloaded", Modifier.padding(end = 4.dp).size(14.dp), tint = AccentInk)
 
 @Composable
 fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Boolean = true, inset: androidx.compose.ui.unit.Dp = 16.dp) {
@@ -690,13 +694,13 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
         Modifier.fillMaxWidth().pickable(song, onClick).padding(start = inset, top = if (compact) 2.dp else 6.dp, bottom = if (compact) 2.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (number != null) Text("$number", Modifier.width(28.dp), color = if (current) Accent else Sub, style = MaterialTheme.typography.bodyMedium)
+        if (number != null) Text("$number", Modifier.width(28.dp), color = if (current) AccentInk else Sub, style = MaterialTheme.typography.bodyMedium)
         if (showArt) {
             Cover(song.coverArt, 120, Modifier.size(if (compact) 40.dp else 48.dp))
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) Accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) AccentInk else Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val held = Saves.state(song) == LibraryState.Held
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!held) ServerMark(song)
@@ -754,7 +758,7 @@ internal fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> 
             // Unnamed, as it would be read out on every row; the row's menu has both actions.
             icon, null,
             Modifier.align(at).padding(horizontal = 20.dp).graphicsLayer { alpha = (sign * dx.value / 96.dp.toPx()).coerceIn(0f, 1f) },
-            tint = Accent,
+            tint = AccentInk,
         )
         side(right, Alignment.CenterStart, 1f)
         side(left, Alignment.CenterEnd, -1f)
@@ -872,8 +876,8 @@ fun AddToPlaylist(songs: List<Song>, onDone: () -> Unit) {
             title = { Text("Already in ${p.name}") },
             text = { Text(if (fresh.isEmpty()) "Every song is already in this playlist." else "${there.size} of ${songs.size} songs are already in this playlist.") },
             confirmButton = {
-                if (fresh.isEmpty()) TextButton({ scope.launch { add(p, songs) } }) { Text("Add anyway", color = Accent) }
-                else TextButton({ scope.launch { add(p, fresh) } }) { Text("Skip duplicates", color = Accent) }
+                if (fresh.isEmpty()) TextButton({ scope.launch { add(p, songs) } }) { Text("Add anyway", color = AccentInk) }
+                else TextButton({ scope.launch { add(p, fresh) } }) { Text("Skip duplicates", color = AccentInk) }
             },
             dismissButton = {
                 if (fresh.isEmpty()) TextButton({ dupes = null }) { Text("Cancel", color = Sub) }
@@ -949,7 +953,7 @@ fun NewPlaylist(songs: List<Song> = emptyList(), onDone: (String?) -> Unit) {
                 keyboardActions = KeyboardActions(onDone = { create() }),
             )
         },
-        confirmButton = { TextButton(::create, enabled = name.isNotBlank() && !busy) { Text("Create", color = Accent) } },
+        confirmButton = { TextButton(::create, enabled = name.isNotBlank() && !busy) { Text("Create", color = AccentInk) } },
         dismissButton = { TextButton({ onDone(null) }) { Text("Cancel", color = Sub) } },
     )
 }

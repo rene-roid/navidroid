@@ -88,30 +88,30 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.Button
+import xyz.yuuki.navidroid.ui.glass.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.DropdownMenu
+import xyz.yuuki.navidroid.ui.glass.DropdownMenuItem
+import xyz.yuuki.navidroid.ui.glass.HorizontalDivider
+import xyz.yuuki.navidroid.ui.glass.Icon
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.IconButton
+import xyz.yuuki.navidroid.ui.glass.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
+import xyz.yuuki.navidroid.ui.glass.OutlinedButton
+import xyz.yuuki.navidroid.ui.glass.TextField
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import xyz.yuuki.navidroid.HOME_SECTIONS
 import xyz.yuuki.navidroid.homeOrder
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
+import xyz.yuuki.navidroid.ui.glass.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
+import xyz.yuuki.navidroid.ui.glass.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import xyz.yuuki.navidroid.ui.glass.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -169,7 +169,7 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import xyz.yuuki.navidroid.ui.glass.ModalBottomSheet
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -192,6 +192,7 @@ import xyz.yuuki.navidroid.probeAddress
 import xyz.yuuki.navidroid.Api
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.song
+import xyz.yuuki.navidroid.ui.glass.AlertDialog
 
 val fieldColors @Composable get() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = Surface, unfocusedContainerColor = Surface, disabledContainerColor = Surface,
@@ -248,8 +249,8 @@ internal fun ProbeField(
                 r == null -> "Checking…" to Sub
                 else -> when (val p = r.second) {
                     is Probe.Found -> found(p.name) + (if (r.first.startsWith("http://")) " • not encrypted (http)" else "") to Green
-                    Probe.NotSubsonic -> none to Red
-                    is Probe.Unreachable -> "Can't reach this address: ${p.reason}" to Red
+                    Probe.NotSubsonic -> none to Danger
+                    is Probe.Unreachable -> "Can't reach this address: ${p.reason}" to Danger
                 }
             }
             Text(text, color = color, style = MaterialTheme.typography.bodySmall)
@@ -261,10 +262,10 @@ internal fun ProbeField(
 
 @Composable
 private fun ErrorBox(lines: List<String>) = Row(
-    Modifier.fillMaxWidth().clip(fieldShape).background(Red.copy(alpha = .14f)).padding(14.dp),
+    Modifier.fillMaxWidth().clip(fieldShape).background(Danger.copy(alpha = .14f)).padding(14.dp),
     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    Icon(Icons.Rounded.ErrorOutline, null, tint = Red)
+    Icon(Icons.Rounded.ErrorOutline, null, tint = Danger)
     Column { lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) } }
 }
 
@@ -367,9 +368,9 @@ fun LoginScreen(onCancel: (() -> Unit)? = null, onDone: () -> Unit) {
                         }
                     }
                     TextButton({ servers += ServerField() }) {
-                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = Accent)
+                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = AccentInk)
                         Spacer(Modifier.width(6.dp))
-                        Text("Add another address (e.g. your home network)", color = Accent)
+                        Text("Add another address (e.g. your home network)", color = AccentInk)
                     }
                     Button(
                         { account = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = reachable.isNotEmpty(),
@@ -377,7 +378,7 @@ fun LoginScreen(onCancel: (() -> Unit)? = null, onDone: () -> Unit) {
                     ) { Text("Continue", color = LocalContentColor.current, style = MaterialTheme.typography.titleMedium) }
                 } else {
                     Row(
-                        Modifier.fillMaxWidth().clip(fieldShape).background(Color.White.copy(alpha = .06f)).padding(start = 14.dp),
+                        Modifier.fillMaxWidth().clip(fieldShape).background(Ink.copy(alpha = .06f)).padding(start = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Rounded.Check, null, tint = Green)
@@ -385,7 +386,7 @@ fun LoginScreen(onCancel: (() -> Unit)? = null, onDone: () -> Unit) {
                             Text(servers.firstNotNullOfOrNull { (it.result?.second as? Probe.Found)?.name } ?: "Server", style = MaterialTheme.typography.bodyLarge)
                             Text(reachable.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton({ account = false }, enabled = !busy) { Text("Change", color = Accent) }
+                        TextButton({ account = false }, enabled = !busy) { Text("Change", color = AccentInk) }
                     }
                     val focus = remember { FocusRequester() }
                     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -418,12 +419,11 @@ fun LoginScreen(onCancel: (() -> Unit)? = null, onDone: () -> Unit) {
                     }
                 }
             }
-            if (onCancel != null) TextButton(onCancel, Modifier.padding(top = 8.dp), enabled = !busy) { Text("Cancel", color = Color.White) }
+            if (onCancel != null) TextButton(onCancel, Modifier.padding(top = 8.dp), enabled = !busy) { Text("Cancel", color = Ink) }
         }
     }
 }
 
-private val Red = Color(0xFFF15E6C)
 
 /** Our typography bakes in text colors, which would override the field's focused/disabled colors. */
 @Composable
@@ -451,7 +451,7 @@ internal fun Section(
         Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp, color = Sub, modifier = Modifier.weight(1f))
         action()
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = .06f)).padding(vertical = 4.dp), content = content)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink.copy(alpha = .06f)).padding(vertical = 4.dp), content = content)
 }
 
 @Composable
@@ -507,7 +507,7 @@ internal fun ChoiceRow(
         }
         DropdownMenu(open, { open = false }, containerColor = Elevated) {
             options.forEach { (v, label) ->
-                DropdownMenuItem({ Text(label) }, { onChange(v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Rounded.Check, null, tint = Accent) })
+                DropdownMenuItem({ Text(label) }, { onChange(v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Rounded.Check, null, tint = AccentInk) })
             }
         }
     }
@@ -633,8 +633,8 @@ private fun ColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -
     var sat by remember { mutableFloatStateOf(hsv[1]) }
     var value by remember { mutableFloatStateOf(hsv[2]) }
     val c = Color.hsv(hue, sat, value)
-    val sliderColors = SliderDefaults.colors(thumbColor = c, activeTrackColor = c, inactiveTrackColor = Color.White.copy(alpha = .15f))
-    androidx.compose.material3.AlertDialog(
+    val sliderColors = SliderDefaults.colors(thumbColor = c, activeTrackColor = c, inactiveTrackColor = Ink.copy(alpha = .15f))
+    AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Elevated,
         title = { Text("Custom colour") },
@@ -650,7 +650,7 @@ private fun ColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Color) -
             }
         },
         confirmButton = { TextButton({ onPick(c); onDismiss() }) { Text("Use", color = c) } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel", color = Color.White) } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel", color = Ink) } },
     )
 }
 
@@ -744,7 +744,7 @@ private fun AccountCard(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val where = (server as? Probe.Found)?.name ?: conn.active.substringAfter("://")
     Column(
         SettingsWidth.padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(Accent.copy(alpha = .3f), Color.White.copy(alpha = .06f)))).padding(16.dp),
+            .background(Brush.linearGradient(listOf(Accent.copy(alpha = .3f), Ink.copy(alpha = .06f)))).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The avatar's initial is sized by the text style around it.
@@ -757,7 +757,7 @@ private fun AccountCard(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     val ms = latency[conn.active]
                     val known = conn.active in latency
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (ms != null) Green else if (known) Red else Faint))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (ms != null) Green else if (known) Danger else Faint))
                     Text(
                         if (ms != null) "Connected • $ms ms" else if (known) "Can't reach the server" else "Checking…",
                         Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall,
@@ -767,27 +767,27 @@ private fun AccountCard(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ nav.go(Route.Server) }, Modifier.weight(1f)) {
-                Icon(Icons.Rounded.Dns, null, Modifier.size(18.dp), tint = Color.White)
+                Icon(Icons.Rounded.Dns, null, Modifier.size(18.dp), tint = Ink)
                 Spacer(Modifier.width(6.dp))
-                Text("Server", color = Color.White)
+                Text("Server", color = Ink)
             }
             OutlinedButton({ confirm = true }, Modifier.weight(1f)) {
-                Icon(Icons.AutoMirrored.Rounded.Logout, null, Modifier.size(18.dp), tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.Logout, null, Modifier.size(18.dp), tint = Ink)
                 Spacer(Modifier.width(6.dp))
-                Text("Log out", color = Color.White)
+                Text("Log out", color = Ink)
             }
         }
         OutlinedButton({ switching = true }, Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(18.dp), tint = Color.White)
+            Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(18.dp), tint = Ink)
             Spacer(Modifier.width(6.dp))
-            Text("Switch account", color = Color.White)
+            Text("Switch account", color = Ink)
         }
     }
     if (switching) AccountsSheet({ switching = false }) {
         switching = false
         onAddAccount()
     }
-    if (confirm) androidx.compose.material3.AlertDialog(
+    if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         containerColor = Elevated,
         title = { Text("Log out?") },
@@ -797,8 +797,8 @@ private fun AccountCard(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                     if (App.it.account == DEFAULT_ACCOUNT) "Downloads stay on this phone." else "This account's downloads are removed from this phone.",
             )
         },
-        confirmButton = { TextButton({ confirm = false; onLogout() }) { Text("Log out", color = Red) } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Cancel", color = Color.White) } },
+        confirmButton = { TextButton({ confirm = false; onLogout() }) { Text("Log out", color = Danger) } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Cancel", color = Ink) } },
     )
 }
 
@@ -824,9 +824,9 @@ private fun AccountsSheet(onDismiss: () -> Unit, onAdd: () -> Unit) {
                 row(
                     a.label, { if (active) onDismiss() else app.restartAs(accounts.copy(active = a.id)) },
                     { Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFFE1118C)), contentAlignment = Alignment.Center) { Text(a.label.take(1).uppercase(), fontWeight = FontWeight.W800) } },
-                ) { if (active) Icon(Icons.Rounded.Check, "In use", tint = Accent) }
+                ) { if (active) Icon(Icons.Rounded.Check, "In use", tint = AccentInk) }
             }
-            row("Add account", onAdd, { Box(Modifier.size(40.dp).clip(CircleShape).background(Tile), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Color.White) } })
+            row("Add account", onAdd, { Box(Modifier.size(40.dp).clip(CircleShape).background(Tile), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Ink) } })
         }
     }
 }
@@ -928,7 +928,7 @@ fun ServerScreen() {
     SettingsPage("Server & connection") {
         item {
             Section("Addresses", action = {
-                if (conn.checking) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = Accent, strokeWidth = 2.dp)
+                if (conn.checking) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = AccentInk, strokeWidth = 2.dp)
                 else IconButton(conn.recheck) { Icon(Icons.Rounded.Refresh, "Check again") }
             }) {
                 endpoints.forEachIndexed { i, ep ->
@@ -939,7 +939,7 @@ fun ServerScreen() {
                         listOfNotNull("Preferred".takeIf { i == 0 && endpoints.size > 1 }, if (testing) "Checking…" else ms?.let { "$it ms" } ?: "Unreachable").joinToString(" • "),
                         if (i > 0) ({ save(listOf(ep) + (endpoints - ep)) }) else null,
                         if (testing) Icons.Rounded.MoreHoriz else if (ms != null) Icons.Rounded.Check else Icons.Rounded.CloudOff,
-                        if (testing) Sub else if (ms != null) Green else Red,
+                        if (testing) Sub else if (ms != null) Green else Danger,
                     ) {
                         if (ep == conn.active) Text(
                             "In use", Modifier.clip(CircleShape).background(Accent.copy(alpha = .22f)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1015,7 +1015,7 @@ fun StorageScreen() {
             Section {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text("${formatBytes(storage.sum())} on this phone", style = MaterialTheme.typography.titleMedium)
-                    Row(Modifier.padding(top = 10.dp).fillMaxWidth().height(10.dp).clip(CircleShape).background(Color.White.copy(alpha = .1f))) {
+                    Row(Modifier.padding(top = 10.dp).fillMaxWidth().height(10.dp).clip(CircleShape).background(Ink.copy(alpha = .1f))) {
                         storage.forEachIndexed { i, b -> if (b > 0) Box(Modifier.weight(b.toFloat()).fillMaxHeight().background(storageColors[i])) }
                     }
                 }
@@ -1027,19 +1027,19 @@ fun StorageScreen() {
                         Box(Modifier.weight(1f)) { SettingRow(title, "${formatBytes(storage[i])} • $about", trailing = trailing) }
                     }
                 part(0, "Downloads", "Pinned playlists and albums", Route.Downloads) {
-                    TextButton({ nav.go(Route.Downloads) }) { Text("Manage", color = Accent) }
+                    TextButton({ nav.go(Route.Downloads) }) { Text("Manage", color = AccentInk) }
                 }
                 part(1, "Song cache", "Songs heard or lined up next, up to 1 GB", Route.SongCache) {
-                    TextButton({ clear(app.offline::clearStreamCache) }) { Text("Clear", color = Accent) }
+                    TextButton({ clear(app.offline::clearStreamCache) }) { Text("Clear", color = AccentInk) }
                 }
                 part(2, "Image cache", "Covers, fetched again as you browse", Route.ImageCache) {
                     TextButton({
                         ctx.imageLoader.memoryCache?.clear()
                         clear { ctx.imageLoader.diskCache?.clear() }
-                    }) { Text("Clear", color = Accent) }
+                    }) { Text("Clear", color = AccentInk) }
                 }
                 part(3, "Saved info", "Albums, artists and playlists, to open fast and offline", Route.SavedInfo) {
-                    TextButton({ clear { app.api.clearSaved() } }) { Text("Clear", color = Accent) }
+                    TextButton({ clear { app.api.clearSaved() } }) { Text("Clear", color = AccentInk) }
                 }
             }
         }
@@ -1136,9 +1136,9 @@ fun DownloadsScreen() {
                         if (paused) offline.resume() else offline.pause()
                         paused = !paused
                     }) {
-                        Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null, Modifier.size(18.dp), tint = Color.White)
+                        Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null, Modifier.size(18.dp), tint = Ink)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (paused) "Resume" else "Pause", color = Color.White)
+                        Text(if (paused) "Resume" else "Pause", color = Ink)
                     }
                 }
             }
@@ -1164,7 +1164,7 @@ fun DownloadsScreen() {
                     Text("$have of $total downloaded", style = MaterialTheme.typography.bodySmall)
                     if (have < total) LinearProgressIndicator(
                         progress = { have / total.toFloat() }, Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp),
-                        color = Accent, trackColor = Color.White.copy(alpha = .1f),
+                        color = AccentInk, trackColor = Ink.copy(alpha = .1f),
                     )
                 }
                 IconButton({ offline.unpin(t.kind, t.id) }) { Icon(Icons.Rounded.Close, "Remove download", tint = Sub) }
@@ -1180,7 +1180,7 @@ fun DownloadsScreen() {
                         Text(s?.title ?: d.request.id, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         LinearProgressIndicator(
                             progress = { (d.percentDownloaded / 100f).coerceIn(0f, 1f) }, Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp),
-                            color = Accent, trackColor = Color.White.copy(alpha = .1f),
+                            color = AccentInk, trackColor = Ink.copy(alpha = .1f),
                         )
                     }
                 }
@@ -1188,17 +1188,17 @@ fun DownloadsScreen() {
         }
         if (pins.isNotEmpty()) item {
             HorizontalDivider(Modifier.padding(top = 24.dp), color = Elevated)
-            TextButton({ confirmClear = true }, Modifier.padding(8.dp)) { Text("Remove all downloads", color = Color(0xFFF15E6C)) }
+            TextButton({ confirmClear = true }, Modifier.padding(8.dp)) { Text("Remove all downloads", color = Danger) }
         }
         item { BottomSpacer() }
     }
-    if (confirmClear) androidx.compose.material3.AlertDialog(
+    if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         containerColor = Elevated,
         title = { Text("Remove all downloads?") },
         text = { Text("Everything you downloaded is deleted from this phone. Your playlists stay on the server.") },
-        confirmButton = { TextButton({ offline.unpinAll(); confirmClear = false }) { Text("Remove", color = Color(0xFFF15E6C)) } },
-        dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel", color = Color.White) } },
+        confirmButton = { TextButton({ offline.unpinAll(); confirmClear = false }) { Text("Remove", color = Danger) } },
+        dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel", color = Ink) } },
     )
 }
 
@@ -1208,8 +1208,8 @@ private fun Swatch(name: String, fill: Brush, selected: Boolean, onClick: () -> 
     Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
-    Box(Modifier.size(48.dp).border(2.dp, if (selected) Color.White else Color.Transparent, CircleShape).padding(5.dp).clip(CircleShape).background(fill))
-    Text(name, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = if (selected) Color.White else Sub, textAlign = TextAlign.Center, maxLines = 2)
+    Box(Modifier.size(48.dp).border(2.dp, if (selected) Ink else Color.Transparent, CircleShape).padding(5.dp).clip(CircleShape).background(fill))
+    Text(name, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = if (selected) Ink else Sub, textAlign = TextAlign.Center, maxLines = 2)
 }
 
 @Composable
@@ -1244,7 +1244,7 @@ private fun resetAurora() {
 /** Shown in a section's header while it differs from how the app ships. */
 @Composable
 private fun ResetButton(show: Boolean, onClick: () -> Unit) {
-    if (show) TextButton(onClick) { Text("Reset", color = Accent) }
+    if (show) TextButton(onClick) { Text("Reset", color = AccentInk) }
 }
 
 @Composable
@@ -1298,7 +1298,7 @@ fun AppearanceScreen() {
                     val shown = key !in homeHidden
                     fun move(to: Int) = setHome(order.toMutableList().apply { add(to, removeAt(i)) })
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (shown) Color.White else Faint)
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (shown) Ink else Faint)
                         IconButton({ move(i - 1) }, enabled = i > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Move $name up") }
                         IconButton({ move(i + 1) }, enabled = i < order.lastIndex) { Icon(Icons.Rounded.KeyboardArrowDown, "Move $name down") }
                         Switch(shown, { setHome(hidden = if (it) homeHidden - key else homeHidden + key) }, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
@@ -1315,7 +1315,7 @@ fun AppearanceScreen() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Box(Modifier.border(2.dp, if (i == icon) Accent else Color.Transparent, RoundedCornerShape(18.dp)).padding(5.dp)) { LauncherIcon(ic.res, 56.dp) }
-                            Text(ic.name, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = if (i == icon) Color.White else Sub, textAlign = TextAlign.Center, maxLines = 2)
+                            Text(ic.name, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, color = if (i == icon) Ink else Sub, textAlign = TextAlign.Center, maxLines = 2)
                         }
                     }
                 }
@@ -1348,7 +1348,7 @@ fun AppearanceScreen() {
                         Slider(
                             auroraBrightness, { auroraBrightness = it }, valueRange = .4f..1.8f,
                             onValueChangeFinished = { prefs.auroraBrightness = (auroraBrightness * 100).toInt() },
-                            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color.White.copy(alpha = .15f)),
+                            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Ink.copy(alpha = .15f)),
                         )
                     }
                     ChoiceRow("Colours come from", auroraMode, auroraModes) { auroraMode = it; prefs.auroraColors = it }
@@ -1358,13 +1358,13 @@ fun AppearanceScreen() {
         }
         if (Accent != Blue || icon != 0 || !auroraDefault || !layoutDefault) item {
             Box(wide.padding(8.dp)) {
-                TextButton({ confirmReset = true }) { Text("Reset all to defaults", color = Color(0xFFF15E6C)) }
+                TextButton({ confirmReset = true }) { Text("Reset all to defaults", color = Danger) }
             }
         }
         item { BottomSpacer() }
     }
     editing?.let { (c, pick) -> ColorDialog(c, { editing = null }, pick) }
-    if (confirmReset) androidx.compose.material3.AlertDialog(
+    if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
         containerColor = Elevated,
         title = { Text("Reset appearance?") },
@@ -1377,9 +1377,9 @@ fun AppearanceScreen() {
                 resetIcon()
                 resetAurora()
                 confirmReset = false
-            }) { Text("Reset", color = Color(0xFFF15E6C)) }
+            }) { Text("Reset", color = Danger) }
         },
-        dismissButton = { TextButton({ confirmReset = false }) { Text("Cancel", color = Color.White) } },
+        dismissButton = { TextButton({ confirmReset = false }) { Text("Cancel", color = Ink) } },
     )
 }
 
@@ -1403,7 +1403,7 @@ fun HiddenPlaylistsScreen() {
                 TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(48.dp), 120)
                 Box(Modifier.weight(1f)) {
                     SettingRow(t.title, if (p.mix != null) "Mix" else "Playlist • ${p.owner}") {
-                        TextButton({ Hidden.set(listOf(p.id), false) }) { Text("Unhide", color = Accent) }
+                        TextButton({ Hidden.set(listOf(p.id), false) }) { Text("Unhide", color = AccentInk) }
                     }
                 }
             }
@@ -1415,7 +1415,7 @@ fun HiddenPlaylistsScreen() {
 /** The figures on top of a cache page. */
 @Composable
 private fun CacheSummary(title: String, about: String) =
-    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = .06f)).padding(16.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ink.copy(alpha = .06f)).padding(16.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge)
         Text(about, style = MaterialTheme.typography.bodySmall)
     }
@@ -1529,7 +1529,7 @@ fun SavedInfoScreen() {
         val text by produceState<String?>(null, f) {
             value = withContext(Dispatchers.IO) { runCatching { JSONObject(f.readText()).toString(2) }.getOrElse { "Couldn't read it" }.take(50_000) }
         }
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { open = null },
             containerColor = Elevated,
             title = { Text(describeSaved(f).let { it.second ?: it.first }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -1539,7 +1539,7 @@ fun SavedInfoScreen() {
                     fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp, color = Sub,
                 )
             },
-            confirmButton = { TextButton({ open = null }) { Text("Close", color = Accent) } },
+            confirmButton = { TextButton({ open = null }) { Text("Close", color = AccentInk) } },
         )
     }
 }

@@ -27,7 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.Icon
+import xyz.yuuki.navidroid.ui.glass.Icon
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -42,10 +42,10 @@ import androidx.compose.foundation.layout.fillMaxSize as uiFillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth as uiFillMaxWidth
 import androidx.compose.foundation.layout.padding as uiPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Button
+import xyz.yuuki.navidroid.ui.glass.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
+import xyz.yuuki.navidroid.ui.glass.RadioButton
+import xyz.yuuki.navidroid.ui.glass.Switch
 import androidx.compose.material3.Text as UiText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
