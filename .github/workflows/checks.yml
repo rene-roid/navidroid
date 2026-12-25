@@ -1,0 +1,58 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests
+            run: ./gradlew --continue testGithubDebugUnitTest testXiaomiDebugUnitTest
+          # Signed with a debug key made up on the spot, so these APKs are only looked at. Never upload them:
+          # one installed by mistake would refuse every real update.
+          - name: Release build
+            run: |
+              ./gradlew assembleGithubRelease assembleXiaomiRelease
+              for flavor in github xiaomi; do
+                sh scripts/check-release-ctors.sh app/build/outputs/apk/$flavor/release/app-$flavor-release.apk
+              done
+          - name: Lint
+            run: |
+              ./gradlew --continue lintGithubDebug lintXiaomiDebug || {
+                grep -rh ': Error: ' app/build/intermediates/lint_intermediate_text_report | sort -u
+                exit 1
+              }
+    steps:
+      # By commit, as a tag can be moved to other code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25 # the one gradle/gradle-daemon-jvm.properties asks for
+      # One per job: each needs other libraries, and the first to end would leave out those of the rest.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: gradle-${{ matrix.name }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts') }}
+          restore-keys: gradle-${{ matrix.name }}-
+      - run: ${{ matrix.run }}
