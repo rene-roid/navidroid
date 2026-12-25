@@ -1,7 +1,9 @@
 package xyz.yuuki.navidroid
 
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
+import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import okhttp3.mockwebserver.MockResponse
@@ -13,6 +15,7 @@ import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Future
 
@@ -41,6 +44,55 @@ class PlaybackTest : ServerTest() {
         until("the song to fail") { player.playerError != null }
         until("a second try") { player.playerError == null }
         assertFalse("music started by itself", player.playWhenReady)
+    }
+
+    private fun asks(method: String) = asked.count { it.method == method }
+
+    /** A song that was playing when the server stopped answering, once the quick tries to go on are over. */
+    private fun startAndLoseTheServer(): Player {
+        for (m in listOf("ping", "stream")) on(m) { MockResponse().setResponseCode(503) }
+        leaveQueue("1", "2")
+        val player = start()
+        until("the queue to come back") { player.mediaItemCount == 2 }
+        player.play()
+        // Between two of its quick tries it isn't stopped for this long.
+        var stopped = 0
+        until("it to give up") {
+            stopped = if (player.playerError != null) stopped + 1 else 0
+            asks("ping") >= 3 && stopped > 100
+        }
+        return player
+    }
+
+    @Test
+    fun aSongStoppedByAServerOutOfReachGoesOnOnceItIsBack() {
+        val player = startAndLoseTheServer()
+        on("ping") { ok() }
+        val before = asks("stream")
+        // The network never changed, so nothing but the app itself can find out.
+        until("the song to be asked for again") { asks("stream") > before }
+        assertTrue(player.playWhenReady)
+    }
+
+    @Test
+    fun aSongStoppedByAServerOutOfReachDoesNotTalkOverAnotherApp() {
+        val player = startAndLoseTheServer()
+        shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(true)
+        app.api.online.value = false
+        app.api.online.value = true
+        until("the song to load again") { player.playerError == null }
+        assertFalse("music started over the other app", player.playWhenReady)
+    }
+
+    @Test
+    fun aPausedSongDoesNotKeepAskingForAServer() {
+        val player = startAndLoseTheServer()
+        player.pause()
+        until("the wait to end") { true }
+        repeat(100) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) }
+        val before = asks("ping")
+        repeat(100) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) }
+        assertEquals(before, asks("ping"))
     }
 
     @Test
