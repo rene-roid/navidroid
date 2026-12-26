@@ -166,14 +166,14 @@ internal fun BoxScope.FilterBar(
                 val on = f in filter.facets
                 val icon = if (f == Facet.Saved) (if (on) GlassIcons.HeartFill else GlassIcons.Heart) else GlassIcons.Download
                 Box(
-                    Modifier.width(38.dp).fillMaxHeight().tap(f.label, Role.Checkbox, mark = HeldDisc) { onFilter(filter.toggle(f)) }.semantics { selected = on },
+                    Modifier.width(35.dp).fillMaxHeight().tap(f.label, Role.Checkbox, mark = HeldDisc) { onFilter(filter.toggle(f)) }.semantics { selected = on },
                     Alignment.Center,
                 ) {
                     if (on) Box(Modifier.size(34.dp).background(p.accent, Capsule))
                     Glyph(icon, 17.dp, if (on) OnAccent else p.text)
                 }
             }
-            Box(Modifier.padding(horizontal = 3.dp).width(0.8.dp).height(20.dp).background(p.line))
+            Box(Modifier.padding(horizontal = 2.dp).width(0.8.dp).height(20.dp).background(p.line))
 
             Box(
                 Modifier.weight(1f, fill = false).fillMaxHeight()
