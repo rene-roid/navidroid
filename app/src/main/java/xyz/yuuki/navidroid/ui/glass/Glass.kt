@@ -365,20 +365,21 @@ half4 main(float2 c) {
     k.b = content.eval(c + o * 0.88).b;
     k.a = 1.0;
     k.rgb = mix(k.rgb, tint.rgb, tint.a);
+    float shine = 0.0;
+    if (light > 0.0 && lit.z > 0.0 && boxSd(p, lit, min(lit.z, lit.w)) < 1.0) {
+        float glow = smoothstep(75.0 * px, 6.0 * px, distance(p, finger));
+        k.rgb += light * (dark > 0.5 ? half3(0.05 + 0.15 * glow) : -half3(0.85, 0.79, 0.70) * (0.055 + 0.09 * glow));
+        shine = light * smoothstep(2.0 * px, 0.0, abs(d)) * 0.4;
+    }
+
     // Whatever is behind, what's written on it can be read: dark glass never gets lighter than this, nor light glass darker.
     half l = dot(k.rgb, half3(0.299, 0.587, 0.114));
     k.rgb = dark > 0.5 ? k.rgb * min(1.0, 0.40 / max(l, 0.001)) : 1.0 - (1.0 - k.rgb) * min(1.0, 0.20 / max(1.0 - l, 0.001));
 
-    if (light > 0.0 && lit.z > 0.0 && boxSd(p, lit, min(lit.z, lit.w)) < 1.0) {
-        float glow = smoothstep(75.0 * px, 6.0 * px, distance(p, finger));
-        k.rgb += light * (dark > 0.5 ? half3(0.05 + 0.15 * glow) : -half3(0.85, 0.79, 0.70) * (0.055 + 0.09 * glow));
-        k.rgb += light * smoothstep(2.0 * px, 0.0, abs(d)) * 0.4;
-    }
-
     // iOS 27's rim: a bright line above and below that fades inwards, and a dark edge on the sides.
     float line = smoothstep(0.75 * px, 0.0, abs(d + 0.5 * px)) + 0.34 * exp(d / (1.7 * px));
     float upright = pow(abs(g.y), 1.8);
-    k.rgb += rim * line * upright * (g.y < 0.0 ? 1.0 : 0.72);
+    k.rgb += shine + rim * line * upright * (g.y < 0.0 ? 1.0 : 0.72);
     k.rgb *= 1.0 - 0.34 * smoothstep(1.3 * px, 0.0, abs(d + 0.5 * px)) * pow(abs(g.x), 2.5);
     if (lit.z == 0.0) k.rgb += light * (0.05 + 0.20 * smoothstep(90.0 * px, 8.0 * px, distance(p, finger)));
     k.rgb = clamp(k.rgb, 0.0, 1.0);
