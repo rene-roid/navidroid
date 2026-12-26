@@ -1,6 +1,8 @@
 package xyz.yuuki.navidroid.ui.glass
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -264,7 +266,7 @@ internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: M
     fun go(to: Int) = scope.launch {
         if (to != 0) {
             // Touched again halfway, the song still changes.
-            try { slide.animateTo(to * width * 0.75f, swiftSpring(0.18f, threshold = 1f)) } finally { if (to < 0) player.c.seekToNextMediaItem() else player.c.seekToPreviousMediaItem() }
+            try { slide.animateTo(to * width * 0.75f, tween(120, easing = FastOutLinearInEasing)) } finally { if (to < 0) player.c.seekToNextMediaItem() else player.c.seekToPreviousMediaItem() }
             slide.snapTo(-to * width * 0.75f)
         }
         slide.animateTo(0f, swiftSpring(0.32f, 0.85f))
