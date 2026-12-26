@@ -4,14 +4,9 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -21,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,10 +23,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -48,29 +38,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.dropWhile
@@ -78,7 +57,6 @@ import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.Levels
 import xyz.yuuki.navidroid.ui.Aurora
 import xyz.yuuki.navidroid.ui.HomeTint
-import xyz.yuuki.navidroid.ui.LibraryScreen
 import xyz.yuuki.navidroid.ui.LightBars
 import xyz.yuuki.navidroid.ui.LocalNav
 import xyz.yuuki.navidroid.ui.LocalPlayer
@@ -199,87 +177,5 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
         LaunchedEffect(nav.stack.toList()) { Selection.clear(); dock.shrink(false); focus.clearFocus() }
         LaunchedEffect(Selection.active) { if (Selection.active) focus.clearFocus() } // its bar would be behind the keyboard
         BackHandler(Selection.active && !sheet.isOpen) { Selection.clear() }
-    }
-}
-
-/** Back, title and actions. The glass doesn't travel with the page: only what's on it changes. */
-@Composable
-private fun BoxScope.TopBar(stack: PageStack, behind: Backdrop, edges: Edges) {
-    val n = stack.pages.size
-    val page = stack.pages.last()
-    fun GraphicsLayerScope.appear(v: Float) {
-        alpha = ramp(0.05f, 0.6f, v); compositingStrategy = CompositingStrategy.ModulateAlpha
-        val s = mix(0.55f, 1f, v); scaleX = s; scaleY = s
-    }
-    // Titles in the bar: the one on top comes in as the one under leaves.
-    if (!page.ownBar) stack.pages.takeLast(2).forEach { x ->
-        val rises = x === page
-        val busy = if (x.key.startsWith("0:")) 128.dp else 116.dp
-        Box(Modifier.align(Alignment.TopCenter).padding(top = edges.top, start = edges.start + busy, end = edges.end + busy).heightIn(min = 44.dp).graphicsLayer {
-            val v = if (n < 2) 1f else if (rises) stack.shown.value else 1f - stack.shown.value
-            alpha = x.under() * ramp(0.3f, 1f, v)
-            translationX = (1f - v) * 70.dp.toPx() * if (rises) 1f else -1f
-        }.clearAndSetSemantics {}, Alignment.Center) { Text(x.title, style = glassText(17f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
-    }
-    if (n > 1) GlassButton(
-        GlassIcons.Back, "Back", behind,
-        Modifier.padding(start = edges.start + 16.dp, top = edges.top).graphicsLayer { appear(if (n == 2) stack.shown.value else 1f) },
-    ) { stack.back() }
-    page.trailing?.let { actions ->
-        Box(Modifier.align(Alignment.TopEnd).padding(end = edges.end + 16.dp, top = edges.top).graphicsLayer { appear(if (n < 2) 1f else stack.shown.value) }) { actions(behind) }
-    }
-}
-
-/** Several icons in one capsule, for a page's end of the bar. */
-@Composable
-fun BarButtons(behind: Backdrop, content: @Composable () -> Unit) {
-    val q = rememberPress()
-    Row(Modifier.glass(behind, Capsule, q, lens = 12.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { content() }
-}
-
-@Composable
-fun BarButton(icon: ImageVector, label: String, color: Color = LocalPalette.current.text, onClick: () -> Unit) =
-    Box(Modifier.size(42.dp, 44.dp).tap(label, onClick = onClick), Alignment.Center) { Glyph(icon, 20.dp, color) }
-
-/** On wide screens the tabs stand in a pane of glass at the side: icons on a phone, names too on a tablet, and in landscape the library under them. */
-@Composable
-private fun Sidebar(tabs: List<Tab>, tab: Int, behind: Backdrop, column: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
-    val nav = LocalNav.current
-    val here = nav.stack.last()
-    val pane = rememberLayerBackdrop()
-    Column(modifier.glass(behind, RoundedCornerShape(28.dp), exportTo = pane, tint = panelTint, tone = panelColor()).pointerInput(Unit) {}.padding(8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-        CompositionLocalProvider(LocalBehind provides pane) {
-            tabs.forEachIndexed { i, t ->
-                // The library is right below.
-                if (!column || t.route != Route.Library) SideItem(t.name, t.icon, i == tab, column) { onPick(i) }
-            }
-            if (column) Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) { CompositionLocalProvider(LocalEdges provides Edges(bottom = 8.dp)) { LibraryScreen(column = true) } }
-            else Spacer(Modifier.weight(1f))
-            if (column) Row(Modifier.fillMaxWidth()) {
-                Box(Modifier.weight(1f)) { SideItem("Downloads", GlassIcons.Download, here == Route.Downloads, true) { if (here != Route.Downloads) nav.go(Route.Downloads) } }
-                Box(Modifier.weight(1f)) { SideItem("Settings", GlassIcons.Settings, here == Route.Settings, true) { if (here != Route.Settings) nav.go(Route.Settings) } }
-            } else {
-                SideItem("Downloads", GlassIcons.Download, here == Route.Downloads, false) { if (here != Route.Downloads) nav.go(Route.Downloads) }
-                SideItem("Settings", GlassIcons.Settings, here == Route.Settings, false) { if (here != Route.Settings) nav.go(Route.Settings) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SideItem(name: String, icon: ImageVector, on: Boolean, row: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    val color = if (on) p.accent else p.text
-    val base = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (on) p.fill else Color.Transparent).selectable(on, role = Role.Tab, onClick = onClick)
-    when {
-        row -> Row(base.heightIn(min = 46.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Glyph(icon, 22.dp, color)
-            Text(name, style = glassText(15.5f, 600, color), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        isTablet() -> Column(base.padding(vertical = 9.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
-            Glyph(icon, 24.dp, color)
-            Text(name, style = glassText(11f, 600, color), maxLines = 1)
-        }
-        else -> Box(base.height(48.dp).semantics { contentDescription = name }, Alignment.Center) { Glyph(icon, 23.dp, color) }
     }
 }

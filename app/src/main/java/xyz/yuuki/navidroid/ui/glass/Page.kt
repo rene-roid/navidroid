@@ -42,7 +42,6 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -60,13 +59,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,7 +71,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -149,7 +144,7 @@ fun columns(each: Dp): Int {
 }
 
 /** [first] is the title's place in the list: what's before it, gone or not, doesn't count. */
-private fun under(state: LazyListState, density: Float, from: Float, to: Float, first: Int = 0) = state.firstVisibleItemIndex.let {
+internal fun under(state: LazyListState, density: Float, from: Float, to: Float, first: Int = 0) = state.firstVisibleItemIndex.let {
     if (it > first) 1f else if (it < first) 0f else ramp(from * density, to * density, state.firstVisibleItemScrollOffset.toFloat())
 }
 
@@ -205,63 +200,6 @@ fun GlassPage(
         over(here)
     }
 }
-
-// ---- pages with the colour of their cover -----------------------------------------------------
-
-private val OnColour = Palette(true, Color.White)
-
-/** A page tinted by [color], with [art] from edge to edge at the top, stretching when pulled; [head] goes over its lower part. */
-@Composable
-fun ColourPage(
-    title: String, color: Color, state: LazyListState = rememberLazyListState(), trailing: (@Composable (Backdrop) -> Unit)? = null,
-    art: (@Composable (Modifier) -> Unit)?, head: @Composable () -> Unit, content: LazyListScope.() -> Unit,
-) {
-    val edges = LocalEdges.current
-    val page = LocalPage.current
-    val density = LocalDensity.current.density
-    val here = rememberLayerBackdrop()
-    val bounce = remember { IosBounce() }
-    val config = LocalConfiguration.current
-    // As tall as the screen lets it be with the first songs still in sight.
-    val height = minOf(config.screenWidthDp.dp * 1.29f, config.screenHeightDp.dp * 0.62f).coerceAtLeast(320.dp)
-    SideEffect {
-        page.title = title
-        page.under = { under(state, density, height.value * 0.58f, height.value * 0.64f) }
-        page.trailing = trailing
-        page.coloured = true
-        page.toTop = { state.animateScrollToItem(0) }
-    }
-    val accent = LocalPalette.current.accent
-    // White where the accent wouldn't stand out, as iOS has all its text on covers' colours.
-    WithDark(remember(accent, color) { OnColour.copy(accent = readable(accent, true, OVER_COLOUR).takeIf { contrast(it, color) >= 3f } ?: Color.White) }) {
-        Box(Modifier.fillMaxSize().background(color)) {
-            LazyColumn(Modifier.fillMaxSize().layerBackdrop(here).background(color), state, PaddingValues(bottom = edges.bottom), flingBehavior = IosFling, overscrollEffect = bounce) {
-                item("head") {
-                    if (art == null) Box(Modifier.fillMaxWidth().padding(top = edges.top + 52.dp)) { head() }
-                    else Box(Modifier.fillMaxWidth().heightIn(min = height)) {
-                        Box(Modifier.matchParentSize().graphicsLayer {
-                            val s = 1f + bounce.offset.y.coerceAtLeast(0f) / size.height
-                            scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0.5f, 1f)
-                            translationY = if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset * 0.28f else 0f
-                        }) {
-                            art(Modifier.fillMaxWidth().height(minOf(config.screenWidthDp.dp, height)))
-                            Box(Modifier.fillMaxSize().drawWithCache {
-                                val b = Brush.verticalGradient(0f to Color.Black.copy(0.30f), 0.2f to Color.Transparent, 0.44f to color.copy(0f), 0.60f to color.copy(0.55f), 0.76f to color)
-                                onDrawBehind { drawRect(b) }
-                            })
-                        }
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(color.copy(0f), color.copy(0.75f)), endY = 90f * density)).padding(top = 90.dp)) { head() }
-                    }
-                }
-                content()
-            }
-            Box(Modifier.fillMaxWidth().height(edges.top + 70.dp).softEdge(here, color, edges.top + 44.dp) { under(state, density, height.value * 0.48f, height.value * 0.60f) })
-        }
-    }
-}
-
-@Composable
-private fun WithDark(p: Palette, content: @Composable () -> Unit) = xyz.yuuki.navidroid.ui.WithPalette(p, content)
 
 /** Capsule with a solid colour that gives under the finger, as on a coloured page. */
 @Composable
