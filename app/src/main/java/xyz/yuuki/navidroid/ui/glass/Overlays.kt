@@ -178,7 +178,7 @@ fun OverlayHost(content: @Composable () -> Unit) {
     var from by remember { mutableStateOf<(() -> Unit)?>(null) }
     LaunchedEffect(overlays.any) { if (!overlays.any) { if (input.inputMode == InputMode.Keyboard) from?.invoke(); from = null } }
     // Escape closes what's open, as it does Material's, also when it was opened by touch and nothing in it has the focus.
-    fun escape(k: android.view.KeyEvent) = (k.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE).also { if (it && k.action == android.view.KeyEvent.ACTION_UP) back?.onBackPressedDispatcher?.onBackPressed() }
+    fun escape(k: android.view.KeyEvent) = (k.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE).also { if (it && k.action == android.view.KeyEvent.ACTION_UP && overlays.list.any { o -> !o.leaving }) back?.onBackPressedDispatcher?.onBackPressed() }
     if (overlays.any) DisposableEffect(view) {
         val keys = View.OnUnhandledKeyEventListener { _, k -> escape(k) }
         view.addOnUnhandledKeyEventListener(keys)
