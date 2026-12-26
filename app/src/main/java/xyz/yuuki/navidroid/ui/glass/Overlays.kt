@@ -323,6 +323,8 @@ private fun menuScale() = LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
 @Composable
 fun GlassMenu(open: Boolean, onDismiss: () -> Unit, anchor: Anchor, preview: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     if (!open) return
+    val front = LocalFront.current
+    LaunchedEffect(front) { if (!front) onDismiss() } // or it would be there again on the way back
     // It keeps the colours it opened with, even if what it does changes the page.
     val palette = LocalPalette.current
     val kept = remember { palette }
