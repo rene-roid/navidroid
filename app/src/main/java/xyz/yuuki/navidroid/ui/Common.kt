@@ -161,6 +161,7 @@ import xyz.yuuki.navidroid.Playlist
 import xyz.yuuki.navidroid.Song
 import xyz.yuuki.navidroid.networkReason
 import xyz.yuuki.navidroid.splitDuplicates
+import xyz.yuuki.navidroid.tile
 import xyz.yuuki.navidroid.Tile
 
 // ---- navigation -----------------------------------------------------------------------------
@@ -874,10 +875,10 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var choices by remember { mutableStateOf<List<xyz.yuuki.navidroid.Artist>>(emptyList()) }
-    fun go(id: String, name: String) {
+    fun go(t: Tile) {
         choices = emptyList()
         before()
-        nav.open(Tile(Kind.Artist, id, name, "Artist", null))
+        nav.open(t)
     }
     if (choices.isNotEmpty()) AlertDialog(
         onDismissRequest = { choices = emptyList() },
@@ -887,7 +888,7 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
             Column {
                 choices.forEach { a ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (isGlass) 12.dp else 4.dp)).clickable { go(a.id, a.name) }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (isGlass) 12.dp else 4.dp)).clickable { go(a.tile()) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -902,7 +903,7 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
     return { song ->
         scope.launch {
             val all = runCatching { App.it.api.songArtists(song) }.getOrNull().orEmpty()
-            if (all.size > 1) choices = all else (all.firstOrNull()?.id ?: song.artistId)?.let { go(it, all.firstOrNull()?.name ?: song.artist) }
+            if (all.size > 1) choices = all else (all.firstOrNull()?.tile() ?: song.artistId?.let { Tile(Kind.Artist, it, song.artist, "Artist", null) })?.let(::go)
         }
     }
 }

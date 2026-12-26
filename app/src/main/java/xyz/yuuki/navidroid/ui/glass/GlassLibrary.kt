@@ -152,7 +152,6 @@ fun GlassLibrary(column: Boolean) {
             LazyColumn(Modifier.fillMaxSize().fadesAtTop(state), state, PaddingValues(top = 4.dp, bottom = 12.dp), flingBehavior = IosFling, content = rows)
         }
     } else {
-        val short = isShort()
         GlassPage(
             "Library", state,
             trailing = { behind ->
@@ -161,7 +160,7 @@ fun GlassLibrary(column: Boolean) {
                     HomeButtons(behind)
                 }
             },
-            over = { behind -> FilterBar(behind, filter, types, short) { narrow(it) } },
+            over = { behind -> FilterBar(behind, filter, types) { narrow(it) } },
             bottomExtra = filterRoom(),
         ) {
             item("field") { SearchField(field, { field = it }, "Search your library", Modifier.inPage(16.dp, 16.dp).padding(top = 10.dp, bottom = 6.dp).fillMaxWidth().background(p.fill, Capsule)) }
@@ -204,7 +203,7 @@ fun GlassPlaylists() {
                 HomeButtons(behind)
             }
         },
-        over = { behind -> FilterBar(behind, filter, emptyList(), isShort()) { filter = it; scope.launch { state.scrollToItem(0) } } },
+        over = { behind -> FilterBar(behind, filter, emptyList()) { filter = it; scope.launch { state.scrollToItem(0) } } },
         bottomExtra = filterRoom(),
     ) {
         item("field") { SearchField(field, { field = it }, "Search playlists", Modifier.inPage(16.dp, 16.dp).padding(top = 10.dp, bottom = 6.dp).fillMaxWidth().background(p.fill, Capsule)) }
@@ -226,9 +225,9 @@ fun GlassPlaylists() {
     }
 }
 
-/** What the floating filters take from the end of the list; in a short screen they're in the bar. */
+/** What the floating filters take from the end of the list; unless they're in the bar. */
 @Composable
-private fun filterRoom() = if (isShort()) 0.dp else FILTER_BAR_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, 1.2f) + 16.dp
+private fun filterRoom() = if (filtersInBar()) 0.dp else FILTER_BAR_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, 1.2f) + 16.dp
 
 /** Two list columns whenever each gets 280 dp or more inside the page's margins. */
 @Composable

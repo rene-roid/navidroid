@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -72,16 +73,29 @@ import xyz.yuuki.navidroid.ui.label
 /** Resting height of the floating filter capsule in portrait, before font-scale growth. */
 internal val FILTER_BAR_HEIGHT = 48.dp
 
+/** What the bar's buttons take of a short screen's top line, and what its title does. */
+private val ACTIONS_ROOM = 124.dp
+
+@Composable
+private fun titleRoom() = 84.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
+
+/** Whether the filters go in the top bar's line: on a short screen where that leaves the toggles and at least a type or two. */
+@Composable
+internal fun filtersInBar(): Boolean {
+    val edges = LocalEdges.current
+    return isShort() && LocalConfiguration.current.screenWidthDp.dp - edges.start - edges.end - MARGIN - titleRoom() - ACTIONS_ROOM >= 200.dp
+}
+
 /**
  * Library's filters as a glass capsule: floating right above the mini player (or dock) in portrait, following it down as
- * it shrinks, or sitting in the top bar's line when [short]. Saved and Downloaded are independent icon toggles; the type
+ * it shrinks, or sitting in the top bar's line when [filtersInBar]. Saved and Downloaded are independent icon toggles; the type
  * choice has a glass pill that travels between measured bounds and refracts under a held finger. Without [types] it's the two
  * toggles alone, at the end.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BoxScope.FilterBar(
-    behind: Backdrop, filter: LibFilter, types: List<LibType>, short: Boolean, onFilter: (LibFilter) -> Unit,
+    behind: Backdrop, filter: LibFilter, types: List<LibType>, onFilter: (LibFilter) -> Unit,
 ) {
     val p = LocalPalette.current
     val edges = LocalEdges.current
@@ -89,6 +103,8 @@ internal fun BoxScope.FilterBar(
     val playing = LocalPlayer.current?.song != null
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val tick = rememberTick()
+    val short = filtersInBar()
 
     val hide = Selection.active || WindowInsets.isImeVisible
     val away by animateFloatAsState(if (hide) 1f else 0f, swiftSpring(0.35f, 1f), label = "filterAway")
@@ -121,8 +137,10 @@ internal fun BoxScope.FilterBar(
                 follow(indexAt(dragX, bounds, currentOptions.size))
             },
             onRelease = {
-                val i = target.roundToInt().coerceIn(0, currentOptions.lastIndex)
+                // Where the finger is, not the nearest middle: beside a narrow label, a wide one's edge is nearer the other's.
+                val i = currentOptions.indices.firstOrNull { bounds[it]?.let { (l, w) -> dragX in l..l + w } == true } ?: target.roundToInt().coerceIn(0, currentOptions.lastIndex)
                 travel(i.toFloat())
+                tick()
                 val t = currentOptions[i]
                 if (currentFilter.type != t) onSelect(currentFilter.pick(t))
             },
@@ -149,9 +167,8 @@ internal fun BoxScope.FilterBar(
     val pillFill = if (p.dark) Color.Black.copy(0.34f) else Color(0xFF8E8E93).copy(0.16f)
 
     val place = if (short) {
-        val titleRoom = 84.dp * density.fontScale.coerceIn(1f, 1.35f)
         Modifier.align(Alignment.TopEnd)
-            .padding(top = edges.top, start = edges.start + MARGIN + titleRoom, end = edges.end + 124.dp)
+            .padding(top = edges.top, start = edges.start + MARGIN + titleRoom(), end = edges.end + ACTIONS_ROOM)
             .graphicsLayer { alpha = 1f - away; val s = mix(1f, 0.92f, away); scaleX = s; scaleY = s }
     } else {
         Modifier.align(if (types.isEmpty()) Alignment.BottomEnd else Alignment.BottomCenter).inPage(21.dp, 21.dp).offset {

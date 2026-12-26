@@ -284,12 +284,19 @@ val FocusMark: IndicationNodeFactory = Mark(Held.Nothing)
 /** For an icon with nothing around it: it gives a little, on a soft disc. */
 val HeldDisc: IndicationNodeFactory = Mark(Held.Disc)
 
+/** The short vibration of a click, for as long as Haptics is on. */
+@Composable
+fun rememberTick(): () -> Unit {
+    val h = LocalHapticFeedback.current
+    return remember(h) { { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.ContextClick) } }
+}
+
 /** A click with iOS' touch feedback, and no [mark] while held unless given one: most of what uses this is in a [Press]. */
 @Composable
 fun Modifier.tap(label: String? = null, role: Role = Role.Button, enabled: Boolean = true, mark: IndicationNodeFactory = FocusMark, onClick: () -> Unit): Modifier {
-    val h = LocalHapticFeedback.current
+    val tick = rememberTick()
     return clickable(interactionSource = null, indication = mark, enabled = enabled, role = role) {
-        if (haptics.value) h.performHapticFeedback(HapticFeedbackType.ContextClick)
+        tick()
         onClick()
     }.let { if (label != null) it.semantics { contentDescription = label } else it }
 }

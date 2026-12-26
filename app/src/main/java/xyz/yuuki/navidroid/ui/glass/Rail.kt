@@ -34,10 +34,8 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -107,6 +105,7 @@ private fun RailTabs(selected: Int, item: Dp, gap: Dp, behind: Backdrop, onPick:
     val copy = rememberLayerBackdrop()
     val now by rememberUpdatedState(selected)
     val pick by rememberUpdatedState(onPick)
+    val tick = rememberTick()
     val height = with(LocalDensity.current) { item.roundToPx().toFloat() }
     val step = height + with(LocalDensity.current) { gap.roundToPx() }
     val lens = remember(height, step) {
@@ -114,7 +113,7 @@ private fun RailTabs(selected: Int, item: Dp, gap: Dp, behind: Backdrop, onPick:
         LensDrag(
             scope, selected.coerceAtLeast(0).toFloat(), 0f..TABS.lastIndex.toFloat(), pressedScale = 1.15f, pressedScaleX = 1.38f, upright = true,
             onStart = { y = (it.y - height / 2) / step; follow(y) }, onMove = { y += it.y / step; follow(y) }, stays = true,
-            onRelease = { target.roundToInt().let { travel(it.toFloat()); pick(it) } }, onCancel = { if (now >= 0) travel(now.toFloat()) },
+            onRelease = { target.roundToInt().let { travel(it.toFloat()); tick(); pick(it) } }, onCancel = { if (now >= 0) travel(now.toFloat()) },
         )
     }
     LaunchedEffect(selected, lens) { if (selected >= 0) lens.settle(selected) }
@@ -141,8 +140,8 @@ private fun RailTabs(selected: Int, item: Dp, gap: Dp, behind: Backdrop, onPick:
 
 @Composable
 private fun Modifier.sideTab(name: String?, on: Boolean, onClick: () -> Unit): Modifier {
-    val h = LocalHapticFeedback.current
-    return (if (name == null) this else semantics { contentDescription = name }).selectable(on, interactionSource = null, indication = FocusMark, role = Role.Tab) { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.ContextClick); onClick() }
+    val tick = rememberTick()
+    return (if (name == null) this else semantics { contentDescription = name }).selectable(on, interactionSource = null, indication = FocusMark, role = Role.Tab) { tick(); onClick() }
 }
 
 @Composable

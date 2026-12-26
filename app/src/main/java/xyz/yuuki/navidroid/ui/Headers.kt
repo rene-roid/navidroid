@@ -315,7 +315,9 @@ fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifie
     LaunchedEffect(n > 1, touched, seen) {
         if (n <= 1 || !seen) return@LaunchedEffect
         // On arrival it spins through at least a dozen covers like a wheel, slowing to land on the mix's own tile.
-        if (touched == 0) pos.animateTo(n * ceil(12f / n), tween(2600, easing = CubicBezierEasing(0.1f, 0.75f, 0.1f, 1f)))
+        // Once: back in sight after a while, it goes on from the cover it had stepped to.
+        val landing = n * ceil(12f / n)
+        if (touched == 0 && pos.value < landing) pos.animateTo(landing, tween(2600, easing = CubicBezierEasing(0.1f, 0.75f, 0.1f, 1f)))
         else delay(3000)
         while (true) {
             delay(2800)

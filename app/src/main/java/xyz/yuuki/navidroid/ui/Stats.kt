@@ -31,6 +31,8 @@ import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.Ranked
 import xyz.yuuki.navidroid.Stats
+import xyz.yuuki.navidroid.Tile
+import xyz.yuuki.navidroid.tile
 import xyz.yuuki.navidroid.ui.glass.GlassStats
 import xyz.yuuki.navidroid.ui.glass.isGlass
 
@@ -101,13 +103,13 @@ fun StatsScreen() {
             if (s.artists.isNotEmpty()) item {
                 StatCard(3, Modifier.fillMaxWidth()) {
                     Big("Top artists", "Most played")
-                    s.artists.forEachIndexed { i, a -> RankRow(i + 1, a.coverArt, a.name, plays(a.plays), true) { nav.go(Route.Open(Kind.Artist, a.id)) } }
+                    s.artists.forEachIndexed { i, a -> RankRow(i + 1, a.coverArt, a.name, plays(a.plays), true) { nav.open(Tile(Kind.Artist, a.id, a.name, "Artist", a.coverArt)) } }
                 }
             }
             if (s.albums.isNotEmpty()) item {
                 StatCard(4, Modifier.fillMaxWidth()) {
                     Big("Top albums", "Most played")
-                    s.albums.forEachIndexed { i, a: Ranked -> RankRow(i + 1, a.coverArt, a.name, plays(a.plays), false) { nav.go(Route.Open(Kind.Album, a.id)) } }
+                    s.albums.forEachIndexed { i, a: Ranked -> RankRow(i + 1, a.coverArt, a.name, plays(a.plays), false) { nav.open(Tile(Kind.Album, a.id, a.name, "Album", a.coverArt)) } }
                 }
             }
             if (s.songs.isNotEmpty()) item {
@@ -119,7 +121,7 @@ fun StatsScreen() {
             if (s.discovered.isNotEmpty()) item {
                 StatCard(1, Modifier.fillMaxWidth()) {
                     Big("${s.discovered.size}", "Albums discovered this year")
-                    s.discovered.take(5).forEachIndexed { i, a -> RankRow(i + 1, a.coverArt, a.name, a.artist, false) { nav.go(Route.Open(Kind.Album, a.id)) } }
+                    s.discovered.take(5).forEachIndexed { i, a -> RankRow(i + 1, a.coverArt, a.name, a.artist, false) { nav.open(a.tile()) } }
                 }
             }
         }
