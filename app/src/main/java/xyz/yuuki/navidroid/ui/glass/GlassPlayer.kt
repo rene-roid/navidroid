@@ -687,7 +687,7 @@ private fun SyncedLyrics(p: PlayerState, song: Song, lines: List<LyricLine>, mod
                 fun part() = if (to <= from) 1f else ((pos - from) / (to - from).toFloat()).coerceIn(0f, 1.2f)
                 // Before the first line and where it says nothing, three dots count the wait.
                 if (i < 0 || lines[i].text.isBlank()) Dots(layer, ::part, i == active && to - from > 1500)
-                else Line(lines[i].text, i == active, ::part, layer.fillMaxWidth().padding(vertical = 11.dp).onFocusChanged { if (it.isFocused) moveTo(tops[(active + 1).coerceAtLeast(0)] - tops[i + 1]) }.tap("Go to: ${lines[i].text}") { onTouch(); if (active != i || moving) p.c.seekTo(lines[i].ms); comeBack(0) }, size)
+                else Line(lines[i].text, i == active, ::part, layer.fillMaxWidth().padding(vertical = 11.dp).onFocusChanged { if (it.isFocused) { onTouch(); moveTo(tops[(active + 1).coerceAtLeast(0)] - tops[i + 1]) } }.tap("Go to: ${lines[i].text}") { onTouch(); if (active != i || moving) p.c.seekTo(lines[i].ms); comeBack(0) }, size)
             }
         }
     }
