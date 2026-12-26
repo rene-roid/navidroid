@@ -203,13 +203,13 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
     val canGoBack get() = nav.stack.size > 1
 
     /** Back is a step inside the page on top: it stays where it is, and only how far the finger went counts. */
-    private val inside get() = pages.last().inner.size > 1
+    private val inside get() = (front?.inner?.size ?: 0) > 1
     private var pulled = 0f
 
     fun drag(by: Float) {
         if (!canGoBack) return
-        if (inside) { pulled += by; return }
         if (leaving != null || ghost != null) settle()
+        if (inside) { pulled += by; return }
         scope.launch { shown.snapTo((shown.value + by).coerceIn(0f, 1f)) }
     }
 

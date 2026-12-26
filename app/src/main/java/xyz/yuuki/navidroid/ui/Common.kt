@@ -217,7 +217,7 @@ class Nav {
     /** Bumped when the tab the user is already on gets tapped again. */
     var retap by androidx.compose.runtime.mutableIntStateOf(0)
 
-    /** After a change of style or of server: see [rooted]. */
+    /** After a change of style: see [rooted]. */
     fun reroot() = rooted(stack.toList(), isGlass).let { if (it != stack.toList()) { stack.clear(); stack.addAll(it) } }
 
     fun tab(r: Route) {
@@ -231,6 +231,7 @@ class Nav {
 
     fun open(t: Tile) {
         val r = Route.Open(t.kind, t.id)
+        hints.keys.retainAll(stack.toSet())
         hints[r] = t
         go(r)
     }
@@ -861,7 +862,7 @@ internal fun ColumnScope.SongMenuItems(song: Song, close: () -> Unit, onAddToPla
     }
     item("Start song radio", Icons.Rounded.Radio) { player?.playRadio(song) }
     item("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { onAddToPlaylist() }
-    song.albumId?.let { id -> item("Go to album", Icons.Rounded.Album) { nav.go(Route.Open(Kind.Album, id)) } }
+    song.albumId?.let { id -> item("Go to album", Icons.Rounded.Album) { nav.open(Tile(Kind.Album, id, song.album, song.artist, song.coverArt)) } }
     if (song.artistId != null) item("Go to artist", Icons.Rounded.Person) { onArtist() }
     if (!song.isExternal) ShareItems(song.id, song.title, close)
     more(close)
@@ -873,10 +874,10 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var choices by remember { mutableStateOf<List<xyz.yuuki.navidroid.Artist>>(emptyList()) }
-    fun go(id: String) {
+    fun go(id: String, name: String) {
         choices = emptyList()
         before()
-        nav.go(Route.Open(Kind.Artist, id))
+        nav.open(Tile(Kind.Artist, id, name, "Artist", null))
     }
     if (choices.isNotEmpty()) AlertDialog(
         onDismissRequest = { choices = emptyList() },
@@ -886,7 +887,7 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
             Column {
                 choices.forEach { a ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (isGlass) 12.dp else 4.dp)).clickable { go(a.id) }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (isGlass) 12.dp else 4.dp)).clickable { go(a.id, a.name) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -901,7 +902,7 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
     return { song ->
         scope.launch {
             val all = runCatching { App.it.api.songArtists(song) }.getOrNull().orEmpty()
-            if (all.size > 1) choices = all else (all.firstOrNull()?.id ?: song.artistId)?.let(::go)
+            if (all.size > 1) choices = all else (all.firstOrNull()?.id ?: song.artistId)?.let { go(it, all.firstOrNull()?.name ?: song.artist) }
         }
     }
 }

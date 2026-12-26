@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import xyz.yuuki.navidroid.ui.Route
@@ -80,8 +79,8 @@ fun SettingsPanes(stack: PageStack, page: Page, content: @Composable (Route) -> 
             val route = shown.last()
             val here = transition.targetState == EnterExitState.Visible
             // The one going is no longer there to go back from: a second tap would leave Settings.
-            val beside = remember { Beside(back = if (shown.size > 1) ({ if (stack.pages.lastOrNull()?.inner?.lastOrNull() == route) stack.back() }) else null, from = list) }
-            Box(if (here) Modifier else Modifier.clearAndSetSemantics {}) {
+            val beside = remember(list) { Beside(back = if (shown.size > 1) ({ if (stack.pages.lastOrNull()?.inner?.lastOrNull() == route) stack.back() }) else null, from = list) }
+            Box(if (here) Modifier else Modifier.inert()) {
                 CompositionLocalProvider(
                     LocalPage provides remember { Page("${shown.lastIndex}:${route.encode()}", route) }, LocalBeside provides beside, LocalFront provides (front && here),
                     LocalEdges provides edges.copy(start = 0.dp), LocalPane provides rest,

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,18 +55,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowCircleDown
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -135,7 +131,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.Hyphens
@@ -184,7 +179,6 @@ import xyz.yuuki.navidroid.creator
 import xyz.yuuki.navidroid.generatedSubtitle
 import xyz.yuuki.navidroid.libType
 import xyz.yuuki.navidroid.libraryPartition
-import xyz.yuuki.navidroid.libraryPlaylist
 import xyz.yuuki.navidroid.libraryRows
 import xyz.yuuki.navidroid.visibleTypes
 import androidx.compose.runtime.saveable.Saver
@@ -240,8 +234,8 @@ val avatarFile get() = App.it.dir("avatar")
 var avatarVersion by mutableIntStateOf(0)
 
 @Composable
-fun Avatar(size: Dp, onClick: () -> Unit) = Box(
-    Modifier.size(size).clip(CircleShape).background(Color(0xFFE1118C)).clickable(onClick = onClick),
+fun Avatar(size: Dp, onClick: (() -> Unit)?) = Box(
+    Modifier.size(size).clip(CircleShape).background(Color(0xFFE1118C)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     contentAlignment = Alignment.Center,
 ) {
     Text(displayName().take(1), fontWeight = FontWeight.W800)
@@ -1291,15 +1285,20 @@ fun CollectionScreen(kind: Kind, id: String) {
 
 /** What opening a collection's page does in either style, and the colour it gets. Its songs' downloads are looked up ahead, and playing it makes it recent. */
 @Composable
-internal fun collectionColor(kind: Kind, id: String, c: Collection?, playing: Boolean): Color {
+internal fun Opened(c: Collection?, playing: Boolean) {
     LaunchedEffect(c) { c?.let { App.it.offline.warm(it.songs) } }
+    LaunchedEffect(playing) { if (playing && c != null) xyz.yuuki.navidroid.recordRecent(c) }
+}
+
+@Composable
+internal fun collectionColor(kind: Kind, id: String, c: Collection?, playing: Boolean): Color {
+    Opened(c, playing)
     val color = c?.mix?.let { Color(it.color) }
         ?: if (kind == Kind.Liked) Color(0xFF5038A0) else if (kind == Kind.Genre || kind == Kind.Decade) rememberCoverColor(c?.coverArt, Color(xyz.yuuki.navidroid.paletteColor(id))) else rememberCoverColor(c?.coverArt)
     val nav = LocalNav.current
     LaunchedEffect(color) { nav.tints[Route.Open(kind, id)] = color }
     // Mixes paint their own colour instead of the cover's.
     LaunchedEffect(c) { c?.coverArt?.takeIf { c.mix == null }?.let { nav.arts[Route.Open(kind, id)] = it } }
-    LaunchedEffect(playing) { if (playing && c != null) xyz.yuuki.navidroid.recordRecent(c) }
     return color
 }
 

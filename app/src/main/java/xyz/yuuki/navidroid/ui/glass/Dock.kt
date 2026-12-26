@@ -276,7 +276,7 @@ internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: M
     Box(
         modifier.layout { m, c -> val q = m.measure(c); width = q.width.toFloat(); layout(q.width, q.height) { q.place(0, 0) } }.graphicsLayer { alpha = if (open() > 0.02f) 0f else 1f }
             .draggable(pull, Orientation.Vertical, onDragStopped = { onLetGo(it) }).draggable(sides, Orientation.Horizontal, onDragStopped = { letGo(it) })
-            .then(if (state.wide == null) Modifier.graphicsLayer { with(press) { deform() } }.clip(Capsule) else Modifier.clip(Capsule).then(press.glow)).then(press.gestures)
+            .graphicsLayer { with(press) { deform() } }.clip(Capsule).then(press.gestures)
             .tap("Open the player: ${song.title}, ${if (player.failed) "can't play, tap play to retry" else song.artist}", onClick = onOpen),
     ) { MiniContent(state, player, song) { slide.value } }
 }

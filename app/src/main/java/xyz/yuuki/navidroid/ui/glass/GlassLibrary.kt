@@ -25,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -154,10 +153,6 @@ fun GlassLibrary(column: Boolean) {
         }
     } else {
         val short = isShort()
-        val page = LocalPage.current
-        SideEffect { page.ownBar = short }
-        val extraFacets = FACETS.getValue(filter.type) - ALWAYS
-        val bottomPad = if (!short) FILTER_BAR_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, 1.2f) + 16.dp else 0.dp
         GlassPage(
             "Library", state,
             trailing = { behind ->
@@ -167,14 +162,9 @@ fun GlassLibrary(column: Boolean) {
                 }
             },
             over = { behind -> FilterBar(behind, filter, types, short) { narrow(it) } },
-            bottomExtra = bottomPad,
+            bottomExtra = filterRoom(),
         ) {
             item("field") { SearchField(field, { field = it }, "Search your library", Modifier.inPage(16.dp, 16.dp).padding(top = 10.dp, bottom = 6.dp).fillMaxWidth().background(p.fill, Capsule)) }
-            if (extraFacets.isNotEmpty()) item("facets") {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), flingBehavior = IosFling).inPage().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
-                    extraFacets.forEach { f -> Chip(f.label, f in filter.facets) { narrow(filter.toggle(f)) } }
-                }
-            }
             rows()
         }
     }
@@ -214,17 +204,10 @@ fun GlassPlaylists() {
                 HomeButtons(behind)
             }
         },
+        over = { behind -> FilterBar(behind, filter, emptyList(), isShort()) { filter = it; scope.launch { state.scrollToItem(0) } } },
+        bottomExtra = filterRoom(),
     ) {
         item("field") { SearchField(field, { field = it }, "Search playlists", Modifier.inPage(16.dp, 16.dp).padding(top = 10.dp, bottom = 6.dp).fillMaxWidth().background(p.fill, Capsule)) }
-        item("toggles") {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), flingBehavior = IosFling).inPage().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
-                ALWAYS.forEach { f ->
-                    val on = f in filter.facets
-                    val icon = if (f == Facet.Saved) (if (on) GlassIcons.HeartFill else GlassIcons.Heart) else GlassIcons.Download
-                    Chip(f.label, on, icon) { filter = filter.toggle(f); scope.launch { state.scrollToItem(0) } }
-                }
-            }
-        }
         if (library.failed) item("retry") { RetryBanner(library.retry) }
         val showEmptyInvite = !library.loading && library.shown.isEmpty() && query.isBlank() && filter.facets.isEmpty()
         if (query.isBlank() && filter.facets.isEmpty() && !showEmptyInvite) item("new") { CreateRow { creating = true } }
@@ -242,6 +225,10 @@ fun GlassPlaylists() {
         }
     }
 }
+
+/** What the floating filters take from the end of the list; in a short screen they're in the bar. */
+@Composable
+private fun filterRoom() = if (isShort()) 0.dp else FILTER_BAR_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, 1.2f) + 16.dp
 
 /** Two list columns whenever each gets 280 dp or more inside the page's margins. */
 @Composable

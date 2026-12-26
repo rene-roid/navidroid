@@ -124,6 +124,7 @@ import xyz.yuuki.navidroid.ui.LocalNav
 import xyz.yuuki.navidroid.ui.LocalPlayer
 import xyz.yuuki.navidroid.ui.MixFlow
 import xyz.yuuki.navidroid.ui.OnAccent
+import xyz.yuuki.navidroid.ui.Opened
 import xyz.yuuki.navidroid.ui.Pinned
 import xyz.yuuki.navidroid.ui.PlaylistEdit
 import xyz.yuuki.navidroid.ui.PlaylistWall
@@ -131,10 +132,8 @@ import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.Selection
 import xyz.yuuki.navidroid.ui.TileCover
 import xyz.yuuki.navidroid.ui.albumCovers
-import xyz.yuuki.navidroid.ui.artistColor
 import xyz.yuuki.navidroid.ui.cachedUi
 import xyz.yuuki.navidroid.ui.collabs
-import xyz.yuuki.navidroid.ui.collectionColor
 import xyz.yuuki.navidroid.ui.count
 import xyz.yuuki.navidroid.ui.coverPalette
 import xyz.yuuki.navidroid.ui.coverRequest
@@ -420,7 +419,7 @@ fun GlassCollection(kind: Kind, id: String) {
         if (front) Selection.pool = c?.songs.orEmpty()
         onDispose { if (front) Selection.pool = emptyList() }
     }
-    Opened(kind, id, c, playing)
+    Opened(c, playing)
     val edit = remember(id) { PlaylistEdit() }
     var adding by remember { mutableStateOf(false) }
     val late = rememberLate()
@@ -444,7 +443,6 @@ fun GlassCollection(kind: Kind, id: String) {
                 buttons = c?.let {
                     {
                         if (c.songs.isNotEmpty()) PlayButtons(playing, { player?.play(c.songs, shuffled = true, from = c.title) }) { if (playing) player.toggle() else player?.play(c.songs, from = c.title) }
-                        val pin = pinnedOf(c)
                         when {
                             kind == Kind.Album -> HeartRound(Likes.isLiked(c.id, c.starred)) { Likes.toggle(c.id, c.starred, "albumId") }
                             kind == Kind.Playlist -> HeartRound(c.id in Likes.playlists) { Likes.togglePlaylist(c.id) }
@@ -452,7 +450,7 @@ fun GlassCollection(kind: Kind, id: String) {
                             c.mix != null && c.by != null -> HeartRound(Likes.hasMix(kind, id)) { Likes.toggleMix(artistMixTile(kind, id, c.by, c.coverArt)) }
                         }
                         // In the bar there's room for it, beside the menu, but Liked Songs have no heart.
-                        if (pin != null && (shape.pane || kind == Kind.Liked)) PinRound(pin)
+                        if (shape.pane || kind == Kind.Liked) pinnedOf(c)?.let { PinRound(it) }
                     }
                 },
             )
@@ -484,13 +482,6 @@ fun GlassCollection(kind: Kind, id: String) {
 }
 
 private val FADE = tween<Float>(250)
-
-/** What opening the page does in either style. Apart, since the colour it works out for Classic changes for a while and nothing here is drawn with it. */
-@Composable
-private fun Opened(kind: Kind, id: String, c: Collection?, playing: Boolean) { collectionColor(kind, id, c, playing) }
-
-@Composable
-private fun Opened(id: String, a: ArtistPage?) { artistColor(id, a) }
 
 private fun length(c: Collection) = "${count(c.songs.size, "song")}, ${formatLength(c.duration)}"
 
@@ -615,7 +606,6 @@ private fun hasPhoto(cover: String?): Boolean? {
 @Composable
 fun GlassArtist(id: String) {
     val player = LocalPlayer.current
-    val scope = rememberCoroutineScope()
     val load = rememberLoad("artist:$id") { api.artist(id) }
     val a = load.data
     val similar = rememberLoad("similar:$id") { api.similarArtists(id) }.data.orEmpty()
@@ -623,7 +613,7 @@ fun GlassArtist(id: String) {
     var allTop by rememberSaveable { mutableStateOf(false) }
     var allCollabs by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf<List<Song>?>(null) }
-    Opened(id, a)
+    LaunchedEffect(a) { a?.let { App.it.offline.warm(it.top) } }
     val nav = LocalNav.current
     val late = rememberLate()
     val hint = remember(id) { nav.hints[Route.Open(Kind.Artist, id)] }

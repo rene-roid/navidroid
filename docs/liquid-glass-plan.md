@@ -36,9 +36,12 @@ Three layers, so that no screen is left half in Material and no logic is written
 | `GlassIcons.kt` | generated from framework7-icons | Iconos |
 | `Overlays.kt` | host for menus, dialogs and sheets above the page | Menu, Hoja |
 | `Material.kt` | the shims | new |
-| `Stack.kt` | interruptible push and pop over `Nav`'s own stack, swipe back, predictive back | Navegacion |
+| `Stack.kt` | interruptible push and pop over `Nav`'s own stack, a fade between tabs, swipe back, predictive back | Navegacion |
 | `Dock.kt` | tab bar and mini player | Dock |
-| `GlassShell.kt` | layers, top bar, sidebar on wide screens | Casco |
+| `Rail.kt` | sidebar on wide screens | Casco |
+| `GlassShell.kt`, `Bar.kt` | layers, top bar | Casco |
+| `Fields.kt`, `FilterBar.kt` | search field and chips, Library's floating filters | new |
+| `SettingsPanes.kt` | Settings as a list and a page where there's width | new |
 | `Page.kt` | page scaffold, sections, carousels, rows, covers | Paginas, Piezas |
 | `GlassPlayer.kt` | player, lyrics, queue | Sonando |
 | `GlassHome.kt`, `GlassDiscover.kt`, `GlassSearch.kt`, `GlassLibrary.kt`, `GlassCollection.kt`, `GlassSettings.kt` | pages | Paginas |
@@ -47,16 +50,17 @@ Three layers, so that no screen is left half in Material and no logic is written
 
 | Screen | Liquid Glass |
 |---|---|
-| Shell, phone portrait | always four tabs in one capsule (Home, Discover or else Downloads, Library, Search) with Search's drop, mini player above, both shrink into a row on scroll |
-| Shell, landscape and tablet | glass sidebar (rail on phones, labelled with the library on tablets), mini player floating at the bottom, player in two panes |
-| Home | large title with greeting, avatar opens Settings, quick picks as tall cards, Listening now, Home's sections in the chosen order |
+| Shell, phone portrait | four tabs in one capsule (Home, Search, Library, Playlists), mini player above, both shrink into a row on scroll |
+| Shell, landscape and tablet | glass sidebar (rail on phones, labelled with the library on tablets), mini player floating at the bottom, player in two panes; where height is short, titles go on the line of the buttons |
+| Home | large title with greeting, Downloads, Discover and the avatar in the bar, quick picks as a compact grid, Listening now, Home's sections in the chosen order |
 | Discover, More, Stats, Jam, Downloads | page scaffold, rows and cards restyled |
 | Search | field that rises into the bar, recents, genres and decades as coloured cards, results by kind |
-| Library | large title, search, filters that stay under the bar, menu for order and layout, list or grid |
-| Album, playlist, mix, genre, decade, liked | full-bleed cover that tints the page (beside the title in landscape), shuffle/play/heart; a playlist is edited in a sheet |
+| Library | everything but the user's own playlists: search, filters floating over the mini player, menu for order and layout, list (in two columns with room) or grid |
+| Playlists | the ones the user made, and a row to make another |
+| Album, playlist, mix, genre, decade, liked | cover, words and buttons on the app's own page (beside the songs in landscape), with what's known of it shown before it loads; a playlist is edited in a sheet |
 | Artist | same head, popular, albums, similar |
 | Player | one glass that grows from the mini, one flying cover, lyrics, queue, volume, output |
-| Settings and its pages, login, widget setup | grouped cards, glass switches, sliders, sheets and dialogs |
+| Settings and its pages, login, widget setup | grouped cards, glass switches, sliders, sheets and dialogs; with width, an iPad's list and page |
 | Song menu, share menu, multi-select | glass panel that grows from the button or the pressed row; floating glass bar |
 
 ## Settings in Liquid Glass
@@ -69,15 +73,16 @@ Three layers, so that no screen is left half in Material and no logic is written
 | Large controls | bigger transport and titles |
 | Home order and hidden sections | same |
 | App icon | same |
-| Aurora | off by default in this style, own switch: when on, the sky is behind the pages in dark mode, with every aurora option but the two that take a page's colours: here an album or an artist fills its page with its own |
+| Aurora | off by default in this style, own switch: when on, the sky is behind the pages in dark mode, with every aurora option but the two that take a page's colours, which pages here don't have |
 | New: Appearance, Glass tint, Living background, Haptics | only here |
 
 ## Decided on the way
 
 - Logic both styles need left the screens for holders with no drawing in them (`HomeState`, `DiscoverState`, `Hits`,
   `LibraryRows`, `PlaylistEdit`...). Classic draws from them what it drew before.
-- A page's colour is a cover's, darkened until small white text can be read on it. The accent turns white where it
-  wouldn't stand out from that colour.
+- A page is never the colour of a cover: it stays white or black, and the cover is its colour. What a page was opened from
+  already tells its cover and title, so nothing grey is seen unless it takes a while.
+- A held button lights up on dark glass, and on white glass takes a shade inside a bright rim: light added to white isn't seen.
 - Glass has a limit to how light (dark mode) or dark (light mode) it gets, whatever is behind it.
 - What moves by itself (bars, headers, aurora, spinners) stops while its page is covered. The dock never shrinks with
   a screen reader on.

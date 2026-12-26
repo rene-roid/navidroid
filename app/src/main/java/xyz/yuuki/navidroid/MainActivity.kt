@@ -17,7 +17,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,7 +26,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,7 +88,6 @@ import androidx.navigation3.ui.NavDisplay
 import com.google.common.util.concurrent.ListenableFuture
 import xyz.yuuki.navidroid.ui.ArtistScreen
 import xyz.yuuki.navidroid.ui.Aurora
-import xyz.yuuki.navidroid.ui.Bg
 import xyz.yuuki.navidroid.ui.CollectionScreen
 import xyz.yuuki.navidroid.ui.DockedPlayer
 import xyz.yuuki.navidroid.ui.DownloadsScreen
@@ -256,8 +253,6 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
         if (nav.stack.last() != Route.Jam(jamLink)) nav.go(Route.Jam(jamLink))
         onJamOpened()
     }
-
-    LaunchedEffect(isGlass) { nav.reroot() }
 
     // What each route shows, in either style.
     val page: @Composable (Route) -> Unit = { r ->

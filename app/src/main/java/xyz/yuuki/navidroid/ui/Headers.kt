@@ -311,8 +311,9 @@ fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifie
     val pos = remember { Animatable(0f) }
     // Bumped by every swipe, which stops the spin or the stepping and starts the stepping again after a pause.
     var touched by remember { mutableIntStateOf(0) }
-    LaunchedEffect(n > 1, touched) {
-        if (n <= 1) return@LaunchedEffect
+    val seen = inSight()
+    LaunchedEffect(n > 1, touched, seen) {
+        if (n <= 1 || !seen) return@LaunchedEffect
         // On arrival it spins through at least a dozen covers like a wheel, slowing to land on the mix's own tile.
         if (touched == 0) pos.animateTo(n * ceil(12f / n), tween(2600, easing = CubicBezierEasing(0.1f, 0.75f, 0.1f, 1f)))
         else delay(3000)

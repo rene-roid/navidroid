@@ -101,7 +101,8 @@ class LibraryTest {
         val generated = pl("d1", "Daily", "yuuki", nb("mix.", "dailymix:dailymix-1"))
         val hiddenOwn = pl("hid", "Secret", "yuuki")
         val hiddenOther = pl("hid2", "Other secret", "ana")
-        val server = listOf(own, other, smart, generated, hiddenOwn, hiddenOther)
+        val weekly = Playlist("week", "Weekly", "hibiki:weekly", "yuuki", 30, 0, null)
+        val server = listOf(own, other, smart, generated, hiddenOwn, hiddenOther, weekly)
         val rest = listOf(liked, album)
         val downloaded = listOf(
             Tile(Kind.Playlist, "road", "Road trip", "10 songs", null),
@@ -116,12 +117,12 @@ class LibraryTest {
         // Playlists tab: only user-made, non-smart, non-generated, non-hidden; no downloaded duplicates or unknowns.
         assertEquals(listOf("road"), libraryPartition(server, rest, downloaded, "yuuki", hidden, own = true).map { it.id })
         // Library tab: other's, smart, generated, rest, plus unknown-owner & non-duplicate downloads; own playlist never leaks back via downloads.
-        assertEquals(listOf("gym", "smart", "d1", "liked", "al", "orphan", "dl-al"), libraryPartition(server, rest, downloaded, "yuuki", hidden, own = false).map { it.id })
+        assertEquals(listOf("gym", "smart", "d1", "week", "liked", "al", "orphan", "dl-al"), libraryPartition(server, rest, downloaded, "yuuki", hidden, own = false).map { it.id })
         // Everything (Classic and tablet column): all non-hidden playlists, rest, and non-duplicate downloads.
-        assertEquals(listOf("road", "gym", "smart", "d1", "liked", "al", "orphan", "dl-al"), libraryPartition(server, rest, downloaded, "yuuki", hidden, own = null).map { it.id })
+        assertEquals(listOf("road", "gym", "smart", "d1", "week", "liked", "al", "orphan", "dl-al"), libraryPartition(server, rest, downloaded, "yuuki", hidden, own = null).map { it.id })
         // Without a username, nothing is claimed as own; downloads with unknown owner stay in Library.
         assertEquals(emptyList<String>(), libraryPartition(server, rest, downloaded, "", hidden, own = true).map { it.id })
-        assertEquals(listOf("road", "gym", "smart", "d1", "liked", "al", "orphan", "dl-al"), libraryPartition(server, rest, downloaded, "", hidden, own = false).map { it.id })
+        assertEquals(listOf("road", "gym", "smart", "d1", "week", "liked", "al", "orphan", "dl-al"), libraryPartition(server, rest, downloaded, "", hidden, own = false).map { it.id })
     }
 
     @Test

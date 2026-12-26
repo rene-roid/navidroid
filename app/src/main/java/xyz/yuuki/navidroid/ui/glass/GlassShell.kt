@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -115,7 +114,6 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
 
     BoxWithConstraints(Modifier.fillMaxSize().background(base.bg)) {
         val size = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-        val density = LocalDensity.current
         val direction = LocalLayoutDirection.current
         val column = wide && isTablet() && maxWidth > maxHeight
         val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
@@ -157,9 +155,10 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                     player?.song?.let { song ->
                         val drop: Dp = lift + WIDE_MINI + 20.dp
                         Box(Modifier.fillMaxSize().graphicsLayer { translationY = away * drop.toPx() }) {
+                            val press = rememberPress()
                             val place = Modifier.inRect { dock.run { miniRect(size) } }
-                            Box(place.graphicsLayer { alpha = if (sheet.p.value > 0.02f) 0f else 1f }.glass(behind, Capsule, tint = miniTint))
-                            Mini(dock, player, song, place, { sheet.p.value }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
+                            Box(place.graphicsLayer { alpha = if (sheet.p.value > 0.02f) 0f else 1f }.glass(behind, Capsule, press, tint = miniTint))
+                            Mini(dock, player, song, place, { sheet.p.value }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini, press)
                         }
                     }
                 } else Dock(dock, tab.coerceAtLeast(0), if (tab == SEARCH) before else tab.coerceAtLeast(0), size, behind, player, { sheet.p.value }, { away }, { pick(it) }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)

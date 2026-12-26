@@ -38,8 +38,14 @@ class PlayerSliderTest {
     @Test
     fun backwardSeekWaitsForMovementThenAllowsThePollingDelay() {
         assertFalse(seekReached(20_000, from = 20_000, target = 19_950))
-        assertFalse(seekReached(5_201, from = 20_000, target = 5_000))
+        assertFalse(seekReached(6_001, from = 20_000, target = 5_000))
         assertTrue(seekReached(5_200, from = 20_000, target = 5_000))
         assertTrue(seekReached(5_000, from = 20_000, target = 5_000))
+    }
+
+    @Test
+    fun aSeekBeforeThisOneIsNotTakenForIt() {
+        assertFalse(seekReached(70_000, from = 10_000, target = 30_000))
+        assertFalse(seekReached(10_000, from = 80_000, target = 40_000))
     }
 }

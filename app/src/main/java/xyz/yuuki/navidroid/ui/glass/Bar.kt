@@ -74,7 +74,7 @@ internal fun BoxScope.TopBar(stack: PageStack, behind: Backdrop, edges: Edges) {
     // Back is of any page that has one under it: it comes or goes between one that does and one that doesn't.
     if (top.deep || under?.deep == true) GlassButton(
         GlassIcons.Back, "Back", behind,
-        Modifier.padding(start = edges.start + 16.dp, top = edges.top).graphicsLayer { appear(mix(if (under?.deep != false) 1f else 0f, if (top.deep) 1f else 0f, stack.arrived)) }
+        Modifier.zIndex(2f).padding(start = edges.start + 16.dp, top = edges.top).graphicsLayer { appear(mix(if (under?.deep != false) 1f else 0f, if (top.deep) 1f else 0f, stack.arrived)) }
             .then(if (stack.front?.deep == true) Modifier else Modifier.inert()),
     ) { stack.leave() }
 }

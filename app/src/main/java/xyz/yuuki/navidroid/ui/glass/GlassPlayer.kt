@@ -577,9 +577,9 @@ internal fun seekFraction(position: Long, length: Long): Float =
 
 private fun seekPosition(fraction: Float, length: Long) = (fraction.toDouble() * length).roundToLong()
 
-// A poll can see a backward seek one tick after the target, but it must see the playhead move back first.
+// A poll sees it a tick or a few after the target. Farther than that, it's where a seek before this one went.
 internal fun seekReached(position: Long, from: Long, target: Long): Boolean =
-    position == target || if (target >= from) position > target else position < from && position - target <= 200L
+    position == target || position - target in (if (target >= from) 0L else -200L)..1_000L && (target >= from || position < from)
 
 private class SeekTarget(val position: Long, val from: Long)
 

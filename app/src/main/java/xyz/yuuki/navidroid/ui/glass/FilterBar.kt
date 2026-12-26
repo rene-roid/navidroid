@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +47,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -73,7 +75,8 @@ internal val FILTER_BAR_HEIGHT = 48.dp
 /**
  * Library's filters as a glass capsule: floating right above the mini player (or dock) in portrait, following it down as
  * it shrinks, or sitting in the top bar's line when [short]. Saved and Downloaded are independent icon toggles; the type
- * choice has a glass pill that travels between measured bounds and refracts under a held finger.
+ * choice has a glass pill that travels between measured bounds and refracts under a held finger. Without [types] it's the two
+ * toggles alone, at the end.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -103,7 +106,7 @@ internal fun BoxScope.FilterBar(
     val currentFilter by rememberUpdatedState(filter)
     val currentOptions by rememberUpdatedState(options)
 
-    val lens = remember(options.size) {
+    val lens = remember(options) {
         var dragX = 0f
         LensDrag(
             scope, picked.toFloat(), 0f..last.toFloat(), pressedScale = 1.24f, pressedScaleX = 1.12f,
@@ -151,7 +154,7 @@ internal fun BoxScope.FilterBar(
             .padding(top = edges.top, start = edges.start + MARGIN + titleRoom, end = edges.end + 124.dp)
             .graphicsLayer { alpha = 1f - away; val s = mix(1f, 0.92f, away); scaleX = s; scaleY = s }
     } else {
-        Modifier.align(Alignment.BottomCenter).inPage(21.dp, 21.dp).offset {
+        Modifier.align(if (types.isEmpty()) Alignment.BottomEnd else Alignment.BottomCenter).inPage(21.dp, 21.dp).offset {
             val above = dock?.run { top(playing) } ?: (edges.bottom - 12.dp).toPx()
             IntOffset(0, (-(above + 8.dp.toPx()) + away * 190.dp.toPx()).roundToInt())
         }.graphicsLayer { alpha = 1f - away }
@@ -166,13 +169,14 @@ internal fun BoxScope.FilterBar(
                 val on = f in filter.facets
                 val icon = if (f == Facet.Saved) (if (on) GlassIcons.HeartFill else GlassIcons.Heart) else GlassIcons.Download
                 Box(
-                    Modifier.width(35.dp).fillMaxHeight().tap(f.label, Role.Checkbox, mark = HeldDisc) { onFilter(filter.toggle(f)) }.semantics { selected = on },
+                    Modifier.width(if (types.isEmpty()) 44.dp else 35.dp).fillMaxHeight().tap(f.label, Role.Checkbox, mark = HeldDisc) { onFilter(filter.toggle(f)) }.semantics { toggleableState = ToggleableState(on) },
                     Alignment.Center,
                 ) {
                     if (on) Box(Modifier.size(34.dp).background(p.accent, Capsule))
                     Glyph(icon, 17.dp, if (on) OnAccent else p.text)
                 }
             }
+            if (types.isEmpty()) return@Row
             Box(Modifier.padding(horizontal = 2.dp).width(0.8.dp).height(20.dp).background(p.line))
 
             Box(
@@ -185,12 +189,7 @@ internal fun BoxScope.FilterBar(
                 Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
                     // 1. Resting pill under the chosen type; fades out as the lens lifts.
                     Box(
-                        Modifier.matchParentSize().layout { m, c ->
-                            val span = pillSpan(lens.value, bounds, options.size)
-                            val w = span?.second?.roundToInt()?.coerceAtLeast(0) ?: 0
-                            val q = m.measure(Constraints.fixed(w, pillH.roundToPx().coerceAtLeast(0)))
-                            layout(c.maxWidth, c.maxHeight) { if (span != null) q.place(span.first.roundToInt(), (c.maxHeight - q.height) / 2) }
-                        }.graphicsLayer { alpha = (1f - lens.pressure).coerceIn(0f, 1f) }.clip(Capsule).background(pillFill),
+                        Modifier.matchParentSize().at(pillH) { pillSpan(lens.value, bounds, options.size) }.graphicsLayer { alpha = (1f - lens.pressure).coerceIn(0f, 1f) }.clip(Capsule).background(pillFill),
                     )
                     // 2. The type labels themselves, measured for the pill's bounds.
                     TypeLabels(
@@ -208,23 +207,11 @@ internal fun BoxScope.FilterBar(
                     if (scroll.maxValue == 0) {
                         Box(Modifier.matchParentSize().then(lens.gestures))
                     } else {
-                        Box(
-                            Modifier.matchParentSize().layout { m, c ->
-                                val span = bounds[picked]
-                                val w = span?.second?.roundToInt()?.coerceAtLeast(0) ?: 0
-                                val q = m.measure(Constraints.fixed(w, pillH.roundToPx().coerceAtLeast(0)))
-                                layout(c.maxWidth, c.maxHeight) { if (span != null) q.place(span.first.roundToInt(), (c.maxHeight - q.height) / 2) }
-                            }.then(lens.gestures),
-                        )
+                        Box(Modifier.matchParentSize().at(pillH) { bounds[picked] }.then(lens.gestures))
                     }
                     // 5. The refracting glass lens pill, travelling and lifting above the labels.
                     Box(
-                        Modifier.matchParentSize().layout { m, c ->
-                            val span = pillSpan(lens.value, bounds, options.size)
-                            val w = span?.second?.roundToInt()?.coerceAtLeast(0) ?: 0
-                            val q = m.measure(Constraints.fixed(w, pillH.roundToPx().coerceAtLeast(0)))
-                            layout(c.maxWidth, c.maxHeight) { if (span != null) q.place(span.first.roundToInt(), (c.maxHeight - q.height) / 2) }
-                        }.graphicsLayer { alpha = ramp(0f, 0.12f, lens.pressure) }
+                        Modifier.matchParentSize().at(pillH) { pillSpan(lens.value, bounds, options.size) }.graphicsLayer { alpha = ramp(0f, 0.12f, lens.pressure) }
                             .lensOf(rememberCombinedBackdrop(behind, pane, copy), lens, Color.Transparent, thickness = 10.dp, strength = 14.dp),
                     )
                 }
@@ -244,17 +231,21 @@ private fun TypeLabels(
             Box(
                 Modifier.height(height)
                     .then(if (onMeasured != null) Modifier.onPlaced { onMeasured(i, it.positionInParent().x, it.size.width.toFloat()) } else Modifier)
-                    .then(if (onTap != null) Modifier.tap(label, Role.Tab) { onTap(i) }.semantics { selected = i == picked } else Modifier)
+                    .then(if (onTap != null) Modifier.clip(Capsule).tap(label, Role.Tab, mark = Dim) { onTap(i) }.semantics { selected = i == picked } else Modifier)
                     .padding(horizontal = 9.dp),
                 Alignment.Center,
             ) {
-                Text(
-                    label, Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
-                    style = glassText(13.5f, 600, color(i)), maxLines = 1, softWrap = false,
-                )
+                BasicText(label, Modifier.graphicsLayer { scaleX = scale; scaleY = scale }, glassText(13.5f, 600), maxLines = 1, softWrap = false, color = { color(i) })
             }
         }
     }
+}
+
+/** As wide as [span] says, from where it says, and [height] tall in the middle. */
+private fun Modifier.at(height: Dp, span: () -> Pair<Float, Float>?) = layout { m, c ->
+    val s = span()
+    val q = m.measure(Constraints.fixed(s?.second?.roundToInt()?.coerceAtLeast(0) ?: 0, height.roundToPx()))
+    layout(c.maxWidth, c.maxHeight) { if (s != null) q.place(s.first.roundToInt(), (c.maxHeight - q.height) / 2) }
 }
 
 /** Softly fades overflowing edges inside the capsule when the type strip scrolls sideways. */

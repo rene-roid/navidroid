@@ -1459,6 +1459,7 @@ private fun StyleRow(name: String, about: String, picked: Boolean, enabled: Bool
 fun AppearanceScreen() {
     val ctx = LocalContext.current
     val prefs = App.it.prefs
+    val nav = LocalNav.current
     var icon by remember { mutableIntStateOf(currentIcon(ctx)) }
     // What the colour dialog is editing: the theme, or one of the custom aurora colours.
     var editing by remember { mutableStateOf<Pair<Color, (Color) -> Unit>?>(null) }
@@ -1470,8 +1471,8 @@ fun AppearanceScreen() {
     SettingsPage("Appearance") {
         item {
             Section("Style") {
-                StyleRow("Liquid Glass", if (glassSupported) "Panes that bend what's behind them" else "Liquid Glass needs Android 13 or later", isGlass, glassSupported) { isGlass = true }
-                StyleRow("Classic", "Flat and dark, as it always was", !isGlass) { isGlass = false }
+                StyleRow("Liquid Glass", if (glassSupported) "Panes that bend what's behind them" else "Liquid Glass needs Android 13 or later", isGlass, glassSupported) { isGlass = true; nav.reroot() }
+                StyleRow("Classic", "Flat and dark, as it always was", !isGlass) { isGlass = false; nav.reroot() }
             }
         }
         if (isGlass) item { GlassLook { show, act -> ResetButton(show, act) } }

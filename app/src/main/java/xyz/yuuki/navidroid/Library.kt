@@ -67,7 +67,7 @@ fun libraryPartition(
     playlists: List<Playlist>, rest: List<Tile>, downloaded: List<Tile>, user: String, hidden: Set<String>, own: Boolean?,
 ): List<Tile> {
     val shown = playlists.filter { it.id !in hidden }
-    val (mine, others) = shown.partition { it.editableBy(user) }
+    val (mine, others) = shown.partition { it.editableBy(user) && !it.weekly }
     val mineIds = mine.map { it.id }.toSet()
     val picked = when (own) {
         true -> mine.map(::libraryPlaylist)

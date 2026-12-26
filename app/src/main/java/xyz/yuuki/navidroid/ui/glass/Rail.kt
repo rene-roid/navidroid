@@ -34,8 +34,10 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -78,8 +80,8 @@ internal fun Sidebar(tab: Int, behind: Backdrop, column: Boolean, modifier: Modi
             Column(Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(rememberScrollState(), flingBehavior = IosFling) else Modifier), Arrangement.spacedBy(gap)) {
                 if (!tablet && !scroll) RailTabs(selected, item, gap, rememberCombinedBackdrop(behind, pane), onPick)
                 else TABS.forEachIndexed { i, t ->
-                    // The library is right below, playlists included.
-                    if (!column || t.route != Route.Library && t.route != Route.Playlists) SideItem(t.name, t.icon, i == selected, column, item) { onPick(i) }
+                    // The library is right below.
+                    if (!column || t.route != Route.Library) SideItem(t.name, t.icon, i == selected, column, item) { onPick(i) }
                 }
                 if (column) Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
                     CompositionLocalProvider(LocalBehind provides pane, LocalEdges provides Edges(bottom = 8.dp)) { LibraryScreen(column = true) }
@@ -137,8 +139,11 @@ private fun RailTabs(selected: Int, item: Dp, gap: Dp, behind: Backdrop, onPick:
     }
 }
 
-private fun Modifier.sideTab(name: String?, on: Boolean, onClick: () -> Unit) =
-    (if (name == null) this else semantics { contentDescription = name }).selectable(on, interactionSource = null, indication = FocusMark, role = Role.Tab, onClick = onClick)
+@Composable
+private fun Modifier.sideTab(name: String?, on: Boolean, onClick: () -> Unit): Modifier {
+    val h = LocalHapticFeedback.current
+    return (if (name == null) this else semantics { contentDescription = name }).selectable(on, interactionSource = null, indication = FocusMark, role = Role.Tab) { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.ContextClick); onClick() }
+}
 
 @Composable
 private fun SideItem(name: String, icon: ImageVector, on: Boolean, row: Boolean, item: Dp, onClick: () -> Unit) {

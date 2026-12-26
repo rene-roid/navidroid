@@ -126,9 +126,8 @@ internal fun HomeButtons(behind: Backdrop, home: Boolean = false) {
     BarButtons(behind) {
         if (home && hasDiscover.value) BarButton(GlassIcons.Discover, "Discover") { nav.go(Route.Discover) }
         if (home && !isWide()) BarButton(GlassIcons.Download, "Downloads") { nav.go(Route.Downloads) }
-        val settings = { nav.go(Route.Settings); Unit }
-        Box(Modifier.size(if (home) 42.dp else 36.dp, 44.dp).tap("Settings", mark = HeldDisc, onClick = settings), Alignment.Center) {
-            CompositionLocalProvider(LocalContentColor provides Color.White) { Box(Modifier.clearAndSetSemantics {}) { Avatar(30.dp, settings) } }
+        Box(Modifier.size(if (home) 42.dp else 36.dp, 44.dp).tap("Settings", mark = HeldDisc) { nav.go(Route.Settings) }, Alignment.Center) {
+            CompositionLocalProvider(LocalContentColor provides Color.White) { Box(Modifier.clearAndSetSemantics {}) { Avatar(30.dp, null) } }
         }
     }
 }
