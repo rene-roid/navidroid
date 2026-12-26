@@ -320,9 +320,9 @@ fun Rule(start: Dp = 0.dp, color: Color = LocalPalette.current.line) = Box(Modif
 
 @Composable
 fun Empty(title: String, note: String? = null, icon: ImageVector? = null, action: (@Composable () -> Unit)? = null) = Column(
-    Modifier.fillMaxWidth().inPage(40.dp, 40.dp).padding(vertical = 72.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
+    Modifier.fillMaxWidth().inPage(40.dp, 40.dp).padding(vertical = if (isShort()) 12.dp else 72.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
 ) {
-    if (icon != null) Glyph(icon, 44.dp, LocalPalette.current.text3, Modifier.padding(bottom = 8.dp))
+    if (icon != null && !isShort()) Glyph(icon, 44.dp, LocalPalette.current.text3, Modifier.padding(bottom = 8.dp))
     Text(title, style = glassText(20f, 700), textAlign = TextAlign.Center)
     if (note != null) Text(note, style = glassText(15f, color = LocalPalette.current.text2, leading = 1.3f), textAlign = TextAlign.Center)
     if (action != null) Box(Modifier.padding(top = 10.dp)) { action() }

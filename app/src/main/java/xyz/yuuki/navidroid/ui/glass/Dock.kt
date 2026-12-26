@@ -113,7 +113,7 @@ class DockState(private val scope: CoroutineScope, private val reading: () -> Bo
     /** On wide screens there's no bar, and the mini player floats in the middle of the page, between these two. */
     var wide: Pair<Dp, Dp>? by mutableStateOf(null)
 
-    /** Where height is [isShort], it's narrower and at the start, out of the way of the list. */
+    /** Where height is [isShort], it's at the start, and narrow enough for what's beside it, without the heart. */
     var short by mutableStateOf(false)
 
     fun shrink(on: Boolean) {
@@ -141,7 +141,7 @@ class DockState(private val scope: CoroutineScope, private val reading: () -> Bo
     fun Density.miniRect(size: Size): Rect {
         wide?.let { (start, end) ->
             val room = size.width - start.toPx() - end.toPx()
-            val w = minOf(room - 32.dp.toPx(), (if (short) 320.dp else 460.dp).toPx())
+            val w = minOf(room - 32.dp.toPx(), (if (short) 248.dp else 460.dp).toPx())
             return Rect(Offset(start.toPx() + if (short) 16.dp.toPx() else (room - w) / 2, size.height - lift.toPx() - WIDE_MINI.toPx()), Size(w, WIDE_MINI.toPx()))
         }
         val x = mix(SIDE.toPx(), (SIDE_SMALL + MINI + GAP_SMALL).toPx(), bar.value)
@@ -306,7 +306,7 @@ internal fun MiniContent(state: DockState, player: PlayerState, song: Song, with
             val b = m.measure(c)
             layout((b.width * q).roundToInt(), b.height) { b.placeWithLayer(0, 0) { alpha = q } }
         }
-        Box(Modifier.goes()) {
+        if (!state.short) Box(Modifier.goes()) {
             if (song.isExternal) SaveButton(song, 22.dp) else {
                 val liked = Likes.isLiked(song)
                 Box(Modifier.size(38.dp, 44.dp).tap(if (liked) "Unlike" else "Like", mark = HeldDisc, enabled = !(row && state.small)) { Likes.toggle(song) }, Alignment.Center) {
