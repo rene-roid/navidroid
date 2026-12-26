@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -67,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,9 +87,9 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
@@ -154,9 +157,12 @@ internal fun discStarts(songs: List<Song>): List<Int> =
 
 // ---- pages about one thing --------------------------------------------------------------------
 
-/** How a page's head is drawn: its cover [side] wide, over the words or [beside] them; [small] and with the bar's actions of its own in a [pane]. */
+/**
+ * How a page's head is drawn: its cover [side] wide, over the words or [beside] them, and in a [pane] with what's in the bar elsewhere.
+ * [tall]: on a phone on its side all of it is small, and the cover gives way for the buttons to be seen in this height.
+ */
 @Immutable
-private class HeadShape(val side: Dp, val beside: Boolean = false, val small: Boolean = false, val pane: Boolean = false)
+private class HeadShape(val side: Dp, val beside: Boolean = false, val pane: Boolean = false, val tall: Dp? = null) { val small get() = tall != null }
 
 /**
  * A page about one thing: its [head] and then [content], or side by side where it's wider than tall, with nothing across
@@ -168,7 +174,10 @@ private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean)
     val room = pageWidth() - e.start - e.end
     val (width, height) = LocalConfiguration.current.run { screenWidthDp.dp to screenHeightDp.dp }
     val list = rememberLazyListState()
-    if (head == null || width < height || room < 560.dp) {
+    val panes = head != null && width >= height && room >= 560.dp
+    // The head comes in over the first song when the phone is stood up: a list at its top stays there.
+    remember(panes) { Snapshot.withoutReadObservation { if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0) } }
+    if (head == null || !panes) {
         val beside = room >= 500.dp
         val side = if (beside) minOf(room * 0.36f, 260.dp) else minOf(room * 0.64f, height * 0.34f).coerceAtLeast(120.dp)
         return GlassPage(title, list, trailing = bar?.let { { behind -> it(behind, false) } }, own = if (beside) side.value * 0.6f else side.value + 34f) {
@@ -181,8 +190,8 @@ private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean)
     val density = LocalDensity.current
     // Past the mini player, which is over this pane on a phone.
     val left = minOf(if (short) 352.dp else 420.dp, room / 2)
-    // On a phone it's between Back and the menu, and as big as lets the buttons be seen.
-    val side = if (short) minOf(left - 136.dp, height - e.top - e.bottom - with(density) { 64.sp.toDp() } - 68.dp).coerceAtLeast(96.dp) else minOf(left - 100.dp, height * 0.42f)
+    // On a phone it's between Back and the menu.
+    val shape = HeadShape(if (short) left - 136.dp else minOf(left - 100.dp, height * 0.42f), pane = true, tall = (height - e.top - e.bottom + 8.dp).takeIf { short })
     val scroll = rememberScrollState()
     val here = rememberLayerBackdrop()
     val bg = LocalPalette.current.bg
@@ -195,7 +204,7 @@ private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean)
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().layerBackdrop(here).pageBackground(bg)) {
             CompositionLocalProvider(LocalEdges provides e.copy(end = 0.dp), LocalPane provides e.start + left) {
-                Column(Modifier.width(e.start + left).fillMaxHeight().verticalScroll(scroll, flingBehavior = IosFling).padding(top = if (short) e.top else e.top + 52.dp, bottom = e.bottom)) { head(HeadShape(side, small = short, pane = true)) }
+                Column(Modifier.width(e.start + left).fillMaxHeight().verticalScroll(scroll, flingBehavior = IosFling).padding(top = if (short) e.top else e.top + 52.dp, bottom = e.bottom)) { head(shape) }
             }
             CompositionLocalProvider(LocalEdges provides e.copy(start = 0.dp), LocalPane provides room - left + e.end) {
                 LazyColumn(Modifier.weight(1f).fillMaxHeight(), list, PaddingValues(top = e.top, bottom = e.bottom), flingBehavior = IosFling, content = content)
@@ -237,7 +246,7 @@ private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boo
     val card = if (artist) CircleShape else RoundedCornerShape(if (small) 10.dp else 14.dp)
     @Composable
     fun art() = Box(
-        Modifier.size(shape.side).shadow(if (small) 14.dp else 26.dp, card, ambientColor = Color.Black.copy(0.5f), spotColor = Color.Black.copy(0.6f)).clip(card).background(p.raised).border(0.6.dp, p.line, card),
+        (if (small) Modifier.aspectRatio(1f) else Modifier.size(shape.side)).shadow(if (small) 14.dp else 26.dp, card, ambientColor = Color.Black.copy(0.5f), spotColor = Color.Black.copy(0.6f)).clip(card).background(p.raised).border(0.6.dp, p.line, card),
     ) { cover(Modifier.fillMaxSize()) }
     @Composable
     fun words() {
@@ -255,11 +264,11 @@ private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boo
     fun acts(modifier: Modifier) {
         val side = if (small) 44.dp else 48.dp
         if (failed) return
-        AnimatedContent(buttons != null, modifier, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) using null }, label = "buttons") { there ->
+        AnimatedContent(buttons != null, modifier, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) using null }, contentAlignment = if (centred) Alignment.TopCenter else Alignment.TopStart, label = "buttons") { there ->
             CompositionLocalProvider(LocalSide provides side) {
                 Row(Modifier.heightIn(min = side), Arrangement.spacedBy(if (shape.pane) 12.dp else 14.dp), Alignment.CenterVertically) {
                     if (there) buttons?.invoke(this)
-                    else for (w in listOf(side, PLAY, side)) Box(Modifier.weight(1f, fill = false).size(w, side).graphicsLayer { alpha = late.value }.background(p.fill, Capsule))
+                    else for (i in 0..if (shape.pane && !artist) 3 else 2) Box((if (i == 1) Modifier.weight(1f, fill = false).width(PLAY) else Modifier.width(side)).height(side).graphicsLayer { alpha = late.value }.background(p.fill, Capsule))
                 }
             }
         }
@@ -267,9 +276,15 @@ private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boo
     @Composable
     fun note(lines: Int) { if (words.note != null) Text(words.note, Modifier.fillMaxWidth().padding(top = 14.dp), p.text2, textAlign = if (centred) TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis, style = glassText(if (small) 13f else 14.5f, leading = 1.35f)) }
     if (centred) Column(Modifier.fillMaxWidth().inPage(if (shape.pane) 16.dp else MARGIN, if (shape.pane) 16.dp else MARGIN).padding(top = if (small) 0.dp else 8.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        art()
-        Column(Modifier.padding(top = if (small) 12.dp else 20.dp), horizontalAlignment = Alignment.CenterHorizontally) { words() }
-        acts(Modifier.padding(top = if (small) 12.dp else 18.dp))
+        Layout({
+            art()
+            Column(Modifier.padding(top = if (small) 10.dp else 20.dp), horizontalAlignment = Alignment.CenterHorizontally) { words(); acts(Modifier.padding(top = if (small) 12.dp else 18.dp)) }
+        }) { (art, rest), c ->
+            val under = rest.measure(c.copy(minWidth = 0, minHeight = 0))
+            val side = shape.side.roundToPx().let { if (shape.tall != null) minOf(it, shape.tall.roundToPx() - under.height).coerceAtLeast(80.dp.roundToPx()) else it }
+            val cover = art.measure(Constraints.fixed(side, side))
+            layout(c.maxWidth, side + under.height) { cover.place((c.maxWidth - side) / 2, 0); under.place((c.maxWidth - under.width) / 2, side) }
+        }
         note(3)
     } else Row(Modifier.fillMaxWidth().inPage().padding(top = 12.dp, bottom = 24.dp), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
         art()
@@ -362,7 +377,7 @@ private fun Coming(late: State<Float>, numbers: Boolean, section: Boolean = fals
     val compact = LocalCompact.current
     val side = if (compact) 38.dp else 46.dp
     Column(modifier.fillMaxWidth().clearAndSetSemantics { if (told) { contentDescription = "Loading"; liveRegion = LiveRegionMode.Polite } }) {
-        if (section) Box(Modifier.inPage().padding(top = 28.dp, bottom = 10.dp)) { Slot(glassText(22f, 700), late, Modifier.width(110.dp)) }
+        if (section) Box(Modifier.inPage().padding(top = 28.dp, bottom = 10.dp).heightIn(min = 40.dp), Alignment.CenterStart) { Slot(glassText(22f, 700), late, Modifier.width(110.dp)) }
         for (w in floatArrayOf(0.52f, 0.38f, 0.66f, 0.45f, 0.58f, 0.34f, 0.62f, 0.48f)) Row(
             Modifier.fillMaxWidth().inPage().heightIn(min = if (compact) 46.dp else if (numbers) 52.dp else 60.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
@@ -422,7 +437,8 @@ fun GlassCollection(kind: Kind, id: String) {
                 shape, Words(
                     shown?.title, shown?.by ?: "".takeIf { c != null },
                     if (c == null && kind == Kind.Album) hint?.subtitle?.ifBlank { null } else listOfNotNull(what, c?.year?.takeIf { it > 0 }?.toString(), c?.let(::length).takeIf { kind != Kind.Album && c?.songs?.isNotEmpty() == true }).joinToString(" · ").ifEmpty { if (c == null) null else "" },
-                    shown?.displayDescription,
+                    // An artist's mix always has one.
+                    if (shown == null && what == "Made For You") "" else shown?.displayDescription,
                 ), late, error != null, onBy = c?.artistId?.let { { nav.open(Tile(Kind.Artist, it, c.by.orEmpty(), "Artist", null)) } },
                 cover = { m -> if (shown != null) CollectionArt(shown, c != null, m) },
                 buttons = c?.let {

@@ -258,7 +258,7 @@ fun GlassPage(
     }
 }
 
-/** Capsule with a solid colour that gives under the finger, as on a coloured page. */
+/** Capsule with a solid colour that gives under the finger. */
 @Composable
 fun FilledButton(icon: ImageVector?, text: String?, label: String, fill: Color, ink: Color, modifier: Modifier = Modifier, height: Dp = 50.dp, onClick: () -> Unit) {
     val q = rememberPress()
