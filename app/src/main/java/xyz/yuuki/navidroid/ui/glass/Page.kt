@@ -121,7 +121,6 @@ import xyz.yuuki.navidroid.ui.SongMenuItems
 import xyz.yuuki.navidroid.ui.SwipeActions
 import xyz.yuuki.navidroid.ui.TileCover
 import xyz.yuuki.navidroid.ui.coverSize
-import xyz.yuuki.navidroid.ui.fadesAtTop
 import xyz.yuuki.navidroid.ui.rememberGoToArtist
 import xyz.yuuki.navidroid.ui.shareLink
 import xyz.yuuki.navidroid.ui.songsOf
@@ -206,8 +205,6 @@ fun GlassPage(
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val h = LocalHapticFeedback.current
     val first = if (onRefresh != null) 1 else 0
-    // The list beside Settings' pane: the bar's Back is on it, so its title's line stays and the rows go away under that.
-    val stays = beside?.open != null
     // The title on the line of Back and the buttons, past Back: the bar's or the pane's, which a centred column starts well after.
     val line: @Composable (String, Modifier) -> Unit = { text, modifier ->
         Box(
@@ -228,17 +225,17 @@ fun GlassPage(
             snapshotFlow { bounce.offset.y > threshold }.collect { if (it) { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate); refresh() } }
         }
     }
-    Box(Modifier.fillMaxSize().then(if (stays) Modifier.pageBackground(color) else Modifier)) {
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.fillMaxSize().then(if (stays) Modifier.padding(top = edges.top + 44.dp).fadesAtTop(state).layerBackdrop(here) else Modifier.layerBackdrop(here).pageBackground(color)), state,
-            PaddingValues(top = if (stays) 0.dp else if (root || small && title != null && own == null) edges.top else edges.top + 52.dp, bottom = edges.bottom + bottomExtra),
+            Modifier.fillMaxSize().layerBackdrop(here).pageBackground(color), state,
+            PaddingValues(top = if (root || small && title != null && own == null) edges.top else edges.top + 52.dp, bottom = edges.bottom + bottomExtra),
             horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
         ) {
             if (onRefresh != null) item("refresh") {
                 val room by animateFloatAsState(if (refreshing) 1f else 0f, swiftSpring(0.4f), label = "refresh")
                 Box(Modifier.fillMaxWidth().height(44.dp * room), Alignment.Center) { if (room > 0.05f) Spinner(Modifier.alpha(room)) }
             }
-            if (title != null && own == null && !stays) item("title") {
+            if (title != null && own == null) item("title") {
                 if (small) line(title, Modifier)
                 else Box(Modifier.fillMaxWidth().heightIn(min = if (root) 44.dp else 50.dp).inPage(end = if (root) 158.dp else MARGIN), Alignment.CenterStart) {
                     val style = glassText(34f, 800, LocalPalette.current.text, leading = 1.1f)
@@ -250,8 +247,7 @@ fun GlassPage(
             content()
         }
         val early = root || small
-        if (stays) line(title.orEmpty(), Modifier.padding(top = edges.top))
-        else Box(
+        Box(
             Modifier.fillMaxWidth().height(if (small) status + 14.dp else edges.top + 70.dp)
                 .softEdge(here, color, if (small) status else edges.top + 44.dp) { under(state, density, if (early) 2f else 30f, if (early) 26f else 54f, first) },
         )

@@ -200,7 +200,8 @@ class LensDrag(
     }
 
     /** To the choice [i], made elsewhere or a moment ago: a finger that's already on another isn't sent back to it. */
-    fun settle(i: Int) { if (!held && target.roundToInt() != i) travel(i.toFloat()) }
+    fun settle(i: Int) = settle(i.toFloat())
+    fun settle(at: Float) { if (!held && abs(target - at) > 0.5f) travel(at) }
 
     fun travel(v: Float) {
         val to = v.coerceIn(range)
