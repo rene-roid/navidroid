@@ -197,7 +197,7 @@ private fun Modifier.fromEdge(stack: PageStack) = pointerInput(stack) {
         while (true) {
             val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == d.id } ?: break
             speed.addPointerInputChange(c)
-            if (!c.pressed || c.isConsumed) { if (going) stack.release(if (c.isConsumed) 0f else -speed.calculateVelocity().x / size.width); break }
+            if (!c.pressed || c.isConsumed) { if (going) stack.release(if (c.isConsumed) 1f else -speed.calculateVelocity().x / size.width); break }
             val moved = c.position - d.position
             if (!going && (abs(moved.y) > viewConfiguration.touchSlop || c.uptimeMillis - d.uptimeMillis > viewConfiguration.longPressTimeoutMillis)) break
             if (going || moved.x > viewConfiguration.touchSlop) { going = true; stack.drag(-c.positionChange().x / size.width); c.consume() }

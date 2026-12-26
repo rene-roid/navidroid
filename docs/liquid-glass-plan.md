@@ -84,6 +84,7 @@ Three layers, so that no screen is left half in Material and no logic is written
 - An overlay has a composition of its own, so that it hears what changes in its caller while it opens.
 - A touch that Android takes away for a swipe home or back leaves everything as it was, so nothing acts on touch down.
 - What a finger can do, a keyboard can too, and closing something open takes it back to where it was.
+- A swipe from the left edge goes back whatever is under it, a song or a carousel, and the page under one that's leaving can be used at once.
 
 ## Order
 
