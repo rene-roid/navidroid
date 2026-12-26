@@ -30,6 +30,7 @@ ICONS = dict(
     Error=("exclamationmark_circle", "ErrorOutline"), Edit=("pencil", "Edit"), Code=("chevron_left_slash_chevron_right", "Code"),
     Bug=("ant_fill", "BugReport"), Stats=("chart_bar_alt_fill", "BarChart"), Sparkles=("sparkles", "AutoAwesome"),
     Logout=("square_arrow_right", "Logout"), Grid=("square_grid_2x2_fill", ""), List=("list_bullet", ""), Pin=("pin_fill", ""), Folder=("folder_fill", ""),
+    Phone=("device_phone_portrait", ""), Headphones=("headphones", ""), Tv=("tv", ""),
 )
 # Audio output: not in the set, drawn by hand on its 56 grid.
 OUTPUT = ("M 28 33.5 L 41.5 48.6 C 42.6 49.9 41.9 51.4 40.3 51.4 L 15.7 51.4 C 14.1 51.4 13.4 49.9 14.5 48.6 Z "

@@ -1,16 +1,11 @@
 package xyz.yuuki.navidroid.ui.glass
 
 import android.annotation.SuppressLint
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
-import android.media.AudioManager
-import android.media.MediaRouter2
 import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
@@ -406,6 +401,8 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
     // Its sheet is not among the controls: those leave by themselves.
     var jam by remember { mutableStateOf(false) }
     if (jam) JamSheet { jam = false }
+    var outputs by remember { mutableStateOf(false) }
+    if (outputs && Build.VERSION.SDK_INT >= 34) OutputSheet { outputs = false }
     val goToArtist = rememberGoToArtist { s.close() }
     // With the lyrics up the controls leave by themselves, and a touch brings them back; never with a screen reader on.
     val reader = remember { ctx.getSystemService(AccessibilityManager::class.java) }
@@ -475,8 +472,8 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
             Row(Modifier.fillMaxWidth().padding(top = if (at.short) 6.dp else 10.dp).padding(horizontal = if (at.tight) 0.dp else 25.dp).height(50.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 val share = Modifier.weight(1f, fill = false)
                 Toggle(if (s.panel == Panel.Lyrics) GlassIcons.LyricsFill else GlassIcons.Lyrics, "Lyrics", s.panel == Panel.Lyrics, share) { s.show(Panel.Lyrics) }
-                // Android has its own picker of speakers and headphones from 14 on.
-                if (Build.VERSION.SDK_INT >= 34) Toggle(GlassIcons.Output, "Audio output", false, share) { MediaRouter2.getInstance(ctx).showSystemOutputSwitcher() }
+                // Android lets an app show and choose them from 14 on.
+                if (Build.VERSION.SDK_INT >= 34) Toggle(GlassIcons.Output, "Audio output", outputs, share) { outputs = true }
                 val live = Jam.session.collectAsState().value != null
                 Toggle(GlassIcons.People, if (live) "Jam settings" else "Start a Jam", live, share) { jam = true }
                 Toggle(GlassIcons.Queue, "Queue", s.panel == Panel.Queue, share) { s.show(Panel.Queue) }
@@ -650,34 +647,15 @@ private fun SeekTimes(length: Long, large: Boolean, value: () -> Float) {
 /** The phone's own media volume. */
 @Composable
 private fun Volume(modifier: Modifier, behind: Backdrop, hold: (Boolean) -> Unit, onTouch: () -> Unit) {
-    val ctx = LocalContext.current
-    val audio = remember { ctx.getSystemService(AudioManager::class.java) }
-    if (audio.isVolumeFixed) return Spacer(modifier.height(48.dp))
-    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
-    fun read() = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
-    var level by remember { mutableFloatStateOf(read()) }
-    val hand = remember { mutableStateOf<Float?>(null) }
-    DisposableEffect(Unit) {
-        // Not in the SDK by name, but sent by every Android there is; without it the bar just wouldn't follow the buttons.
-        val follow = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { if (hand.value == null) level = read() } }
-        ctx.registerReceiver(follow, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_NOT_EXPORTED)
-        onDispose { ctx.unregisterReceiver(follow) }
-    }
-    fun write(at: Float) {
-        val step = (at * max).roundToInt()
-        val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        if (step != before) {
-            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) } // refused in Do Not Disturb
-            level = read()
-        } else level = before / max.toFloat()
-    }
+    val v = rememberVolume()
+    if (v.fixed) return Spacer(modifier.height(48.dp))
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Glyph(GlassIcons.VolumeLow, 15.dp, Color.White.copy(0.6f))
         PlayerSlider(
-            { level }, hand, "Volume", behind, Modifier.weight(1f), { "${(it * 100).roundToInt()}%" },
-            increments = max,
-            hold = { hold(it); if (!it) level = read() },
-            move = ::write, commit = { write(it); onTouch() },
+            { v.level }, v.hand, "Volume", behind, Modifier.weight(1f), { "${(it * 100).roundToInt()}%" },
+            increments = v.max,
+            hold = { hold(it); if (!it) v.read() },
+            move = v::write, commit = { v.write(it); onTouch() },
         )
         Glyph(GlassIcons.VolumeHigh, 18.dp, Color.White.copy(0.6f))
     }
