@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -498,6 +500,7 @@ fun GlassMenuButton(
 /** Set for the buttons of a dialog, which are drawn as capsules side by side. */
 val LocalInDialog = staticCompositionLocalOf { false }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GlassDialog(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, cancel: (@Composable () -> Unit)?) =
     Above(swiftSpring(0.34f, 0.82f), swiftSpring(0.22f, 1f)) { o, behind ->
@@ -528,7 +531,7 @@ fun GlassDialog(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (
                         }
                     }
                     // On a phone on its side the keyboard leaves room for little more than the buttons: there they scroll with the rest.
-                    val low = LocalConfiguration.current.screenHeightDp < 480
+                    val low = WindowInsets.isImeVisible && LocalConfiguration.current.screenHeightDp < 480
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                         if (title != null) CompositionLocalProvider(LocalTextStyle provides glassText(18f, 700)) { Box(Modifier.padding(top = 6.dp)) { title() } }
                         if (text != null) CompositionLocalProvider(LocalTextStyle provides glassText(15f, 400, leading = 1.32f)) { Box(Modifier.padding(top = 8.dp)) { text() } }
