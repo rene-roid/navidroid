@@ -1,6 +1,7 @@
 package xyz.yuuki.navidroid.ui.glass
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
@@ -139,7 +144,7 @@ internal fun BoxScope.FilterBar(
     val pane = rememberLayerBackdrop()
     val copy = rememberLayerBackdrop()
     val ink = if (p.dark) p.accent else remember(p.accent) { readable(p.accent, false, 5f) }
-    val pillFill = if (p.dark) Color.White.copy(0.18f) else Color(0xFF8E8E93).copy(0.16f)
+    val pillFill = if (p.dark) Color.Black.copy(0.34f) else Color(0xFF8E8E93).copy(0.16f)
 
     val place = if (short) {
         val titleRoom = 126.dp * density.fontScale.coerceIn(1f, 1.35f)
@@ -147,7 +152,7 @@ internal fun BoxScope.FilterBar(
             .padding(top = edges.top, start = edges.start + MARGIN + titleRoom, end = edges.end + 124.dp)
             .graphicsLayer { alpha = 1f - away; val s = mix(1f, 0.92f, away); scaleX = s; scaleY = s }
     } else {
-        Modifier.align(Alignment.BottomCenter).inPage(16.dp, 16.dp).offset {
+        Modifier.align(Alignment.BottomCenter).inPage(21.dp, 21.dp).offset {
             val above = dock?.run { top(playing) } ?: (edges.bottom - 12.dp).toPx()
             IntOffset(0, (-(above + 8.dp.toPx()) + away * 190.dp.toPx()).roundToInt())
         }.graphicsLayer { alpha = 1f - away }
@@ -162,16 +167,17 @@ internal fun BoxScope.FilterBar(
                 val on = f in filter.facets
                 val icon = if (f == Facet.Saved) (if (on) GlassIcons.HeartFill else GlassIcons.Heart) else GlassIcons.Download
                 Box(
-                    Modifier.size(pillH).clip(Capsule).background(if (on) p.accent else Color.Transparent)
+                    Modifier.size(34.dp).clip(Capsule).background(if (on) p.accent else Color.Transparent)
                         .tap(f.label, Role.Checkbox, mark = HeldDisc) { onFilter(filter.toggle(f)) }.semantics { selected = on },
                     Alignment.Center,
-                ) { Glyph(icon, 18.dp, if (on) OnAccent else p.text) }
+                ) { Glyph(icon, 17.dp, if (on) OnAccent else p.text) }
             }
-            Box(Modifier.padding(horizontal = 4.dp).width(0.8.dp).height(20.dp).background(p.line))
+            Box(Modifier.padding(horizontal = 3.dp).width(0.8.dp).height(20.dp).background(p.line))
 
             Box(
                 Modifier.weight(1f, fill = false).fillMaxHeight()
                     .onSizeChanged { viewport = it.width }
+                    .fadesEnds(scroll)
                     .horizontalScroll(scroll, flingBehavior = IosFling),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -238,17 +244,27 @@ private fun TypeLabels(
                 Modifier.height(height)
                     .then(if (onMeasured != null) Modifier.onPlaced { onMeasured(i, it.positionInParent().x, it.size.width.toFloat()) } else Modifier)
                     .then(if (onTap != null) Modifier.tap(label, Role.Tab) { onTap(i) }.semantics { selected = i == picked } else Modifier)
-                    .padding(horizontal = 13.dp),
+                    .padding(horizontal = 9.dp),
                 Alignment.Center,
             ) {
                 Text(
                     label, Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
-                    style = glassText(14f, 600, color(i)), maxLines = 1, softWrap = false,
+                    style = glassText(13.5f, 600, color(i)), maxLines = 1, softWrap = false,
                 )
             }
         }
     }
 }
+
+/** Softly fades overflowing edges inside the capsule when the type strip scrolls sideways. */
+private fun Modifier.fadesEnds(scroll: ScrollState): Modifier =
+    if (!scroll.canScrollBackward && !scroll.canScrollForward) this
+    else graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val fade = minOf(18.dp.toPx(), size.width * 0.16f)
+        if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, fade), blendMode = BlendMode.DstIn)
+        if (scroll.canScrollForward) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - fade, size.width), blendMode = BlendMode.DstIn)
+    }
 
 /** Interpolates measured `(left, width)` between adjacent indices as the pill travels. */
 internal fun pillSpan(v: Float, bounds: Map<Int, Pair<Float, Float>>, count: Int): Pair<Float, Float>? {
