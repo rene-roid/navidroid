@@ -21,6 +21,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +32,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
@@ -106,25 +109,34 @@ fun Modifier.placedWhile(on: () -> Boolean): Modifier {
 internal fun Modifier.inert() = clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }
 
+/** How long another tab's page takes to fade in, in nanoseconds. */
+private const val SWAP = 0.25e9f
+
 /**
  * `Nav`'s stack with its transitions. [Nav] is the only truth: this follows it, and animates what changed. [shown] is how
  * far in the page on top is, and can be caught and turned around at any point. With [panes], Settings is one page: see [folded].
+ * Another tab doesn't slide: its page fades in over the [ghost] of the one that was there.
  */
 @Stable
 class PageStack(private val nav: Nav, private val scope: CoroutineScope, internal val holder: SaveableStateHolder, val panes: Boolean) {
     val pages = mutableStateListOf<Page>().apply { folded(nav.stack, panes).forEach { add(page(it)) } }
     val shown = Animatable(1f)
+    private var swap by mutableFloatStateOf(1f) // how much of the fade over the ghost is done, in time
     private var leaving by mutableStateOf<Page?>(null)
+    /** The page that was on top when another tab was picked: no longer in the stack, it's drawn as it was until the new one is all in. */
+    var ghost by mutableStateOf<Page?>(null)
+        private set
     /** What the page on top covers as it comes or goes, and how far over it that one is: the bar crosses what's theirs by it. */
-    val under get() = pages.getOrNull(pages.size - 2)
-    val arrived get() = if (pages.size < 2) 1f else shown.value
+    val under get() = ghost ?: pages.getOrNull(pages.size - 2)
+    val arrived get() = if (ghost != null) ramp(0f, 1f, swap) else if (pages.size < 2) 1f else shown.value
     /** The page in use: once it's going, the one on top no longer is. */
     val front get() = pages.lastOrNull { it !== leaving }
     private var job: Job? = null
     private var velocity = 0f
 
     // The depth is part of it: the same album can be twice in one stack.
-    private fun page(f: Fold) = Page("${f.at}:${f.route.encode()}", f.route).apply { inner = f.inner }
+    private fun keyOf(f: Fold) = "${f.at}:${f.route.encode()}"
+    private fun page(f: Fold) = Page(keyOf(f), f.route).apply { inner = f.inner }
 
     internal fun follow(stack: List<Route>) {
         val target = folded(stack, panes)
@@ -132,6 +144,8 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
         val same = now.zip(target).takeWhile { (p, f) -> p.route == f.route }.size
         now.zip(target).take(same).forEach { (p, f) -> p.inner = f.inner }
         if (target.isEmpty() || same == now.size && same == target.size) return
+        val was = ghost
+        val crossed = swap
         settle()
         when {
             // One or more in front.
@@ -147,11 +161,25 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
                 val v = velocity
                 job = scope.launch { shown.animateTo(0f, swiftSpring(0.40f), v); if (leaving === top) { leaving = null; drop(pages.lastIndex); shown.snapTo(1f) } }
             }
-            // Another tab.
+            // Another tab, or another page in this one's place.
             else -> {
-                while (pages.size > same) drop(pages.lastIndex)
-                target.drop(same).forEach { pages += page(it) }
-                job = scope.launch { shown.snapTo(1f) }
+                // Straight back to the one that was still fading away: it's that same page, and the fade turns around.
+                val again = was?.takeIf { it.key == keyOf(target.last()) }
+                // On to a third while two were crossing: the one more in sight is the one that stays.
+                val old = was?.takeIf { again == null && crossed < 0.5f } ?: pages.last()
+                while (pages.size > same) pages.removeAt(pages.lastIndex).let { if (it !== old) forget(it) }
+                target.drop(same).forEach { f -> pages += again?.takeIf { f === target.last() }?.apply { inner = f.inner } ?: page(f) }
+                // Never beside a page with its key: they'd be one and the same.
+                ghost = old.takeIf { g -> pages.none { it.key == g.key } }
+                swap = if (again != null) 1f - crossed else 0f
+                job = scope.launch {
+                    shown.snapTo(1f)
+                    // Frame by frame and not by the clock: the frames a page is made in are long, and the fade would be over when they end.
+                    val pace = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+                    var last = withFrameNanos { it }
+                    while (swap < 1f) withFrameNanos { swap = if (pace <= 0f) 1f else (swap + minOf(it - last, 34_000_000L) / (SWAP * pace)).coerceAtMost(1f); last = it }
+                    if (ghost === old) retire()
+                }
             }
         }
         velocity = 0f
@@ -160,6 +188,7 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
     /** A page on its way out when something else is asked for is taken as gone. */
     private fun settle() {
         job?.cancel()
+        retire()
         val left = leaving ?: return
         leaving = null
         drop(pages.indexOf(left))
@@ -167,10 +196,9 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
     }
 
     /** Tabs keep their place for when they come back; a page above one starts afresh next time. */
-    private fun drop(i: Int) {
-        val p = pages.removeAt(i)
-        if (!p.key.startsWith("0:")) holder.removeState(p.key)
-    }
+    private fun forget(p: Page) { if (p.deep) holder.removeState(p.key) }
+    private fun drop(i: Int) = forget(pages.removeAt(i))
+    private fun retire() { ghost?.let { ghost = null; forget(it) } }
 
     val canGoBack get() = nav.stack.size > 1
 
@@ -181,7 +209,7 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
     fun drag(by: Float) {
         if (!canGoBack) return
         if (inside) { pulled += by; return }
-        if (leaving != null) settle()
+        if (leaving != null || ghost != null) settle()
         scope.launch { shown.snapTo((shown.value + by).coerceIn(0f, 1f)) }
     }
 
@@ -251,9 +279,12 @@ fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content
         val width = constraints.maxWidth.toFloat()
         val drag = rememberDraggableState { stack.drag(-it / width) }
         val n = stack.pages.size
-        stack.pages.forEachIndexed { i, page ->
-            if (i < n - 2) return@forEachIndexed
+        val ghost = stack.ghost
+        // In one loop, so that a page is still itself, where it was scrolled to, once it's the ghost.
+        (listOfNotNull(ghost) + stack.pages.takeLast(2)).forEach { page ->
             key(page.key) {
+                val i = stack.pages.indexOf(page)
+                val gone = page === ghost
                 val onTop = i == n - 1
                 val front = page === stack.front
                 Box(
@@ -262,19 +293,20 @@ fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content
                         if (onTop) {
                             translationX = (1f - a) * size.width
                             if (a < 1f) { clip = true; shape = RoundedCornerShape(SCREEN_RADIUS * ramp(0f, 0.06f, 1f - a)) }
-                        } else {
+                            if (ghost != null) stack.arrived.let { alpha = it; scaleX = mix(0.975f, 1f, it); scaleY = scaleX }
+                        } else if (!gone) {
                             translationX = -0.3f * a * size.width
                             alpha = if (a >= 1f) 0f else 1f // Covered whole, it isn't drawn.
                         }
                     }.drawWithContent {
                         drawContent()
-                        if (!onTop) drawRect(Color.Black, alpha = (0.10f * stack.shown.value).coerceIn(0f, 1f))
+                        if (!onTop && !gone) drawRect(Color.Black, alpha = (0.10f * stack.shown.value).coerceIn(0f, 1f))
                     }
                         // From anywhere else, unless a carousel or a row claims the drag.
                         .draggable(drag, Orientation.Horizontal, enabled = front && i > 0, onDragStopped = { stack.release(-it / width) })
-                        .then(if (front) Modifier else Modifier.clearAndSetSemantics {}).placedWhile { onTop || stack.shown.value < 1f },
+                        .then(if (gone) Modifier.inert() else if (front) Modifier else Modifier.clearAndSetSemantics {}).placedWhile { gone || onTop || stack.shown.value < 1f },
                 ) {
-                    val seen = remember(page) { { !covered() && (stack.shown.value < 1f || stack.pages.lastOrNull() === page) } }
+                    val seen = remember(page) { { !covered() && (stack.shown.value < 1f || stack.pages.lastOrNull() === page || stack.ghost === page) } }
                     CompositionLocalProvider(LocalPage provides page, LocalFront provides front, LocalSeen provides seen) { stack.holder.SaveableStateProvider(page.key) { if (stack.panes && page.route == Route.Settings) SettingsPanes(stack, page, content) else content(page.route) } }
                 }
             }

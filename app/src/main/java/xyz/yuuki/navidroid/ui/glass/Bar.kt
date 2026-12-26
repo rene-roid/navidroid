@@ -28,7 +28,7 @@ import com.kyant.backdrop.Backdrop
 
 /**
  * Back, title and actions. The glass doesn't travel with the page: what's of the page on top comes in as what's of the one
- * under it leaves, by how far in the page is.
+ * under it leaves, by how far in the page is. The one under may be the ghost of another tab's.
  */
 @Composable
 internal fun BoxScope.TopBar(stack: PageStack, behind: Backdrop, edges: Edges) {
@@ -49,7 +49,7 @@ internal fun BoxScope.TopBar(stack: PageStack, behind: Backdrop, edges: Edges) {
                 // On a short screen the page's own small title is on this line.
                 Text(if (short || x.ownBar) "" else x.title, Modifier.graphicsLayer {
                     alpha = x.under() * ramp(0.3f, 1f, v())
-                    translationX = (1f - v()) * 70.dp.toPx() * if (rises) 1f else -1f
+                    if (stack.ghost == null) translationX = (1f - v()) * 70.dp.toPx() * if (rises) 1f else -1f
                 }.clearAndSetSemantics {}, style = glassText(17f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The buttons of the page under stay made, for the first frame of the way back.
                 Box(Modifier.placedWhile { v() > 0f }.graphicsLayer { appear(v()) }.then(if (front) Modifier else Modifier.inert())) {
