@@ -531,7 +531,14 @@ fun GlassDialog(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (
                     .widthIn(max = 340.dp).fillMaxWidth().padding(16.dp),
             ) {
                 PaneContent(pane) {
-                    val buttons = @Composable {
+                    // On a phone on its side the keyboard leaves room for little more than the buttons: there they scroll with the rest.
+                    val low = WindowInsets.isImeVisible && LocalConfiguration.current.screenHeightDp < 480
+                    val scroll = rememberScrollState()
+                    Column(if (low) Modifier.verticalScroll(scroll) else Modifier) {
+                        Column((if (low) Modifier else Modifier.weight(1f, fill = false).verticalScroll(scroll)).padding(horizontal = 8.dp)) {
+                            if (title != null) CompositionLocalProvider(LocalTextStyle provides glassText(18f, 700)) { Box(Modifier.padding(top = 6.dp)) { title() } }
+                            if (text != null) CompositionLocalProvider(LocalTextStyle provides glassText(15f, 400, leading = 1.32f)) { Box(Modifier.padding(top = 8.dp)) { text() } }
+                        }
                         CompositionLocalProvider(LocalInDialog provides true) {
                             // Side by side, or one over the other when large text wouldn't fit.
                             if (LocalDensity.current.fontScale > 1.25f) Column(Modifier.padding(top = 18.dp), Arrangement.spacedBy(8.dp)) { confirm(); cancel?.invoke() }
@@ -541,14 +548,6 @@ fun GlassDialog(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (
                             }
                         }
                     }
-                    // On a phone on its side the keyboard leaves room for little more than the buttons: there they scroll with the rest.
-                    val low = WindowInsets.isImeVisible && LocalConfiguration.current.screenHeightDp < 480
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-                        if (title != null) CompositionLocalProvider(LocalTextStyle provides glassText(18f, 700)) { Box(Modifier.padding(top = 6.dp)) { title() } }
-                        if (text != null) CompositionLocalProvider(LocalTextStyle provides glassText(15f, 400, leading = 1.32f)) { Box(Modifier.padding(top = 8.dp)) { text() } }
-                        if (low) buttons()
-                    }
-                    if (!low) buttons()
                 }
             }
         }
