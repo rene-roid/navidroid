@@ -190,7 +190,7 @@ internal fun under(state: LazyListState, density: Float, from: Float, to: Float,
 fun GlassPage(
     title: String?, state: LazyListState = rememberLazyListState(), refreshing: Boolean = false, onRefresh: (() -> Unit)? = null,
     trailing: (@Composable (Backdrop) -> Unit)? = null, over: @Composable BoxScope.(Backdrop) -> Unit = {}, horizontalAlignment: Alignment.Horizontal = Alignment.Start, own: Float? = null,
-    content: LazyListScope.() -> Unit,
+    bottomExtra: Dp = 0.dp, content: LazyListScope.() -> Unit,
 ) {
     val edges = LocalEdges.current
     val page = LocalPage.current
@@ -229,7 +229,7 @@ fun GlassPage(
     Box(Modifier.fillMaxSize().then(if (stays) Modifier.pageBackground(color) else Modifier)) {
         LazyColumn(
             Modifier.fillMaxSize().then(if (stays) Modifier.padding(top = edges.top + 44.dp).fadesAtTop(state).layerBackdrop(here) else Modifier.layerBackdrop(here).pageBackground(color)), state,
-            PaddingValues(top = if (stays) 0.dp else if (root || small && title != null && own == null) edges.top else edges.top + 52.dp, bottom = edges.bottom),
+            PaddingValues(top = if (stays) 0.dp else if (root || small && title != null && own == null) edges.top else edges.top + 52.dp, bottom = edges.bottom + bottomExtra),
             horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
         ) {
             if (onRefresh != null) item("refresh") {
