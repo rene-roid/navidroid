@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -147,7 +146,7 @@ internal fun BoxScope.FilterBar(
     val pillFill = if (p.dark) Color.Black.copy(0.34f) else Color(0xFF8E8E93).copy(0.16f)
 
     val place = if (short) {
-        val titleRoom = 126.dp * density.fontScale.coerceIn(1f, 1.35f)
+        val titleRoom = 84.dp * density.fontScale.coerceIn(1f, 1.35f)
         Modifier.align(Alignment.TopEnd)
             .padding(top = edges.top, start = edges.start + MARGIN + titleRoom, end = edges.end + 124.dp)
             .graphicsLayer { alpha = 1f - away; val s = mix(1f, 0.92f, away); scaleX = s; scaleY = s }
@@ -167,10 +166,12 @@ internal fun BoxScope.FilterBar(
                 val on = f in filter.facets
                 val icon = if (f == Facet.Saved) (if (on) GlassIcons.HeartFill else GlassIcons.Heart) else GlassIcons.Download
                 Box(
-                    Modifier.size(34.dp).clip(Capsule).background(if (on) p.accent else Color.Transparent)
-                        .tap(f.label, Role.Checkbox, mark = HeldDisc) { onFilter(filter.toggle(f)) }.semantics { selected = on },
+                    Modifier.width(38.dp).fillMaxHeight().tap(f.label, Role.Checkbox, mark = HeldDisc) { onFilter(filter.toggle(f)) }.semantics { selected = on },
                     Alignment.Center,
-                ) { Glyph(icon, 17.dp, if (on) OnAccent else p.text) }
+                ) {
+                    if (on) Box(Modifier.size(34.dp).background(p.accent, Capsule))
+                    Glyph(icon, 17.dp, if (on) OnAccent else p.text)
+                }
             }
             Box(Modifier.padding(horizontal = 3.dp).width(0.8.dp).height(20.dp).background(p.line))
 

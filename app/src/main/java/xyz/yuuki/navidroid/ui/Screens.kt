@@ -530,7 +530,7 @@ internal class Recents(private val nav: Nav, private val player: PlayerState?, p
         when {
             r.song != null -> player?.playRadio(r.song)
             kind == null -> {}
-            !play -> nav.go(Route.Open(kind, r.id))
+            !play -> nav.open(Tile(kind, r.id, r.title, r.subtitle, r.coverArt))
             else -> scope.launch {
                 runCatching {
                     if (kind == Kind.Artist) api.artist(r.id).let { a -> player?.play(a.top.ifEmpty { api.artistSongs(a) }, from = r.title) }

@@ -10,8 +10,6 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -73,10 +71,6 @@ object IosFling : FlingBehavior {
         return left
     }
 }
-
-/** The fling of the style in use, for lists both styles share. */
-@Composable
-fun styleFling(): FlingBehavior = if (isGlass) IosFling else ScrollableDefaults.flingBehavior()
 
 /** An elastic bounce at both ends, in place of Android's stretch. */
 class IosBounce : OverscrollEffect {

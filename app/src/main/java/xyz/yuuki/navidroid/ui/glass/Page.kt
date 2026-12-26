@@ -239,7 +239,7 @@ fun GlassPage(
             if (title != null && own == null && !stays) item("title") {
                 if (small) line(title, Modifier)
                 else Box(Modifier.fillMaxWidth().heightIn(min = if (root) 44.dp else 50.dp).inPage(end = if (root) 158.dp else MARGIN), Alignment.CenterStart) {
-                    val style = glassText(34f, 800, leading = 1.1f)
+                    val style = glassText(34f, 800, LocalPalette.current.text, leading = 1.1f)
                     // Beside the bar's buttons there's one line, and Home's greeting is a long title.
                     if (root) BasicText(title, Modifier.semantics { heading() }, style, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(22.sp, style.fontSize, 1.sp))
                     else Text(title, Modifier.semantics { heading() }, style = style)
@@ -268,17 +268,6 @@ fun FilledButton(icon: ImageVector?, text: String?, label: String, fill: Color, 
     ) {
         if (icon != null) Glyph(icon, 20.dp, ink)
         if (text != null) Text(text, style = glassText(17f, 600, ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Play and Shuffle side by side, over a plain list of songs. */
-@Composable
-fun PlayPair(songs: List<Song>, from: String?, modifier: Modifier = Modifier) {
-    val player = LocalPlayer.current
-    val p = LocalPalette.current
-    Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-        FilledButton(GlassIcons.Play, "Play", "Play", p.fill, p.accent, Modifier.weight(1f)) { player?.play(songs, from = from) }
-        FilledButton(GlassIcons.Shuffle, "Shuffle", "Shuffle", p.fill, p.accent, Modifier.weight(1f)) { player?.play(songs, shuffled = true, from = from) }
     }
 }
 
