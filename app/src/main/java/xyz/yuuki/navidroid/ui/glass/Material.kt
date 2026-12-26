@@ -6,7 +6,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -143,7 +142,7 @@ else M3Slider(value, onValueChange, modifier, valueRange = valueRange, steps = s
 /** A capsule with an action. */
 @Composable
 fun CapsuleButton(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, fill: Color, ink: Color, contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 8.dp), content: @Composable RowScope.() -> Unit) = Row(
-    modifier.clip(Capsule).background(fill).clickable(enabled, role = Role.Button, onClick = onClick).defaultMinSize(64.dp, 44.dp).padding(contentPadding),
+    modifier.held(fill, enabled).tap(enabled = enabled, onClick = onClick).defaultMinSize(64.dp, 44.dp).padding(contentPadding),
     Arrangement.Center, Alignment.CenterVertically,
 ) { CompositionLocalProvider(LocalContentColor provides ink, LocalTextStyle provides glassText(16f, 600, leading = 1.2f)) { content() } }
 
@@ -164,7 +163,7 @@ fun TextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bool
     // The buttons of a dialog fill its width in equal parts.
     LocalInDialog.current -> LocalPalette.current.run { CapsuleButton(onClick, modifier.fillMaxWidth().alpha(if (enabled) 1f else .4f), enabled, fill, accent, content = content) }
     else -> Row(
-        modifier.alpha(if (enabled) 1f else .4f).clip(Capsule).clickable(enabled, role = Role.Button, onClick = onClick).defaultMinSize(44.dp, 40.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier.alpha(if (enabled) 1f else .4f).held(enabled = enabled).tap(enabled = enabled, onClick = onClick).defaultMinSize(44.dp, 40.dp).padding(horizontal = 12.dp, vertical = 6.dp),
         Arrangement.Center, Alignment.CenterVertically,
     ) { CompositionLocalProvider(LocalContentColor provides LocalPalette.current.accent, LocalTextStyle provides glassText(15.5f, 500)) { content() } }
 }
@@ -172,7 +171,7 @@ fun TextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bool
 @Composable
 fun IconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
     if (!isGlass) return M3IconButton(onClick, modifier, enabled, content = content)
-    Box(modifier.clip(Capsule).clickable(enabled, role = Role.Button, onClick = onClick).defaultMinSize(44.dp, 44.dp), Alignment.Center) {
+    Box(modifier.clip(Capsule).tap(enabled = enabled, mark = HeldDisc, onClick = onClick).defaultMinSize(44.dp, 44.dp), Alignment.Center) {
         // As Material does: an icon with a colour of its own, like a saved heart, keeps it.
         CompositionLocalProvider(LocalContentColor provides LocalContentColor.current.let { if (enabled) it else it.copy(alpha = .3f) }) { content() }
     }
@@ -183,7 +182,7 @@ fun IconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bool
 fun RadioButton(selected: Boolean, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     if (!isGlass) return M3RadioButton(selected, onClick, modifier)
     val on = selected
-    Box(modifier.size(44.dp).then(if (onClick != null) Modifier.tap(role = Role.RadioButton, onClick = onClick) else Modifier).semantics { role = Role.RadioButton; this.selected = on }, Alignment.Center) {
+    Box(modifier.size(44.dp).then(if (onClick != null) Modifier.tap(role = Role.RadioButton, mark = HeldDisc, onClick = onClick) else Modifier).semantics { role = Role.RadioButton; this.selected = on }, Alignment.Center) {
         if (selected) Glyph(GlassIcons.Check, 18.dp, LocalPalette.current.accent)
     }
 }

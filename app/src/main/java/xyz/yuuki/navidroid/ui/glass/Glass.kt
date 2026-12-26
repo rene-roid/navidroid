@@ -8,12 +8,13 @@ import android.annotation.SuppressLint
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -34,6 +35,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequesterModifierNode
 import androidx.compose.ui.focus.requestFocus
@@ -47,10 +49,13 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
@@ -76,10 +81,6 @@ import com.kyant.backdrop.effects.effect
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
-import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.tanh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -141,52 +142,71 @@ fun Modifier.glass(
 
 private const val GLOW = """
 uniform float2 centre; uniform float radius; layout(color) uniform half4 tone;
-half4 main(float2 p) { return tone * smoothstep(radius, radius * 0.35, distance(p, centre)); }"""
+half4 main(float2 p) { return half4(tone.rgb * tone.a, tone.a) * smoothstep(radius, radius * 0.15, distance(p, centre)); }"""
 
 /** How a glass answers a finger: it swells, leans towards it and lights up underneath. */
 class Press(private val scope: CoroutineScope) {
     private val pressed = Animatable(0f, 0.001f)
-    private val finger = Animatable(Offset.Zero, Offset.VectorConverter, Offset.VisibilityThreshold)
-    private var start = Offset.Zero
-    val progress: Float get() = pressed.value
+    private val shader by lazy { RuntimeShader(GLOW) }
+    private var release: Job? = null
+    internal var finger by mutableStateOf(Offset.Zero)
+        private set
+    val progress: Float get() = pressed.value.coerceIn(0f, 1f)
     internal var dark = true
-    private val shader = RuntimeShader(GLOW)
 
-    fun GraphicsLayerScope.deform() {
-        val e = 1f + 0.11f * progress * (44.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(1f)
-        val max = size.minDimension
-        val o = finger.value - start
-        val angle = atan2(o.y, o.x)
-        val extra = 5.dp.toPx() / size.height.coerceAtLeast(1f)
-        translationX = max * tanh(0.06f * o.x / max)
-        translationY = max * tanh(0.06f * o.y / max)
-        scaleX = e + extra * abs(cos(angle) * o.x / size.maxDimension) * (size.width / size.height).coerceAtMost(1f)
-        scaleY = e + extra * abs(sin(angle) * o.y / size.maxDimension) * (size.height / size.width).coerceAtMost(1f)
+    // The finger is relative to the centre. A long capsule has no more room to grow at its ends than a button does.
+    internal fun lean(px: Float) = Offset(tanh(finger.x / (30f * px)), tanh(finger.y / (30f * px))) * (4f * px * progress)
+    internal fun growth(length: Float, px: Float) = minOf(length * 0.12f, 9f * px) * progress
+
+    fun GraphicsLayerScope.deform(bounds: Size = size) {
+        val o = lean(density)
+        translationX = o.x; translationY = o.y
+        scaleX = 1f + growth(bounds.width, density) / bounds.width.coerceAtLeast(1f)
+        scaleY = 1f + growth(bounds.height, density) / bounds.height.coerceAtLeast(1f)
     }
 
-    /** Light that builds up under the finger: added, not painted over. On light glass, where it wouldn't be seen, a shade. */
+    /** Light under the finger. On white, a slight shade inside a bright rim. */
     val glow = Modifier.drawWithContent {
-        if (progress > 0f) {
-            val ink = if (dark) Color.White else Color.Black
+        val v = progress
+        if (v > 0f) {
+            val ink = if (dark) Color.White else Color(0xFF27354B)
             val how = if (dark) BlendMode.Plus else BlendMode.SrcOver
-            drawRect(ink.copy((0.07f * progress).coerceIn(0f, 1f)), blendMode = how)
-            shader.setFloatUniform("centre", finger.value.x.coerceIn(0f, size.width), finger.value.y.coerceIn(0f, size.height))
-            shader.setFloatUniform("radius", size.minDimension * 1.6f)
-            shader.setColorUniform("tone", ink.copy(((if (dark) 0.20f else 0.10f) * progress).coerceIn(0f, 1f)).toArgb())
+            drawRect(ink.copy(0.055f * v), blendMode = how)
+            val at = center + finger
+            shader.setFloatUniform("centre", at.x.coerceIn(0f, size.width), at.y.coerceIn(0f, size.height))
+            shader.setFloatUniform("radius", size.minDimension * 1.35f)
+            shader.setColorUniform("tone", ink.copy((if (dark) 0.16f else 0.09f) * v).toArgb())
             drawRect(ShaderBrush(shader), blendMode = how)
+            drawRoundRect(Color.White, cornerRadius = CornerRadius(size.minDimension / 2), alpha = (if (dark) 0.32f else 0.95f) * v, style = Stroke(3.dp.toPx()))
         }
         drawContent()
     }
 
+    fun surface(fill: Color) = Modifier.graphicsLayer { deform() }.clip(Capsule).background(fill).then(glow)
+
     val gestures = Modifier.pointerInput(this) {
-        val back = spring(0.5f, 300f, Offset.VisibilityThreshold)
         // A tap is over before anything has moved: it's seen all the same.
-        suspend fun seen() = withTimeoutOrNull(160) { snapshotFlow { pressed.value }.first { it > 0.7f } }
-        fun release() { scope.launch { seen(); launch { pressed.animateTo(0f, spring(0.5f, 300f, 0.001f)) }; launch { finger.animateTo(start, back) } } }
-        inspectDragGestures(
-            onDragStart = { start = it.position; scope.launch { launch { finger.snapTo(start) }; pressed.animateTo(1f, spring(0.6f, 500f, 0.001f)) } },
-            onDragEnd = { release() }, onDragCancel = { release() },
-        ) { c, _ -> scope.launch { finger.snapTo(c.position) } }
+        fun up() {
+            release = scope.launch {
+                withTimeoutOrNull(160) { snapshotFlow { pressed.value }.first { it > 0.7f } }
+                pressed.animateTo(0f, spring(0.7f, 300f, 0.001f))
+            }
+        }
+        fun point(p: Offset) { finger = p - Offset(size.width / 2f, size.height / 2f) }
+        // A text field takes the drag to place its cursor. Keep watching it without consuming it.
+        awaitEachGesture {
+            val down = awaitFirstDown(false, PointerEventPass.Initial)
+            release?.cancel()
+            point(down.position)
+            scope.launch { pressed.animateTo(1f, spring(0.7f, 500f, 0.001f)) }
+            try {
+                while (true) {
+                    val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    if (!c.pressed || c.position.x !in 0f..size.width.toFloat() || c.position.y !in 0f..size.height.toFloat()) break
+                    point(c.position)
+                }
+            } finally { up() }
+        }
     }
 }
 
@@ -195,6 +215,14 @@ fun rememberPress(): Press {
     val s = rememberCoroutineScope()
     val dark = LocalPalette.current.dark
     return remember(s) { Press(s) }.also { SideEffect { it.dark = dark } }
+}
+
+/** The same response on a flat capsule as on a pane of glass. */
+@Composable
+internal fun Modifier.held(fill: Color = Color.Transparent, enabled: Boolean = true): Modifier {
+    if (!enabled) return clip(Capsule).background(fill)
+    val q = rememberPress()
+    return then(q.surface(fill)).then(q.gestures)
 }
 
 /** Goes back to what a keyboard was last on. */
@@ -211,13 +239,14 @@ private class Mark(private val held: Held) : IndicationNodeFactory {
         override fun onDetach() { if (lastFocus === back) lastFocus = null }
         override fun onAttach() {
             var press: Job? = null
+            var release: Job? = null
             coroutineScope.launch {
                 interactionSource.interactions.collect { i ->
                     if (i is FocusInteraction) { focused = i is FocusInteraction.Focus; if (focused) lastFocus = back }
                     else if (held == Held.Nothing) return@collect
-                    else if (i is PressInteraction.Press) press = launch { a.animateTo(1f, spring(1f, 1500f)) }
+                    else if (i is PressInteraction.Press) { release?.cancel(); press = launch { a.animateTo(1f, spring(1f, 1500f)) } }
                     // A tap is over before anything has moved: it's seen all the same.
-                    else if (i is PressInteraction.Release || i is PressInteraction.Cancel) { val up = press; launch { up?.join(); a.animateTo(0f, spring(1f, 300f)) } }
+                    else if (i is PressInteraction.Release || i is PressInteraction.Cancel) { val up = press; release = launch { up?.join(); a.animateTo(0f, spring(1f, 300f)) } }
                 }
             }
         }
@@ -225,7 +254,11 @@ private class Mark(private val held: Held) : IndicationNodeFactory {
         override fun ContentDrawScope.draw() {
             val v = a.value.coerceIn(0f, 1f)
             if (held == Held.Disc) {
-                if (v > 0f) drawCircle(currentValueOf(LocalPalette).text, minOf(size.minDimension / 2, 22.dp.toPx()) * (0.8f + 0.2f * v), alpha = 0.13f * v)
+                if (v > 0f) {
+                    val r = minOf(size.minDimension / 2, 22.dp.toPx()) * (0.8f + 0.2f * v)
+                    drawCircle(currentValueOf(LocalPalette).text, r, alpha = 0.11f * v)
+                    drawCircle(Color.White, r, alpha = 0.36f * v, style = Stroke(1.dp.toPx()))
+                }
                 scale(1f - 0.10f * v) { this@draw.drawContent() }
             } else {
                 if (v > 0f) drawRect(currentValueOf(LocalPalette).text, alpha = 0.10f * v)
