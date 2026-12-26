@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.Song
 import xyz.yuuki.navidroid.ui.Cover
 import xyz.yuuki.navidroid.ui.Likes
+import xyz.yuuki.navidroid.ui.LocalNav
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.ui.PlayerState
 import xyz.yuuki.navidroid.ui.Route
@@ -190,6 +192,10 @@ fun BoxScope.Dock(
         )
     }
     LaunchedEffect(tab, lens) { if (lens.target.roundToInt() != tab) lens.travel(tab.toFloat()) }
+    val nav = LocalNav.current
+    val current = rememberPress()
+    val search = rememberPress()
+    val mini = rememberPress()
     val song = player?.song
     val lift = state.lift
     fun Density.down() = (ramp(0f, 0.45f, open()) + away()) * 190.dp.toPx()
@@ -203,13 +209,13 @@ fun BoxScope.Dock(
             val y = t.height - mix(lift.toPx(), state.run { liftSmall() }, b) - h + down()
             val grow = 16.dp.toPx() * lens.pressure
             val w = mix(t.width - 2 * SIDE.toPx(), MINI.toPx(), b)
-            drop(side - grow / 2, y - grow * 0.09f, w + grow, h + grow * 0.18f)
-            drop(t.width - side - h, y, h, h)
-            if (song != null && open() < 0.02f) state.run { miniRect(size) }.let { drop(it.left, it.top - (size.height - t.height) + away() * 190.dp.toPx(), it.width, it.height) }
-            // They only pull at each other while moving: at rest each piece is its own.
-            merge = 34.dp.toPx() * (sin(PI.toFloat() * b.coerceIn(0f, 1f)).coerceAtLeast(0f) + sin(PI.toFloat() * state.mini.value.coerceIn(0f, 1f)) * 0.5f).coerceAtMost(1f)
             light = lens.pressure * 0.6f
             finger = Offset(SIDE.toPx() + (4.dp + pill / 2).toPx() + lens.value * step, y + h / 2)
+            drop(side - grow / 2, y - grow * 0.09f, w + grow, h + grow * 0.18f, press = current)
+            drop(t.width - side - h, y, h, h, press = search)
+            if (song != null && open() < 0.02f) state.run { miniRect(size) }.let { drop(it.left, it.top - (size.height - t.height) + away() * 190.dp.toPx(), it.width, it.height, press = mini) }
+            // They only pull at each other while moving: at rest each piece is its own.
+            merge = 34.dp.toPx() * (sin(PI.toFloat() * b.coerceIn(0f, 1f)).coerceAtLeast(0f) + sin(PI.toFloat() * state.mini.value.coerceIn(0f, 1f)) * 0.5f).coerceAtMost(1f)
         })
 
         // 2. The tabs.
@@ -219,12 +225,21 @@ fun BoxScope.Dock(
                 translationX = lens.value * step
                 alpha = (1f - lens.pressure) * (1f - ramp(0f, 0.25f, state.bar.value))
             }.clip(Capsule).size(pill, PILL_HEIGHT).background(if (p.dark) Color.Black.copy(0.34f) else Color(0xFF8E8E93).copy(0.16f)))
-            TabRow(state, tab, left, step, pill, { if (it == tab) lerp(ink, p.text, lens.pressure) else p.text }) {
-                if (state.small) { state.shrink(false); if (it != tab) onTab(it) } else onTab(it)
-            }
-            // A copy in the accent colour, only seen through the lens.
-            Box(Modifier.fillMaxSize().clearAndSetSemantics {}.alpha(0f).layerBackdrop(copy)) { TabRow(state, tab, left, step, pill, { p.accent }, 1.18f, null) }
-            if (!state.small) {
+            TabRow(state, tab, left, step, pill, { lerp(ink, p.text, lens.pressure) }, press = { if (it == SEARCH) search else current }, onTap = onTab)
+            if (state.small) {
+                // Keep both targets on their drops even while the icons are fading between positions.
+                @Composable
+                fun SmallTab(i: Int, at: Alignment, q: Press) {
+                    Box(Modifier.align(at).padding(horizontal = SIDE_SMALL).padding(bottom = maxOf(SIDE_SMALL, lift)).size(MINI)
+                        .then(q.gestures).tap(TABS[i].name, Role.Tab) {
+                            if (i == tab && nav.stack.size == 1) state.shrink(false) else onTab(i)
+                        }.semantics { selected = i == tab })
+                }
+                SmallTab(left, Alignment.BottomStart, current)
+                SmallTab(SEARCH, Alignment.BottomEnd, search)
+            } else {
+                // A copy in the accent colour, only seen through the lens.
+                Box(Modifier.fillMaxSize().clearAndSetSemantics {}.alpha(0f).layerBackdrop(copy)) { TabRow(state, tab, left, step, pill, { p.accent }, 1.18f, onTap = null) }
                 Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = SIDE).padding(bottom = lift).fillMaxWidth().height(BAR).then(lens.gestures))
                 Box(place.graphicsLayer { translationX = lens.value * step; alpha = ramp(0f, 0.12f, lens.pressure) }
                     .lensOf(rememberCombinedBackdrop(behind, pane, copy), lens, Color.Transparent, thickness = 11.dp, strength = 15.dp).size(pill, PILL_HEIGHT))
@@ -232,15 +247,14 @@ fun BoxScope.Dock(
         }
 
         // 3. The mini player.
-        if (player != null && song != null) Mini(state, player, song, Modifier.inRect { state.run { miniRect(size) }.translate(0f, (DOCK_HEIGHT + lift + 24.dp).toPx() - size.height + away() * 190.dp.toPx()) }, open, onOpen, onPull, onLetGo)
+        if (player != null && song != null) Mini(state, player, song, Modifier.inRect { state.run { miniRect(size) }.translate(0f, (DOCK_HEIGHT + lift + 24.dp).toPx() - size.height + away() * 190.dp.toPx()) }, open, onOpen, onPull, onLetGo, mini)
     }
 }
 
 /** The mini player's content and gestures; the glass under it is drawn by whoever places it. */
 @Composable
-internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: Modifier, open: () -> Float, onOpen: () -> Unit, onPull: (Float) -> Unit, onLetGo: (Float) -> Unit) {
+internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: Modifier, open: () -> Float, onOpen: () -> Unit, onPull: (Float) -> Unit, onLetGo: (Float) -> Unit, press: Press = rememberPress()) {
     val scope = rememberCoroutineScope()
-    val press = rememberPress()
     val pull = rememberDraggableState { onPull(it) }
     // Sideways goes to another song: what's shown leaves on one side and comes in from the other.
     val slide = remember { Animatable(0f) }
@@ -262,7 +276,8 @@ internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: M
     Box(
         modifier.layout { m, c -> val q = m.measure(c); width = q.width.toFloat(); layout(q.width, q.height) { q.place(0, 0) } }.graphicsLayer { alpha = if (open() > 0.02f) 0f else 1f }
             .draggable(pull, Orientation.Vertical, onDragStopped = { onLetGo(it) }).draggable(sides, Orientation.Horizontal, onDragStopped = { letGo(it) })
-            .clip(Capsule).then(press.glow).then(press.gestures).tap("Open the player: ${song.title}, ${if (player.failed) "can't play, tap play to retry" else song.artist}", onClick = onOpen),
+            .then(if (state.wide == null) Modifier.graphicsLayer { with(press) { deform() } }.clip(Capsule) else Modifier.clip(Capsule).then(press.glow)).then(press.gestures)
+            .tap("Open the player: ${song.title}, ${if (player.failed) "can't play, tap play to retry" else song.artist}", onClick = onOpen),
     ) { MiniContent(state, player, song) { slide.value } }
 }
 
@@ -307,35 +322,43 @@ internal fun MiniContent(state: DockState, player: PlayerState, song: Song, with
 }
 
 @Composable
-private fun TabRow(state: DockState, tab: Int, left: Int, step: Float, pill: Dp, color: (Int) -> Color, scale: Float = 1f, onTap: ((Int) -> Unit)?) {
+private fun TabRow(state: DockState, tab: Int, left: Int, step: Float, pill: Dp, accent: () -> Color, scale: Float = 1f, press: ((Int) -> Press)? = null, onTap: ((Int) -> Unit)?) {
     val density = LocalDensity.current
     val last = TABS.lastIndex
+    val p = LocalPalette.current
     Box(Modifier.fillMaxSize()) {
         TABS.forEachIndexed { i, t ->
             // Shrunk, only the tab in use and Search stay.
             val stays = i == left || i == SEARCH
-            // One past Search would cross it on its way to the other end: it goes out here and comes in there.
-            val jumps = i == left && i > SEARCH
+            // Search would cross the mini, and any tab after it would cross Search. Change ends only at zero opacity.
+            val jumps = i == SEARCH || i == left && i > SEARCH
+            val q = if (stays) press?.invoke(i) else null
+            val ink = if (onTap == null) accent() else p.text
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = SIDE + 4.dp, bottom = state.lift + 4.dp).graphicsLayer {
                     val b = state.bar.value
                     val centre = if (i == SEARCH) size.width / 2 + last * step + (pill / 2 + 4.dp - MINI / 2 - (SIDE_SMALL - SIDE)).toPx() else (MINI / 2 - 4.dp + SIDE_SMALL - SIDE).toPx()
-                    translationX = mix(i * step, centre - size.width / 2, if (jumps) (if (b < 0.5f) 0f else 1f) else if (stays) b else b * 0.6f)
-                    translationY = mix(0f, (BAR - MINI).toPx() / 2 - (state.run { liftSmall() } - state.lift.toPx()), b)
-                    alpha = if (jumps) abs(1f - 2f * b).coerceAtMost(1f) else if (stays) 1f else 1f - ramp(0f, 0.30f, b)
-                    scaleX = scale; scaleY = scale
+                    if (q != null) with(q) { deform(Size(MINI.toPx(), MINI.toPx())) } else { scaleX = scale; scaleY = scale }
+                    val out = 1f - ramp(0f, 0.32f, b)
+                    val across = when { !stays -> b * 0.6f; !jumps -> b; out > 0f -> 0f; else -> 1f }
+                    translationX += mix(i * step, centre - size.width / 2, across)
+                    translationY += mix(0f, (BAR - MINI).toPx() / 2 - (state.run { liftSmall() } - state.lift.toPx()), b)
+                    alpha = if (jumps) out + ramp(0.32f, 0.85f, b) else if (stays) 1f else out
+                    if (onTap != null && i == tab) {
+                        val color = accent()
+                        colorFilter = ColorFilter.tint(if (p.dark && q != null) lerp(color, Color.White, q.progress * 0.4f) else color)
+                    }
                 }.size(pill, PILL_HEIGHT).then(
-                    if (onTap == null) Modifier
-                    else if (state.small && !stays) Modifier.clearAndSetSemantics {}
+                    if (onTap == null || state.small) Modifier.clearAndSetSemantics {}
                     // With the bar out the lens, which is above, takes the touches; this is for screen readers and keyboards.
                     else Modifier.tap(t.name, Role.Tab) { onTap(i) }.semantics { selected = i == tab },
                 ),
                 Arrangement.Center, Alignment.CenterHorizontally,
             ) {
-                Glyph(t.icon, 25.dp, color(i), Modifier.graphicsLayer { translationY = state.bar.value * 6.5.dp.toPx() })
+                Glyph(t.icon, 25.dp, ink, Modifier.graphicsLayer { translationY = state.bar.value * 6.5.dp.toPx() })
                 BasicText(
                     t.name, Modifier.graphicsLayer { alpha = 1f - ramp(0f, 0.35f, state.bar.value) }.padding(top = 1.dp).height(13.dp).clearAndSetSemantics {},
-                    glassText(with(density) { 10.dp.toSp().value }, 600, color(i)), maxLines = 1,
+                    glassText(with(density) { 10.dp.toSp().value }, 600, ink), maxLines = 1,
                 )
             }
         }

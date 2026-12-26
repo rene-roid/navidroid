@@ -321,6 +321,7 @@ uniform float px;
 uniform float shade;
 uniform float rim;
 layout(color) uniform half4 tint;
+uniform float4 lit;
 uniform float2 finger;
 uniform float light;
 uniform float dark;
@@ -364,12 +365,18 @@ half4 main(float2 c) {
     half l = dot(k.rgb, half3(0.299, 0.587, 0.114));
     k.rgb = dark > 0.5 ? k.rgb * min(1.0, 0.40 / max(l, 0.001)) : 1.0 - (1.0 - k.rgb) * min(1.0, 0.20 / max(1.0 - l, 0.001));
 
+    if (light > 0.0 && lit.z > 0.0 && boxSd(p, lit, min(lit.z, lit.w)) < 1.0) {
+        float glow = smoothstep(75.0 * px, 6.0 * px, distance(p, finger));
+        k.rgb += light * (dark > 0.5 ? half3(0.05 + 0.15 * glow) : -half3(0.85, 0.79, 0.70) * (0.055 + 0.09 * glow));
+        k.rgb += light * smoothstep(2.0 * px, 0.0, abs(d)) * 0.4;
+    }
+
     // iOS 27's rim: a bright line above and below that fades inwards, and a dark edge on the sides.
     float line = smoothstep(0.75 * px, 0.0, abs(d + 0.5 * px)) + 0.34 * exp(d / (1.7 * px));
     float upright = pow(abs(g.y), 1.8);
     k.rgb += rim * line * upright * (g.y < 0.0 ? 1.0 : 0.72);
     k.rgb *= 1.0 - 0.34 * smoothstep(1.3 * px, 0.0, abs(d + 0.5 * px)) * pow(abs(g.x), 2.5);
-    k.rgb += light * (0.05 + 0.20 * smoothstep(90.0 * px, 8.0 * px, distance(p, finger)));
+    if (lit.z == 0.0) k.rgb += light * (0.05 + 0.20 * smoothstep(90.0 * px, 8.0 * px, distance(p, finger)));
     k.rgb = clamp(k.rgb, 0.0, 1.0);
 
     float a = clamp(0.5 - d, 0.0, 1.0);
@@ -379,16 +386,27 @@ half4 main(float2 c) {
 class Drops internal constructor(density: Density) : Density by density {
     internal val boxes = FloatArray(16)
     internal val radii = FloatArray(4)
+    internal val lit = FloatArray(4)
     internal var n = 0
 
     /** How far apart, in pixels, two drops start pulling at each other. */
     var merge = 0f
     var finger = Offset.Zero
     var light = 0f
-    fun drop(x: Float, y: Float, width: Float, height: Float, radius: Float = minOf(width, height) / 2) {
+    fun drop(x: Float, y: Float, width: Float, height: Float, radius: Float = Float.POSITIVE_INFINITY, press: Press? = null) {
         if (width <= 1f || height <= 1f || n == 4) return
-        boxes[n * 4] = x + width / 2; boxes[n * 4 + 1] = y + height / 2; boxes[n * 4 + 2] = width / 2; boxes[n * 4 + 3] = height / 2
-        radii[n++] = minOf(radius, width / 2, height / 2)
+        val centre = Offset(x + width / 2, y + height / 2) + (press?.lean(density) ?: Offset.Zero)
+        val w = (width + (press?.growth(width, density) ?: 0f)) / 2
+        val h = (height + (press?.growth(height, density) ?: 0f)) / 2
+        val at = n * 4
+        boxes[at] = centre.x; boxes[at + 1] = centre.y; boxes[at + 2] = w; boxes[at + 3] = h
+        radii[n++] = minOf(radius, w, h)
+        // One light, confined to its own drop even when the mini player is right beside it.
+        if (press != null && press.progress > light) {
+            boxes.copyInto(lit, startIndex = at, endIndex = at + 4)
+            light = press.progress
+            finger = centre + press.finger
+        }
     }
 }
 
@@ -400,7 +418,7 @@ fun Modifier.drops(behind: Backdrop, exportTo: LayerBackdrop? = null, shapes: Dr
     val drops = remember(density) { Drops(density) }
     return drawPlainBackdrop(behind, { RectangleShape }, exportedBackdrop = exportTo, effects = {
         glassMaterial(glassTint, p.dark)
-        drops.n = 0; drops.boxes.fill(0f); drops.merge = 0f; drops.light = 0f
+        drops.n = 0; drops.boxes.fill(0f); drops.lit.fill(0f); drops.merge = 0f; drops.light = 0f
         drops.shapes(size)
         val s = obtainRuntimeShader("Drops", DROPS)
         s.setFloatUniform("box", drops.boxes)
@@ -413,6 +431,7 @@ fun Modifier.drops(behind: Backdrop, exportTo: LayerBackdrop? = null, shapes: Dr
         s.setFloatUniform("shade", if (p.dark) 0.34f else 0.16f)
         s.setFloatUniform("rim", if (p.dark) 0.42f else 0.70f)
         s.setColorUniform("tint", glassColor(p, glassTint).toArgb())
+        s.setFloatUniform("lit", drops.lit)
         s.setFloatUniform("finger", drops.finger.x, drops.finger.y)
         s.setFloatUniform("light", drops.light)
         s.setFloatUniform("dark", if (p.dark) 1f else 0f)
