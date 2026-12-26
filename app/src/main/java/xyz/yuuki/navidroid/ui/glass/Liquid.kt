@@ -58,8 +58,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -134,6 +132,7 @@ class LensDrag(
     /** Where it's going. Set at once: the animation starts a little later, and a quick tap can be over by then. */
     var target = first
         private set
+    private var held = false
     val fraction get() = (value - range.start) / (range.endInclusive - range.start)
     val pressure get() = pressA.value
     private val along get() = 1f / (1f - (speedA.value / 10f * 0.75f).coerceIn(-0.2f, 0.2f))
@@ -146,15 +145,16 @@ class LensDrag(
         awaitEachGesture {
             val first = awaitFirstDown(false, PointerEventPass.Initial)
             onStart(awaitFirstDown(false).position)
+            held = true
             press()
             var went = Offset.Zero
-            val lifted = follow(first.id) { c ->
+            val lifted = try { follow(first.id) { c ->
                 went += c.positionChange()
                 val (on, off) = if (upright) abs(went.y) to abs(went.x) else abs(went.x) to abs(went.y)
                 // Its own way it's taken, so that it doesn't drag the sheet it's on as well. Across it's left to the page, to scroll.
                 if (stays || on >= off) c.consume() else if (off > viewConfiguration.touchSlop) { onCancel?.invoke(this@LensDrag); release(); return@awaitEachGesture }
                 onMove(c.positionChangeIgnoreConsumed())
-            }
+            } } finally { held = false }
             if (lifted || onCancel == null) onRelease() else onCancel()
             release()
         }
@@ -198,6 +198,9 @@ class LensDrag(
             }
         }
     }
+
+    /** To the choice [i], made elsewhere or a moment ago: a finger that's already on another isn't sent back to it. */
+    fun settle(i: Int) { if (!held && target.roundToInt() != i) travel(i.toFloat()) }
 
     fun travel(v: Float) {
         val to = v.coerceIn(range)
@@ -382,7 +385,7 @@ fun Segments(options: List<String>, picked: Int, modifier: Modifier = Modifier, 
                 onMove = { d -> follow(target + sign * d.x / width) },
             )
         }
-        LaunchedEffect(picked) { if (a.target.roundToInt() != picked) a.travel(picked.toFloat()) }
+        LaunchedEffect(picked) { a.settle(picked) }
         Box(Modifier.layerBackdrop(track).fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(p.fill, Capsule))
             // At rest the pill is under the text; held, it rises and refracts it.

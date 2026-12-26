@@ -191,7 +191,7 @@ fun BoxScope.Dock(
             onMove = { d -> follow(target + d.x / step) },
         )
     }
-    LaunchedEffect(tab, lens) { if (lens.target.roundToInt() != tab) lens.travel(tab.toFloat()) }
+    LaunchedEffect(tab, lens) { lens.settle(tab) }
     val nav = LocalNav.current
     val current = rememberPress()
     val search = rememberPress()

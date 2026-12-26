@@ -127,7 +127,7 @@ internal fun BoxScope.FilterBar(
             stays = true,
         )
     }
-    LaunchedEffect(picked, lens) { if (lens.target.roundToInt() != picked) lens.travel(picked.toFloat()) }
+    LaunchedEffect(picked, lens) { lens.settle(picked) }
     LaunchedEffect(picked, bounds[picked], viewport, scroll.maxValue) {
         val (left, width) = bounds[picked] ?: return@LaunchedEffect
         if (viewport <= 0 || scroll.maxValue <= 0) return@LaunchedEffect

@@ -115,7 +115,7 @@ private fun RailTabs(selected: Int, item: Dp, gap: Dp, behind: Backdrop, onPick:
             onRelease = { target.roundToInt().let { travel(it.toFloat()); pick(it) } }, onCancel = { if (now >= 0) travel(now.toFloat()) },
         )
     }
-    LaunchedEffect(selected, lens) { if (selected >= 0 && lens.target.roundToInt() != selected) lens.travel(selected.toFloat()) }
+    LaunchedEffect(selected, lens) { if (selected >= 0) lens.settle(selected) }
     Box(Modifier.fillMaxWidth()) {
         val pill = Modifier.fillMaxWidth().height(item)
         if (selected >= 0) Box(pill.graphicsLayer { translationY = lens.value * step; alpha = 1f - lens.pressure }.background(p.fill, Capsule))
