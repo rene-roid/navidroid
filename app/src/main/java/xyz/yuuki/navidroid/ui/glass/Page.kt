@@ -47,6 +47,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -119,6 +120,7 @@ import xyz.yuuki.navidroid.ui.ServerMark
 import xyz.yuuki.navidroid.ui.SongMenuItems
 import xyz.yuuki.navidroid.ui.SwipeActions
 import xyz.yuuki.navidroid.ui.TileCover
+import xyz.yuuki.navidroid.ui.coverSize
 import xyz.yuuki.navidroid.ui.fadesAtTop
 import xyz.yuuki.navidroid.ui.rememberGoToArtist
 import xyz.yuuki.navidroid.ui.shareLink
@@ -295,11 +297,17 @@ fun <T> Carousel(items: List<T>, key: ((T) -> Any)? = null, gap: Dp = 12.dp, cel
     ) { items(items, key) { cell(it) } }
 }
 
+/** How wide a cell of a [grid] is. */
+private val LocalCell = compositionLocalOf { 162.dp }
+
 /** [cells] in rows of [across], each as wide as its share. Rows are keyed by their first cell. */
 fun <T> LazyListScope.grid(cells: List<T>, across: Int, key: (T) -> Any, gap: Dp = 16.dp, top: Dp = 14.dp, cell: @Composable (T, Modifier) -> Unit) = items(cells.chunked(across), key = { key(it.first()) }) { row ->
-    Row(Modifier.fillMaxWidth().inPage().padding(top = top), Arrangement.spacedBy(gap)) {
-        row.forEach { cell(it, Modifier.weight(1f)) }
-        repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+    val e = LocalEdges.current
+    CompositionLocalProvider(LocalCell provides (pageWidth() - e.start - e.end - MARGIN * 2 - gap * (across - 1)) / across) {
+        Row(Modifier.fillMaxWidth().inPage().padding(top = top), Arrangement.spacedBy(gap)) {
+            row.forEach { cell(it, Modifier.weight(1f)) }
+            repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+        }
     }
 }
 
@@ -371,6 +379,7 @@ fun TileCard(t: Tile, modifier: Modifier = Modifier, width: Dp? = if (LocalCompa
     var open by remember { mutableStateOf(false) }
     val round = t.kind == Kind.Artist
     val picked = Selection.active && Selection.has(t)
+    val size = coverSize(width ?: LocalCell.current)
     Column(
         modifier.let { if (width != null) it.width(width) else it }.pressable(
             if (Selection.active) "Select" else "Open", { if (Selection.active) Selection.toggle(t) else open = true },
@@ -379,13 +388,13 @@ fun TileCard(t: Tile, modifier: Modifier = Modifier, width: Dp? = if (LocalCompa
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).anchor(a).lifts(a)) {
-            TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxSize())
+            TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxSize(), size)
             Picked(picked, shapeOf(t))
         }
         Text(t.title, Modifier.padding(top = 7.dp), style = glassText(14f, 500), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (round) TextAlign.Center else null)
         if (!round && t.subtitle.isNotBlank()) Text(t.subtitle, style = glassText(13.5f, color = LocalPalette.current.text2), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    TileMenu(t, open, { open = false }, a) { TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxSize()) }
+    TileMenu(t, open, { open = false }, a) { TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxSize(), size) }
 }
 
 /** The same as a row of a list. */
@@ -401,7 +410,7 @@ fun TileRow(t: Tile, modifier: Modifier = Modifier, trailing: @Composable RowSco
             .semantics(mergeDescendants = true) { if (Selection.active) selected = picked }.heightIn(min = side + 12.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(side)) { TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxSize(), 120); Picked(picked, shapeOf(t)) }
+        Box(Modifier.size(side)) { TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxSize(), coverSize(side)); Picked(picked, shapeOf(t)) }
         Column(Modifier.weight(1f)) {
             Text(t.title, style = glassText(16.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (t.subtitle.isNotBlank()) Text(t.subtitle, style = glassText(13.5f, color = LocalPalette.current.text2), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -409,7 +418,7 @@ fun TileRow(t: Tile, modifier: Modifier = Modifier, trailing: @Composable RowSco
         trailing()
         if (!Selection.active) Glyph(GlassIcons.Forward, 14.dp, LocalPalette.current.text3)
     }
-    TileMenu(t, open, { open = false }, a) { Lifted { TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(side), 120); Titles(t.title, t.subtitle) } }
+    TileMenu(t, open, { open = false }, a) { Lifted { TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(side), coverSize(side)); Titles(t.title, t.subtitle) } }
 }
 
 /** What's lifted off a list when a row is held. */

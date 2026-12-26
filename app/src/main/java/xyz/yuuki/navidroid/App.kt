@@ -177,7 +177,7 @@ data class CoverArt(val id: String, val size: Int)
  * Covers in the disk cache by content: each id points at the SHA-256 of its picture, so an album's
  * songs, which mostly share one cover under ids of their own, keep a single copy between them.
  */
-private class CoverFetcher(private val art: CoverArt, private val cache: DiskCache) : Fetcher {
+private class CoverFetcher(private val art: CoverArt, private val cache: DiskCache, private val online: Boolean) : Fetcher {
     override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
         val key = "${art.id}@${art.size}"
         val fs = cache.fileSystem
@@ -185,6 +185,7 @@ private class CoverFetcher(private val art: CoverArt, private val cache: DiskCac
         val hash = cache.openSnapshot("ref:$key")?.use { fs.read(it.metadata) { readUtf8() } }
         // Before, each cover sat under its own key.
         (hash?.let(cache::openSnapshot) ?: cache.openSnapshot(key))?.let { return@withContext disk(it) }
+        if (!online) throw IOException("Not kept")
         val bytes = App.it.imageHttp.newCall(Request.Builder().url(App.it.api.coverUrl(art.id, art.size)).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code} for cover ${art.id}")
             r.body!!.bytes()
@@ -198,6 +199,6 @@ private class CoverFetcher(private val art: CoverArt, private val cache: DiskCac
     private fun disk(s: DiskCache.Snapshot) = SourceFetchResult(ImageSource(s.data, cache.fileSystem, closeable = s), null, DataSource.DISK)
 
     class Factory : Fetcher.Factory<CoverArt> {
-        override fun create(data: CoverArt, options: Options, imageLoader: ImageLoader) = imageLoader.diskCache?.let { CoverFetcher(data, it) }
+        override fun create(data: CoverArt, options: Options, imageLoader: ImageLoader) = imageLoader.diskCache?.let { CoverFetcher(data, it, options.networkCachePolicy.readEnabled) }
     }
 }

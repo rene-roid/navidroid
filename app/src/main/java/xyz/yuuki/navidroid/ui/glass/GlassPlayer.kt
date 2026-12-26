@@ -383,7 +383,7 @@ private fun Art(s: PlayerSheet, p: PlayerState, song: Song, at: Places, small: (
             }
         }).let { if (s.panel != null) it.tap("Back to the cover") { s.panel?.let(s::show) } else it },
     ) {
-        Crossfade(song.coverArt, animationSpec = tween(350), label = "cover") { Cover(it, 600, Modifier.fillMaxSize(), RoundedCornerShape(0.dp)) }
+        Crossfade(song.coverArt, animationSpec = tween(350), label = "cover") { Cover(it, 1000, Modifier.fillMaxSize(), RoundedCornerShape(0.dp)) }
         if (vinyl) Record(song.coverArt, p.isPlaying && s.isOpen && s.panel == null, Modifier.fillMaxSize().graphicsLayer { alpha = ramp(0.6f, 1f, s.p.value) * (1f - s.mode.value.coerceIn(0f, 1f)) })
     }
 }

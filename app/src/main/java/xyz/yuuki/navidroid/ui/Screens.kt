@@ -1085,7 +1085,7 @@ fun LibraryScreen(column: Boolean = false) {
             @Composable
             fun cell(t: Tile) = if (!grid) ListRow(t.title, t.subtitle, { TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(56.dp), 120) }, { marks(t) }, t) { nav.open(t) }
             else Column(Modifier.clip(RoundedCornerShape(6.dp)).pickable(t) { nav.open(t) }.padding(6.dp)) {
-                TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxWidth())
+                TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxWidth(), coverSize(130.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {

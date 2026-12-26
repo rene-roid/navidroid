@@ -140,6 +140,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.draw.paint
+import android.graphics.Bitmap
+import coil3.transform.Transformation
+import coil3.request.transformations
+import coil3.request.CachePolicy
+import coil3.memory.MemoryCache
+import coil3.compose.asPainter
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -562,6 +573,75 @@ fun coverRequest(ctx: Context, id: String, size: Int): ImageRequest.Builder {
         .memoryCacheKey("$id@$size")
 }
 
+/** The sizes covers are asked for. A few, for one asked for here to serve there. */
+private val COVER_SIZES = intArrayOf(120, 300, 600, 1000)
+
+/** Which of [COVER_SIZES] is sharp [px] wide. */
+internal fun coverSize(px: Float) = COVER_SIZES.firstOrNull { px <= it * 1.1f } ?: COVER_SIZES.last()
+
+/** How big a cover to ask for where it's [width] wide: phones put anything from 1.5 to 4 pixels in a dp. */
+@Composable
+fun coverSize(width: Dp) = coverSize(with(LocalDensity.current) { width.toPx() })
+
+/** A picture of a few pixels, blurred for its squares not to be seen when it's blown up. */
+private object Haze : Transformation() {
+    override val cacheKey = "haze"
+    override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
+        val (w, h) = input.width to input.height
+        var from = IntArray(w * h).also { input.getPixels(it, 0, w, 0, 0, w, h) }
+        var to = IntArray(w * h)
+        val r = maxOf(1, w / 12)
+        // Twice each way comes close to a gaussian.
+        repeat(4) { pass ->
+            val (dx, dy) = if (pass % 2 == 0) 1 to 0 else 0 to 1
+            for (y in 0 until h) for (x in 0 until w) {
+                var red = 0; var green = 0; var blue = 0
+                for (k in -r..r) from[(y + k * dy).coerceIn(0, h - 1) * w + (x + k * dx).coerceIn(0, w - 1)].let { red += it shr 16 and 255; green += it shr 8 and 255; blue += it and 255 }
+                val n = 2 * r + 1
+                to[y * w + x] = 255 shl 24 or (red / n shl 16) or (green / n shl 8) or blue / n
+            }
+            from = to.also { to = from }
+        }
+        return Bitmap.createBitmap(from, w, h, Bitmap.Config.ARGB_8888)
+    }
+}
+
+/** The blurred cover that's there until the real one is: less than a kilobyte. */
+fun hazeRequest(ctx: Context, id: String) = coverRequest(ctx, id, 32).memoryCacheKey("$id@haze").size(32).allowHardware(false).transformations(Haze).build()
+
+/** What's drawn under a cover until it's [there]. */
+private class StandIn(first: Painter?) { var painter by mutableStateOf(first); var there by mutableStateOf(false) }
+
+/**
+ * A cover stood in for until it's here at [size]: by a smaller one that's on the phone already, or else by a blur of it
+ * once there's one, and by the one before it until then. Null for one in memory, and for the small ones, which come as
+ * fast as their blur.
+ */
+@Composable
+private fun rememberStandIn(id: String?, size: Int): StandIn? {
+    if (size <= COVER_SIZES[0]) return null
+    val ctx = LocalContext.current
+    fun kept(key: String) = ctx.imageLoader.memoryCache?.get(MemoryCache.Key(key))?.image?.asPainter(ctx)
+    fun own() = COVER_SIZES.filter { it < size }.reversed().firstNotNullOfOrNull { kept("$id@$it") } ?: kept("$id@haze")
+    val before = remember { arrayOfNulls<String>(1) }
+    val s = remember(id, size) {
+        val was = before[0]
+        before[0] = id
+        if (id == null || kept("$id@$size") != null) null else StandIn(own() ?: was?.let { kept("$it@$size") })
+    }
+    if (id != null && s != null) LaunchedEffect(s) {
+        val better = if (own() == null && !App.it.offline.coverFile(id).exists()) launch {
+            suspend fun load(r: ImageRequest) = (ctx.imageLoader.execute(r) as? SuccessResult)?.image?.asPainter(ctx)
+            (COVER_SIZES.filter { it < size }.reversed().firstNotNullOfOrNull { load(coverRequest(ctx, id, it).networkCachePolicy(CachePolicy.DISABLED).build()) } ?: load(hazeRequest(ctx, id)))?.let { s.painter = it }
+        } else null
+        snapshotFlow { s.there }.first { it }
+        better?.cancel()
+        delay(400) // the real one fades in over it; from then on nothing's drawn twice
+        s.painter = null
+    }
+    return s
+}
+
 @Composable
 fun Cover(
     id: String?, size: Int, modifier: Modifier = Modifier, shape: Shape = coverShape(4.dp, size <= 120), alpha: Float = 1f, colorFilter: ColorFilter? = null,
@@ -569,11 +649,13 @@ fun Cover(
 ) {
     val ctx = LocalContext.current
     val req = remember(id, size) { id?.let { coverRequest(ctx, it, size).build() } }
+    val standIn = rememberStandIn(id, size)
     AsyncImage(
         model = req, contentDescription = null, contentScale = ContentScale.Crop, alpha = alpha, colorFilter = colorFilter,
-        onError = onError?.let { { _ -> it() } },
+        onSuccess = standIn?.let { { _ -> it.there = true } }, onError = onError?.let { { _ -> it() } },
         // In glass a faint cover lets what's under it through: a mix's colour, which light mode's grey would wash out.
-        modifier = modifier.clip(shape).background(if (isGlass && alpha < 1f) Color.Transparent else Elevated),
+        modifier = modifier.clip(shape).background(if (isGlass && alpha < 1f) Color.Transparent else Elevated)
+            .then(standIn?.painter?.let { Modifier.paint(it, sizeToIntrinsics = false, contentScale = ContentScale.Crop, alpha = alpha, colorFilter = colorFilter) } ?: Modifier),
     )
 }
 
@@ -676,7 +758,7 @@ fun GenreCover(name: String, modifier: Modifier = Modifier) = BoxWithConstraints
 /** The right artwork for any tile: mix art, Liked Songs, an artist (round) or plain cover. */
 @Composable
 fun TileCover(kind: Kind, id: String, coverArt: String?, mix: Mix?, modifier: Modifier = Modifier, size: Int = 300) = when {
-    mix != null -> MixCover(mix, coverArt, modifier)
+    mix != null -> MixCover(mix, coverArt, modifier, size)
     kind == Kind.Liked -> LikedCover(modifier)
     kind == Kind.Genre && coverArt == null -> GenreCover(id, modifier)
     kind == Kind.Artist -> Cover(coverArt, size, modifier.aspectRatio(1f), CircleShape)
@@ -701,7 +783,7 @@ fun BottomSpacer() = Spacer(Modifier.navigationBarsPadding().height(200.dp))
 fun Card(t: Tile, width: Dp = 150.dp, modifier: Modifier = Modifier) {
     val nav = LocalNav.current
     Column(modifier.width(width).clip(RoundedCornerShape(6.dp)).pickable(t) { nav.open(t) }.padding(6.dp)) {
-        TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxWidth())
+        TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxWidth(), coverSize(width))
         Spacer(Modifier.height(8.dp))
         Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(t.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)

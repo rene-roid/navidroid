@@ -70,6 +70,7 @@ import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.Recent
 import xyz.yuuki.navidroid.Song
 import xyz.yuuki.navidroid.tile
+import xyz.yuuki.navidroid.ui.coverSize
 import xyz.yuuki.navidroid.ui.Cover
 import xyz.yuuki.navidroid.ui.Hidden
 import xyz.yuuki.navidroid.ui.Hits
@@ -277,7 +278,7 @@ private fun TopHit(r: Recent, onPlay: () -> Unit, onOpen: () -> Unit) {
         Modifier.inPage().padding(top = 12.dp).fillMaxWidth().pressable(if (r.song != null) "Play" else "Open", onTap = onOpen).clip(RoundedCornerShape(22.dp)).background(p.raised).padding(14.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
-        Cover(r.art(), 300, Modifier.size(84.dp), if (r.kind == Kind.Artist) CircleShape else RoundedCornerShape(10.dp))
+        Cover(r.art(), coverSize(84.dp), Modifier.size(84.dp), if (r.kind == Kind.Artist) CircleShape else RoundedCornerShape(10.dp))
         Column(Modifier.weight(1f)) {
             Text("Top result", style = glassText(13f, 500, p.text2))
             Text(r.title, style = glassText(20f, 700), maxLines = 2, overflow = TextOverflow.Ellipsis)

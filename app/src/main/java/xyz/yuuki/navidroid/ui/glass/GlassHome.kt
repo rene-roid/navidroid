@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.Backdrop
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.Tile
+import xyz.yuuki.navidroid.ui.coverSize
 import xyz.yuuki.navidroid.ui.Avatar
 import xyz.yuuki.navidroid.ui.Hidden
 import xyz.yuuki.navidroid.ui.HomeState
@@ -179,7 +180,7 @@ private fun QuickCard(t: Tile, modifier: Modifier = Modifier) {
     val h = 56.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.2f)
     val card: @Composable () -> Unit = {
         Row(Modifier.fillMaxSize().clip(shape).background(p.raised), verticalAlignment = Alignment.CenterVertically) {
-            TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(h), 120)
+            TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(h), coverSize(h))
             Text(t.title, Modifier.weight(1f).padding(horizontal = 10.dp), style = glassText(13.5f, 600, leading = 1.2f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
