@@ -648,7 +648,7 @@ private fun SyncedLyrics(p: PlayerState, song: Song, lines: List<LyricLine>, mod
 
     BoxWithConstraints(modifier.semantics {
         verticalScrollAxisRange = ScrollAxisRange({ tops[(active + 1).coerceAtLeast(0)] - manual }, { tops.last() })
-        scrollBy { _, y -> moveTo(manual - y); true }
+        scrollBy { _, y -> tops[(active + 1).coerceAtLeast(0)].let { moveTo((manual - y).coerceIn(it - tops.last(), it)) }; true }
     }.pointerInput(Unit) { detectTapGestures { onTouch() } }.draggable(finger, Orientation.Vertical, onDragStopped = { v ->
         job?.cancel()
         job = scope.launch {
