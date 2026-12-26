@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +62,6 @@ import xyz.yuuki.navidroid.ui.LocalPlayer
 import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.Selection
 import xyz.yuuki.navidroid.ui.SelectionBar
-import xyz.yuuki.navidroid.ui.WithPalette
 import xyz.yuuki.navidroid.ui.isTablet
 import xyz.yuuki.navidroid.ui.isWide
 
@@ -113,9 +111,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
     val sky = rememberLayerBackdrop()
     val aurora = glassAurora.value && base.dark
     SideEffect { if (!aurora) Levels.listening = false }
-    val coloured by remember { derivedStateOf { stack.seen.coloured } }
-    val over = if (coloured) remember(base.accent) { Palette(true, readable(base.accent, true, OVER_COLOUR)) } else base
-    LightBars(coloured || sheet.isOpen)
+    LightBars(sheet.isOpen)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(base.bg)) {
         val size = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
@@ -128,13 +124,14 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
         val sideStart = safe.calculateStartPadding(direction)
         val sideEnd = safe.calculateEndPadding(direction)
         val sidebar = if (!wide) 0.dp else sideStart + 12.dp + (if (column) 300.dp else if (isTablet()) 92.dp else 68.dp)
-        SideEffect { dock.lift = lift; dock.wide = if (wide) sidebar to sideEnd else null }
+        val short = isShort()
+        SideEffect { dock.lift = lift; dock.wide = if (wide) sidebar to sideEnd else null; dock.short = short }
         val edges = Edges(
             top = safe.calculateTopPadding() + if (wide) 12.dp else 6.dp, bottom = lift + (if (!wide) DOCK_HEIGHT else if (Selection.active) 118.dp else WIDE_MINI) + 20.dp,
             start = if (wide) sidebar else sideStart, end = sideEnd,
         )
 
-        CompositionLocalProvider(LocalEdges provides edges, LocalSky provides if (aurora) sky else null) {
+        CompositionLocalProvider(LocalEdges provides edges, LocalDock provides dock, LocalSky provides if (aurora) sky else null) {
             fun Modifier.quiet(on: Boolean) = if (on) clearAndSetSemantics {} else this
             // With the player over it all, what's under isn't even drawn.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (sheet.covers) 0f else 1f }.quiet(sheet.isOpen).placedWhile { !sheet.covers }) {
@@ -144,33 +141,31 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                     val listening = player != null && (player.isPlaying || player.loading)
                     // Recorded once, and drawn by each page as its own background.
                     Box(Modifier.fillMaxSize().alpha(0f).layerBackdrop(sky)) {
-                        Aurora(player?.song?.coverArt?.takeIf { listening && !editing }, nav.tints[here], nav.arts[here], Modifier.fillMaxSize(), plain = nav.tints[here] ?: HomeTint.takeIf { here == Route.Home }, awake = { !sheet.covers && !coloured })
+                        Aurora(player?.song?.coverArt?.takeIf { listening && !editing }, null, null, Modifier.fillMaxSize(), plain = HomeTint.takeIf { here == Route.Home }, awake = { !sheet.covers })
                     }
                 }
                 Box(Modifier.fillMaxSize().layerBackdrop(behind).nestedScroll(dock.onScroll)) { StackView(stack, active = !sheet.isOpen, covered = { sheet.covers }, page) }
                 // Android's three buttons are drawn on the page itself: it fades out under them.
                 if (below > 30.dp) Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(below + 28.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, if (coloured) Color.Black.copy(0.5f) else base.bg.copy(0.9f)))),
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, base.bg.copy(0.9f)))),
                 )
-                WithPalette(over) {
-                    TopBar(stack, behind, edges)
-                    val away by animateFloatAsState(if (Selection.active || WindowInsets.isImeVisible && !wide) 1f else 0f, swiftSpring(0.35f, 1f), label = "away")
-                    if (wide) {
-                        Sidebar(tab, behind, column, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(sidebar).padding(start = sideStart + 12.dp, top = safe.calculateTopPadding() + 12.dp, bottom = maxOf(12.dp, below)), { pick(it) })
-                        player?.song?.let { song ->
-                            val drop: Dp = lift + WIDE_MINI + 20.dp
-                            Box(Modifier.fillMaxSize().graphicsLayer { translationY = away * drop.toPx() }) {
-                                val place = Modifier.inRect { dock.run { miniRect(size) } }
-                                Box(place.graphicsLayer { alpha = if (sheet.p.value > 0.02f) 0f else 1f }.glass(behind, Capsule, tint = miniTint))
-                                Mini(dock, player, song, place, { sheet.p.value }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
-                            }
+                TopBar(stack, behind, edges)
+                val away by animateFloatAsState(if (Selection.active || WindowInsets.isImeVisible && !wide) 1f else 0f, swiftSpring(0.35f, 1f), label = "away")
+                if (wide) {
+                    Sidebar(tab, behind, column, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(sidebar).padding(start = sideStart + 12.dp, top = safe.calculateTopPadding() + 12.dp, bottom = maxOf(12.dp, below)), { pick(it) })
+                    player?.song?.let { song ->
+                        val drop: Dp = lift + WIDE_MINI + 20.dp
+                        Box(Modifier.fillMaxSize().graphicsLayer { translationY = away * drop.toPx() }) {
+                            val place = Modifier.inRect { dock.run { miniRect(size) } }
+                            Box(place.graphicsLayer { alpha = if (sheet.p.value > 0.02f) 0f else 1f }.glass(behind, Capsule, tint = miniTint))
+                            Mini(dock, player, song, place, { sheet.p.value }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
                         }
-                    } else Dock(dock, tab.coerceAtLeast(0), if (tab == SEARCH) before else tab.coerceAtLeast(0), size, behind, player, { sheet.p.value }, { away }, { pick(it) }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
-                    SelectionBar(Modifier.align(Alignment.BottomCenter).padding(start = edges.start, end = edges.end, bottom = lift).widthIn(max = 560.dp), behind)
-                }
+                    }
+                } else Dock(dock, tab.coerceAtLeast(0), if (tab == SEARCH) before else tab.coerceAtLeast(0), size, behind, player, { sheet.p.value }, { away }, { pick(it) }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
+                SelectionBar(Modifier.align(Alignment.BottomCenter).padding(start = edges.start, end = edges.end, bottom = lift).widthIn(max = 560.dp), behind)
             }
-            if (player != null) WithPalette(over) { GlassPlayer(sheet, dock, player, behind, size) }
+            if (player != null) GlassPlayer(sheet, dock, player, behind, size)
         }
         // Nav's pages and not the ones being animated: on the way back those change once the one leaving is gone, when something else may have begun.
         LaunchedEffect(nav.stack.toList()) { Selection.clear(); dock.shrink(false); focus.clearFocus() }

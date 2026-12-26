@@ -227,6 +227,17 @@ class Nav {
 
     fun open(t: Tile) = go(Route.Open(t.kind, t.id))
 
+    /** Settings, or back to its first page from any of the others. */
+    fun settings() {
+        val at = stack.settingsAt()
+        if (at < 0) return go(Route.Settings)
+        asked++
+        while (stack.lastIndex > at) back()
+    }
+
+    /** A category from Settings' list, which stays in sight beside another one where there's room. */
+    fun category(r: Route) { settings(); go(r) }
+
     companion object {
         /** The stack as strings, so it comes back after the process was killed. */
         val Saver = androidx.compose.runtime.saveable.listSaver<Nav, String>(

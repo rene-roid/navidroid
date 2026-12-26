@@ -126,6 +126,17 @@ data class Edges(val top: Dp = 0.dp, val bottom: Dp = 0.dp, val start: Dp = 0.dp
 
 val LocalEdges = compositionLocalOf { Edges() }
 
+/** How wide the pane is that a page is in, where it shares the screen; [LocalEdges] are its own then. */
+val LocalPane = compositionLocalOf<Dp?> { null }
+
+/** From side to side of the page, before its [LocalEdges]. */
+@Composable
+fun pageWidth(): Dp = LocalPane.current ?: LocalConfiguration.current.screenWidthDp.dp
+
+/** A phone on its side: what's fixed at the top or the bottom would leave little of the page. */
+@Composable
+fun isShort() = LocalConfiguration.current.screenHeightDp < 480
+
 /** The aurora as recorded by the shell, when it's on; each page draws it as its own background. */
 val LocalSky = staticCompositionLocalOf<LayerBackdrop?> { null }
 
@@ -143,7 +154,7 @@ fun Modifier.inPage(start: Dp = MARGIN, end: Dp = MARGIN): Modifier = LocalEdges
 @Composable
 fun columns(each: Dp): Int {
     val e = LocalEdges.current
-    return ((LocalConfiguration.current.screenWidthDp.dp - e.start - e.end - MARGIN * 2 + 16.dp) / (each + 16.dp)).toInt().coerceAtLeast(2)
+    return ((pageWidth() - e.start - e.end - MARGIN * 2 + 16.dp) / (each + 16.dp)).toInt().coerceAtLeast(2)
 }
 
 /** [first] is the title's place in the list: what's before it, gone or not, doesn't count. */

@@ -5,8 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.decodeRoute
+import xyz.yuuki.navidroid.ui.Fold
 import xyz.yuuki.navidroid.ui.encode
+import xyz.yuuki.navidroid.ui.folded
 import xyz.yuuki.navidroid.ui.rooted
+import xyz.yuuki.navidroid.ui.settingsAt
 
 class ShortcutsTest {
     private val routes = listOf(
@@ -41,6 +44,19 @@ class ShortcutsTest {
         }
         assertEquals(listOf(Route.Playlists, Route.Settings), rooted(listOf(Route.Playlists, Route.Settings), glass = true))
         assertEquals(listOf(Route.Library, Route.Settings), rooted(listOf(Route.Playlists, Route.Settings), glass = false))
+    }
+
+    @Test
+    fun settingsWithRoomForTwoPanesIsOnePage() {
+        val album = Route.Open(Kind.Album, "1")
+        val deep = listOf(Route.Home, Route.Settings, Route.Storage, Route.SongCache)
+        assertEquals(listOf(Fold(0, Route.Home), Fold(1, Route.Settings, listOf(Route.Storage, Route.SongCache))), folded(deep, panes = true))
+        assertEquals(deep.mapIndexed { i, r -> Fold(i, r) }, folded(deep, panes = false))
+        // What isn't Settings goes over it, and keeps its place in the stack.
+        assertEquals(listOf(Fold(0, Route.Home), Fold(1, Route.Settings, listOf(Route.Stats)), Fold(3, album)), folded(listOf(Route.Home, Route.Settings, Route.Stats, album), panes = true))
+        assertEquals(1, deep.settingsAt())
+        assertEquals(-1, listOf(Route.Home, Route.Settings, Route.Stats, album).settingsAt())
+        assertEquals(-1, listOf<Route>(Route.Stats).settingsAt())
     }
 
     @Test

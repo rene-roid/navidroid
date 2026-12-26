@@ -58,3 +58,24 @@ fun rooted(stack: List<Route>, glass: Boolean): List<Route> = when (stack.firstO
     Route.Playlists -> if (glass) stack else listOf(Route.Library) + stack.drop(1)
     else -> stack
 }
+
+/** The pages that open from Settings, or from one that does. */
+private val settingsPages = setOf(
+    Route.Playback, Route.DownloadSettings, Route.Appearance, Route.HiddenPlaylists, Route.Stats, Route.Server, Route.Storage, Route.About,
+    Route.SongCache, Route.ImageCache, Route.SavedInfo,
+)
+
+/** Where in this stack the Settings are that the page on top is part of, or -1. */
+fun List<Route>.settingsAt(): Int = indexOfLast { it !in settingsPages }.takeIf { it >= 0 && this[it] == Route.Settings } ?: -1
+
+/** What's shown as one page: [route], [at] in the stack, and the pages of Settings after it when they share the screen. */
+data class Fold(val at: Int, val route: Route, val inner: List<Route> = emptyList())
+
+/** [stack] as pages: with [panes], Settings and what's open in it are one. */
+fun folded(stack: List<Route>, panes: Boolean): List<Fold> = buildList {
+    stack.forEachIndexed { i, r ->
+        val into = lastOrNull()
+        if (panes && into?.route == Route.Settings && r in settingsPages) this[lastIndex] = into.copy(inner = into.inner + r)
+        else add(Fold(i, r))
+    }
+}

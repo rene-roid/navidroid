@@ -155,7 +155,6 @@ private fun ColourPage(
         page.title = title
         page.under = { under(state, density, height.value * 0.58f, height.value * 0.64f) }
         page.trailing = trailing
-        page.coloured = true
         page.toTop = { state.animateScrollToItem(0) }
     }
     val accent = LocalPalette.current.accent

@@ -20,7 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -43,7 +42,7 @@ private val ROUND = 26.dp
 @Composable
 fun SettingsColumn(content: @Composable () -> Unit) {
     val e = LocalEdges.current
-    val spare = ((LocalConfiguration.current.screenWidthDp.dp - e.start - e.end - 640.dp) / 2).coerceAtLeast(0.dp)
+    val spare = ((pageWidth() - e.start - e.end - 640.dp) / 2).coerceAtLeast(0.dp)
     CompositionLocalProvider(LocalEdges provides e.copy(start = e.start + spare, end = e.end + spare), content = content)
 }
 

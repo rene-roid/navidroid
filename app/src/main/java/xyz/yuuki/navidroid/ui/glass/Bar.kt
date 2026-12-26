@@ -44,7 +44,7 @@ internal fun BoxScope.TopBar(stack: PageStack, behind: Backdrop, edges: Edges) {
     if (n > 1) GlassButton(
         GlassIcons.Back, "Back", behind,
         Modifier.padding(start = edges.start + 16.dp, top = edges.top).graphicsLayer { appear(if (n == 2) stack.shown.value else 1f) },
-    ) { stack.back() }
+    ) { stack.leave() }
     page.trailing?.let { actions ->
         Box(Modifier.align(Alignment.TopEnd).padding(end = edges.end + 16.dp, top = edges.top).graphicsLayer { appear(if (n < 2) 1f else stack.shown.value) }) { actions(behind) }
     }

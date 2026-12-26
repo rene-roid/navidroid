@@ -32,12 +32,14 @@ import xyz.yuuki.navidroid.ui.LibraryScreen
 import xyz.yuuki.navidroid.ui.LocalNav
 import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.isTablet
+import xyz.yuuki.navidroid.ui.settingsAt
 
 /** On wide screens the tabs stand in a pane of glass at the side: icons on a phone, names too on a tablet, and in landscape the library under them. */
 @Composable
 internal fun Sidebar(tab: Int, behind: Backdrop, column: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
     val nav = LocalNav.current
     val here = nav.stack.last()
+    val inSettings = nav.stack.settingsAt() >= 0
     val pane = rememberLayerBackdrop()
     Column(modifier.glass(behind, RoundedCornerShape(28.dp), exportTo = pane, tint = panelTint, tone = panelColor()).pointerInput(Unit) {}.padding(8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
         CompositionLocalProvider(LocalBehind provides pane) {
@@ -49,10 +51,10 @@ internal fun Sidebar(tab: Int, behind: Backdrop, column: Boolean, modifier: Modi
             else Spacer(Modifier.weight(1f))
             if (column) Row(Modifier.fillMaxWidth()) {
                 Box(Modifier.weight(1f)) { SideItem("Downloads", GlassIcons.Download, here == Route.Downloads, true) { if (here != Route.Downloads) nav.go(Route.Downloads) } }
-                Box(Modifier.weight(1f)) { SideItem("Settings", GlassIcons.Settings, here == Route.Settings, true) { if (here != Route.Settings) nav.go(Route.Settings) } }
+                Box(Modifier.weight(1f)) { SideItem("Settings", GlassIcons.Settings, inSettings, true, nav::settings) }
             } else {
                 SideItem("Downloads", GlassIcons.Download, here == Route.Downloads, false) { if (here != Route.Downloads) nav.go(Route.Downloads) }
-                SideItem("Settings", GlassIcons.Settings, here == Route.Settings, false) { if (here != Route.Settings) nav.go(Route.Settings) }
+                SideItem("Settings", GlassIcons.Settings, inSettings, false, nav::settings)
             }
         }
     }

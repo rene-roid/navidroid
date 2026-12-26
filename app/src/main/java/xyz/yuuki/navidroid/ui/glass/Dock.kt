@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -110,6 +111,9 @@ class DockState(private val scope: CoroutineScope, private val reading: () -> Bo
     /** On wide screens there's no bar, and the mini player floats in the middle of the page, between these two. */
     var wide: Pair<Dp, Dp>? by mutableStateOf(null)
 
+    /** Where height is [isShort], it's narrower and at the start, out of the way of the list. */
+    var short by mutableStateOf(false)
+
     fun shrink(on: Boolean) {
         // Never with a screen reader on: what goes away couldn't be found.
         if (on == small || on && reading()) return
@@ -135,16 +139,26 @@ class DockState(private val scope: CoroutineScope, private val reading: () -> Bo
     fun Density.miniRect(size: Size): Rect {
         wide?.let { (start, end) ->
             val room = size.width - start.toPx() - end.toPx()
-            val w = minOf(room - 32.dp.toPx(), 460.dp.toPx())
-            return Rect(Offset(start.toPx() + (room - w) / 2, size.height - lift.toPx() - WIDE_MINI.toPx()), Size(w, WIDE_MINI.toPx()))
+            val w = minOf(room - 32.dp.toPx(), (if (short) 320.dp else 460.dp).toPx())
+            return Rect(Offset(start.toPx() + if (short) 16.dp.toPx() else (room - w) / 2, size.height - lift.toPx() - WIDE_MINI.toPx()), Size(w, WIDE_MINI.toPx()))
         }
         val x = mix(SIDE.toPx(), (SIDE_SMALL + MINI + GAP_SMALL).toPx(), bar.value)
         val bottom = mix((lift + BAR + GAP).toPx(), liftSmall(), mini.value)
         return Rect(Offset(x, size.height - bottom - MINI.toPx()), Size(size.width - 2 * x, MINI.toPx()))
     }
+
+    /** From the bottom of the screen to the top of all this, for what floats right above; [playing]: the mini player is there. */
+    fun Density.top(playing: Boolean): Float = when {
+        playing -> Size(1000f, 0f).let { -miniRect(it).top }
+        wide != null -> lift.toPx()
+        else -> mix((lift + BAR).toPx(), liftSmall() + MINI.toPx(), bar.value)
+    }
 }
 
 internal val WIDE_MINI = 56.dp
+
+/** The shell's dock, for what a page floats above it. */
+val LocalDock = staticCompositionLocalOf<DockState?> { null }
 
 /**
  * Tab bar, search drop and mini player: one glass that parts and melts together. [open] is how far the player has grown

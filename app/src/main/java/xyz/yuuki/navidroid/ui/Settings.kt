@@ -917,7 +917,7 @@ private fun AccountCard(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                 Text("${App.it.prefs.username} on $where", style = MaterialTheme.typography.bodyMedium, color = Sub)
             }
         }
-        SettingRow("Server", onClick = { nav.go(Route.Server) }) {
+        SettingRow("Server", onClick = { nav.category(Route.Server) }) {
             light()
             Text(status, Modifier.padding(horizontal = 8.dp).widthIn(max = 180.dp), color = Sub, style = MaterialTheme.typography.bodyMedium)
             Chevron()
@@ -943,7 +943,7 @@ private fun AccountCard(onLogout: () -> Unit, onAddAccount: () -> Unit) {
             }
         }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ nav.go(Route.Server) }, Modifier.weight(1f)) {
+            OutlinedButton({ nav.category(Route.Server) }, Modifier.weight(1f)) {
                 Icon(Icons.Rounded.Dns, null, Modifier.size(18.dp), tint = Ink)
                 Spacer(Modifier.width(6.dp))
                 Text("Server", color = Ink)
@@ -1016,7 +1016,7 @@ fun SettingsScreen(onLogout: () -> Unit, onAddAccount: () -> Unit) {
         items(categories) { group ->
             Section {
                 LocalFront.current // Liquid Glass keeps this page under the one a row opens: back in front, it says what changed there
-                group.forEach { c -> NavRow(c.title, c.summary(), c.icon, c.tint ?: Sub) { nav.go(c.route) } }
+                group.forEach { c -> NavRow(c.title, c.summary(), c.icon, c.tint ?: Sub) { nav.category(c.route) } }
             }
         }
     }

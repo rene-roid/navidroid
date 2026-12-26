@@ -48,9 +48,11 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import xyz.yuuki.navidroid.ui.Fold
 import xyz.yuuki.navidroid.ui.Nav
 import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.encode
+import xyz.yuuki.navidroid.ui.folded
 
 /** One page of the stack, and what it tells the bar above it. The page fills it in. */
 @Stable
@@ -59,8 +61,8 @@ class Page(val key: String, val route: Route) {
     var title by mutableStateOf("")
     var under: () -> Float by mutableStateOf({ 0f })
 
-    /** The page has a colour of its own under the bar, where text is always light. */
-    var coloured by mutableStateOf(false)
+    /** With room for two panes, what's open of Settings beside its list: its category, and what was opened from there. */
+    var inner by mutableStateOf<List<Route>>(emptyList())
 
     /** What the bar shows at its end; gets the backdrop its glass reads. */
     var trailing: (@Composable (Backdrop) -> Unit)? by mutableStateOf(null)
@@ -97,11 +99,11 @@ fun Modifier.placedWhile(on: () -> Boolean): Modifier {
 
 /**
  * `Nav`'s stack with its transitions. [Nav] is the only truth: this follows it, and animates what changed. [shown] is how
- * far in the page on top is, and can be caught and turned around at any point.
+ * far in the page on top is, and can be caught and turned around at any point. With [panes], Settings is one page: see [folded].
  */
 @Stable
-class PageStack(private val nav: Nav, private val scope: CoroutineScope, internal val holder: SaveableStateHolder) {
-    val pages = mutableStateListOf<Page>().apply { nav.stack.forEachIndexed { i, r -> add(page(i, r)) } }
+class PageStack(private val nav: Nav, private val scope: CoroutineScope, internal val holder: SaveableStateHolder, val panes: Boolean) {
+    val pages = mutableStateListOf<Page>().apply { folded(nav.stack, panes).forEach { add(page(it)) } }
     val shown = Animatable(1f)
     private var leaving by mutableStateOf<Page?>(null)
     /** The page in use: once it's going, the one on top no longer is. */
@@ -110,17 +112,19 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
     private var velocity = 0f
 
     // The depth is part of it: the same album can be twice in one stack.
-    private fun page(i: Int, r: Route) = Page("$i:${r.encode()}", r)
+    private fun page(f: Fold) = Page("${f.at}:${f.route.encode()}", f.route).apply { inner = f.inner }
 
-    internal fun follow(target: List<Route>) {
+    internal fun follow(stack: List<Route>) {
+        val target = folded(stack, panes)
         val now = pages.filter { it !== leaving }
-        val same = now.zip(target).takeWhile { (p, r) -> p.route == r }.size
+        val same = now.zip(target).takeWhile { (p, f) -> p.route == f.route }.size
+        now.zip(target).take(same).forEach { (p, f) -> p.inner = f.inner }
         if (target.isEmpty() || same == now.size && same == target.size) return
         settle()
         when {
             // One or more in front.
             same == now.size -> {
-                target.drop(same).forEachIndexed { i, r -> pages += page(same + i, r) }
+                target.drop(same).forEach { pages += page(it) }
                 job = scope.launch { shown.snapTo(0f); shown.animateTo(1f, swiftSpring(0.42f)) }
             }
             // Back, maybe past several: only the one in front is seen leaving.
@@ -134,7 +138,7 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
             // Another tab.
             else -> {
                 while (pages.size > same) drop(pages.lastIndex)
-                target.drop(same).forEachIndexed { i, r -> pages += page(same + i, r) }
+                target.drop(same).forEach { pages += page(it) }
                 job = scope.launch { shown.snapTo(1f) }
             }
         }
@@ -158,31 +162,45 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
 
     val canGoBack get() = nav.stack.size > 1
 
+    /** Back is a step inside the page on top: it stays where it is, and only how far the finger went counts. */
+    private val inside get() = pages.last().inner.size > 1
+    private var pulled = 0f
+
     fun drag(by: Float) {
         if (!canGoBack) return
+        if (inside) { pulled += by; return }
         if (leaving != null) settle()
         scope.launch { shown.snapTo((shown.value + by).coerceIn(0f, 1f)) }
     }
 
     fun release(v: Float) {
         if (leaving != null || !canGoBack) return
-        if (v < -1.2f || (shown.value < 0.6f && v < 0.8f)) back(v) else job = scope.launch { shown.animateTo(1f, swiftSpring(0.38f), v) }
+        val at = if (inside) 1f + pulled else shown.value
+        pulled = 0f
+        if (v < -1.2f || (at < 0.6f && v < 0.8f)) back(v) else if (!inside) job = scope.launch { shown.animateTo(1f, swiftSpring(0.38f), v) }
     }
 
     fun back(v: Float = 0f) {
-        velocity = v
-        nav.back()
+        pulled = 0f
+        if (inside) nav.back() else leave(v)
     }
 
-    /** The page that fills most of the screen: whose colours the glass above takes. */
-    val seen get() = if (shown.value > 0.5f || pages.size < 2) pages.last() else pages[pages.size - 2]
+    /** Goes back from the page on top, whatever is open in it. */
+    fun leave(v: Float = 0f) {
+        velocity = v
+        // A category isn't a step of its own beside the list it was picked from.
+        repeat((front?.inner?.size ?: 0) + 1) { nav.back() }
+    }
+
 }
 
 @Composable
 fun rememberPageStack(nav: Nav): PageStack {
     val scope = rememberCoroutineScope()
     val holder = rememberSaveableStateHolder()
-    val stack = remember(nav) { PageStack(nav, scope, holder) }
+    val panes = hasPanes()
+    // Another stack and not a change in this one: with the phone turned, nothing should be seen coming or going.
+    val stack = remember(nav, panes) { PageStack(nav, scope, holder, panes) }
     LaunchedEffect(stack) { snapshotFlow { nav.stack.toList() }.collect(stack::follow) }
     return stack
 }
@@ -245,7 +263,7 @@ fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content
                         .then(if (front) Modifier else Modifier.clearAndSetSemantics {}).placedWhile { onTop || stack.shown.value < 1f },
                 ) {
                     val seen = remember(page) { { !covered() && (stack.shown.value < 1f || stack.pages.lastOrNull() === page) } }
-                    CompositionLocalProvider(LocalPage provides page, LocalFront provides front, LocalSeen provides seen) { stack.holder.SaveableStateProvider(page.key) { content(page.route) } }
+                    CompositionLocalProvider(LocalPage provides page, LocalFront provides front, LocalSeen provides seen) { stack.holder.SaveableStateProvider(page.key) { if (stack.panes && page.route == Route.Settings) SettingsPanes(stack, page, content) else content(page.route) } }
                 }
             }
         }
