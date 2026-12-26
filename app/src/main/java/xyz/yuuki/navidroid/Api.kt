@@ -819,6 +819,9 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
         call("getAlbumList2", "type" to "byYear", "fromYear" to from, "toYear" to to, "size" to size)
             .getJSONObject("albumList2").list("album").map(Album::from)
 
+    suspend fun albumsByGenre(genre: String, size: Int) =
+        call("getAlbumList2", "type" to "byGenre", "genre" to genre, "size" to size).getJSONObject("albumList2").list("album").map(Album::from)
+
     /** [start]..start+9, newest first (the server counts down when `fromYear` is the later one). */
     private suspend fun decade(start: Int) = albumsByYear(start + 9, start, 500)
 

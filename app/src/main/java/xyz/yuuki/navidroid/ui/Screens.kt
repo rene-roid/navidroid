@@ -1,5 +1,17 @@
 package xyz.yuuki.navidroid.ui
 
+import xyz.yuuki.navidroid.ui.glass.DropdownMenu
+import xyz.yuuki.navidroid.ui.glass.DropdownMenuItem
+import androidx.compose.material.icons.rounded.GraphicEq
+import kotlinx.coroutines.currentCoroutineContext
+import xyz.yuuki.navidroid.CacheOnly
+import xyz.yuuki.navidroid.homeShuffled
+import xyz.yuuki.navidroid.spotlight
+import xyz.yuuki.navidroid.SPOTLIGHT
+import xyz.yuuki.navidroid.Pick
+import androidx.compose.runtime.mutableLongStateOf
+import android.os.SystemClock
+import kotlin.random.Random
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
@@ -255,22 +267,43 @@ suspend fun loadHome(): Home = coroutineScope {
     buildHome(displayName(), Calendar.getInstance().get(Calendar.HOUR_OF_DAY), playlists.await(), recent.await(), newest.await(), frequent.await(), liked.await())
 }
 
+/**
+ * What makes Home another one each time: [seed] chooses its big cards, what its shelves are about and their order. It
+ * holds for a while, for Home to be as it was on the way back to it, and pulling Home down asks for another.
+ */
+private object Mood {
+    var seed by mutableLongStateOf(System.nanoTime())
+        private set
+    private var since = SystemClock.elapsedRealtime()
+    var picks = emptyList<Pick>()
+    var shelves: List<Section>? = null
+
+    fun change() { picks = emptyList(); shelves = null; since = SystemClock.elapsedRealtime(); seed = System.nanoTime() }
+    fun age() { if (SystemClock.elapsedRealtime() - since > 45 * 60_000) change() }
+}
+
 /** The home shelves that need extra calls; loaded apart from [loadHome] so Home paints first. A shelf that fails or has nothing is left out. */
-suspend fun loadShelves(): List<Section> = coroutineScope {
+suspend fun loadShelves(): List<Section> = Mood.shelves ?: coroutineScope {
+    val seed = Mood.seed
     val recent = api.albumList("recent", 40)
     fun shelf(key: String, title: String, albums: List<Album>) = Section(key, title, albums.map { it.tile() })
     val because = async {
-        val top = recent.firstOrNull() ?: return@async null
+        val top = recent.distinctBy { it.artistId }.take(6).randomOrNull(Random(seed)) ?: return@async null
         val similar = top.artistId?.let { api.similarArtists(it, 6) }.orEmpty()
         shelf("because", "Because you listened to ${top.name}", becauseShelf(similar.map { a -> async { api.artistAlbums(a.id) } }.awaitAll(), recent))
     }
     val unplayed = async { shelf("unplayed", "Albums you haven't played yet", unplayedShelf(api.albumList("random", 60))) }
+    val genre = async {
+        val name = api.genres().filter { it.songCount >= 10 }.take(12).randomOrNull(Random(seed))?.name ?: return@async null
+        shelf("genre", "In the mood for $name", api.albumsByGenre(name, 60).shuffled(Random(seed)).take(12))
+    }
     val throwback = async {
-        throwbackYears(Calendar.getInstance().get(Calendar.YEAR)).map { (y, title) -> async { shelf("throwback", title, api.albumsByYear(y, y, 20)) } }
+        throwbackYears(Calendar.getInstance().get(Calendar.YEAR)).shuffled(Random(seed)).map { (y, title) -> async { shelf("throwback", title, api.albumsByYear(y, y, 40).shuffled(Random(seed)).take(12)) } }
             .awaitAll().firstOrNull { it.tiles.isNotEmpty() }
     }
-    val jump = async { shelf("jump-back", "Jump back in", jumpBackShelf(api.albumList("frequent", 100), recent)) }
-    listOf(because, unplayed, throwback, jump).mapNotNull { runCatching { it.await() }.getOrNull() }.filter { it.tiles.isNotEmpty() }
+    val jump = async { shelf("jump-back", "Jump back in", jumpBackShelf(api.albumList("frequent", 100), recent, Random(seed))) }
+    listOf(because, genre, unplayed, throwback, jump).mapNotNull { runCatching { it.await() }.getOrNull() }.filter { it.tiles.isNotEmpty() }
+        .also { if (it.isNotEmpty() && seed == Mood.seed && currentCoroutineContext()[CacheOnly] == null) Mood.shelves = it }
 }
 
 /** The pinned collections, read off the main thread; [again] has them looked at again, as after a sync. Coming back they are there from the start, or the list would lose its place. */
@@ -281,7 +314,7 @@ fun rememberKept(pins: List<Pin>, again: Any? = null): List<Kept> =
 // ---- home -----------------------------------------------------------------------------------
 
 /** What Home shows in either style: [sections] are those with something in them and not hidden, in the user's order; [pages] the keys of the ones with a page of their own to open. */
-internal class HomeState(val home: Load<Home>, val online: Boolean, val weekly: xyz.yuuki.navidroid.Playlist?, val sections: List<Section>, val pages: List<String>, val refresh: () -> Unit)
+internal class HomeState(val home: Load<Home>, val online: Boolean, val weekly: xyz.yuuki.navidroid.Playlist?, val sections: List<Section>, val pages: List<String>, val picks: List<Pick>, val refresh: () -> Unit)
 
 @Composable
 internal fun rememberHome(): HomeState {
@@ -289,19 +322,22 @@ internal fun rememberHome(): HomeState {
     val online by api.online.collectAsStateWithLifecycle()
     val shelves = rememberLoad("home-shelves") { loadShelves() }
     val weekly = home.data?.weekly?.takeIf { LocalNav.current.discovery && online && it.id !in Hidden.playlists }
-    val here = LocalPlayer.current?.song?.id
-    // Polled only while Home is on screen; a server that won't say just shows nothing.
     val front = LocalFront.current
-    val listeners by remember(front) {
-        flow { while (front) { emit(runCatching { api.listeners() }.getOrDefault(emptyList())); delay(30_000) } }
-    }.collectAsStateWithLifecycle(emptyList())
-    val listening = remember(listeners, here) { listeningTiles(listeners, App.it.prefs.username, here) }
+    LaunchedEffect(front) { if (front) Mood.age() }
     val h = home.data
-    val all = if (h == null) emptyMap() else (listOf(Section("quick", "Quick picks", h.quick)) + h.sections +
-        if (online) shelves.data.orEmpty() + Section("listening", "Listening now", listening) else emptyList()).associateBy { it.key }
-    val sections = homeOrder(homeSaved, HOME_SECTIONS.map { it.first }).filter { it !in homeHidden }.mapNotNull(all::get)
-        .map { s -> s.copy(tiles = s.tiles.filter(Hidden::shows).filterNot { s.key != "quick" && it.kind == Kind.Playlist && it.id == weekly?.id }) }.filter { it.tiles.isNotEmpty() }
-    return HomeState(home, online, weekly, sections, h?.sections.orEmpty().map { it.key }) {
+    val seed = Mood.seed
+    val list = if (h == null) emptyList() else listOf(Section("quick", "Quick picks", h.quick)) + h.sections + if (online) shelves.data.orEmpty() else emptyList()
+    // Chosen once: what comes later doesn't change the cards under the finger.
+    val picks = if (!isGlass || h == null) emptyList() else Mood.picks.ifEmpty {
+        if (shelves.data == null && shelves.loading && online) emptyList()
+        else spotlight(list.map { s -> s.copy(tiles = s.tiles.filter(Hidden::shows)) }, h.quick, Random(seed)).also { Mood.picks = it }
+    }
+    val all = (list + Section(SPOTLIGHT, "For right now", picks.map { it.tile })).associateBy { it.key }
+    val keys = HOME_SECTIONS.map { it.first }
+    val sections = (if (isGlass && homeSaved.isEmpty()) homeShuffled(keys, Random(seed)) else homeOrder(homeSaved, keys)).filter { it !in homeHidden }.mapNotNull(all::get)
+        .map { s -> s.copy(tiles = s.tiles.filter(Hidden::shows).filterNot { s.key != "quick" && s.key != SPOTLIGHT && it.kind == Kind.Playlist && it.id == weekly?.id }) }.filter { it.tiles.isNotEmpty() }
+    return HomeState(home, online, weekly, sections, h?.sections.orEmpty().map { it.key }, picks) {
+        Mood.change()
         api.networkChanged(true)
         home.refresh()
         shelves.refresh()
@@ -325,6 +361,12 @@ fun HomeScreen() {
                     Avatar(34.dp) { nav.go(Route.Settings) }
                     Spacer(Modifier.width(12.dp))
                     Text(home.data?.greeting ?: "Hello", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                    val listeners = rememberListeners()
+                    if (listeners.isNotEmpty()) Box {
+                        var open by remember { mutableStateOf(false) }
+                        IconButton({ open = true }) { Icon(Icons.Rounded.GraphicEq, "Listening now", tint = AccentInk) }
+                        ListenersMenu(listeners, open) { open = false }
+                    }
                     if (!wide) {
                         IconButton({ nav.go(Route.Downloads) }) { Icon(Icons.Rounded.DownloadForOffline, "Downloads") }
                         IconButton({ nav.go(Route.Settings) }) { Icon(Icons.Rounded.Settings, "Settings") }
@@ -337,7 +379,7 @@ fun HomeScreen() {
                 item(s.key) {
                     if (s.key == "quick") return@item QuickGrid(s.tiles)
                     SectionHeader(s.title, if (s.key in state.pages) ({ nav.go(Route.More(s.key)) }) else null)
-                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(s.tiles, key = { s.keyOf(it) }) { Card(it) } }
+                    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) { items(s.tiles, key = { "${it.kind}:${it.id}" }) { Card(it) } }
                 }
             }
             if (home.data == null && home.loading) item("loading") { Loading() }
@@ -346,8 +388,29 @@ fun HomeScreen() {
     }
 }
 
-/** The same album can be playing in two places. */
-internal fun Section.keyOf(t: Tile) = if (key == "listening") "${t.id}:${t.subtitle}" else "${t.kind}:${t.id}"
+/** What's playing from the server away from this app, for as long as Home is in front; a server that won't say just shows nothing. */
+@Composable
+internal fun rememberListeners(): List<Tile> {
+    val front = LocalFront.current
+    val listeners by remember(front) {
+        flow { while (front) { emit(runCatching { api.listeners() }.getOrDefault(emptyList())); delay(30_000) } }
+    }.collectAsStateWithLifecycle(emptyList())
+    return remember(listeners) { listeningTiles(listeners, App.it.prefs.username) }
+}
+
+/** Who else is listening, as a menu that hangs from what it's put in. */
+@Composable
+internal fun ListenersMenu(list: List<Tile>, open: Boolean, onDismiss: () -> Unit) {
+    val nav = LocalNav.current
+    DropdownMenu(open, onDismiss, containerColor = Elevated) {
+        list.forEach { t ->
+            DropdownMenuItem(
+                { Column { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(t.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                { onDismiss(); nav.go(Route.Open(t.kind, t.id)) }, leadingIcon = { Cover(t.coverArt, 120, Modifier.size(28.dp)) },
+            )
+        }
+    }
+}
 
 @Composable
 private fun OfflineHome(tiles: List<Tile>) = Column(Modifier.padding(16.dp)) {

@@ -1,5 +1,6 @@
 package xyz.yuuki.navidroid.ui
 
+import xyz.yuuki.navidroid.SPOTLIGHT
 import androidx.compose.ui.graphics.lerp
 import xyz.yuuki.navidroid.ui.glass.listColumns
 import xyz.yuuki.navidroid.ui.glass.FocusMark
@@ -732,7 +733,7 @@ private fun setAccent(c: Color) {
 
 private val densities = listOf(0 to "Comfortable", 1 to "Compact")
 private val playerStyles = listOf(0 to "Cover", 1 to "Vinyl", 2 to "Lyrics first")
-private val homeKeys = HOME_SECTIONS.map { it.first }
+private val homeKeys get() = HOME_SECTIONS.map { it.first }.filter { isGlass || it != SPOTLIGHT } // Classic has no big cards
 private val layoutDefault get() = !compactLists && nowPlayingStyle == 0 && !largeControls && homeHidden.isEmpty() && homeOrder(homeSaved, homeKeys) == homeKeys
 
 private fun setHome(order: List<String> = homeSaved, hidden: Set<String> = homeHidden) {

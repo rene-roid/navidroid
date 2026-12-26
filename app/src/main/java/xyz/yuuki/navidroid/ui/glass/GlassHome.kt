@@ -1,5 +1,26 @@
 package xyz.yuuki.navidroid.ui.glass
 
+import xyz.yuuki.navidroid.ui.toast
+import xyz.yuuki.navidroid.ui.songsOf
+import xyz.yuuki.navidroid.ui.rememberCoverColor
+import xyz.yuuki.navidroid.ui.rememberListeners
+import xyz.yuuki.navidroid.ui.ListenersMenu
+import xyz.yuuki.navidroid.ui.LocalPlayer
+import xyz.yuuki.navidroid.ui.MixCover
+import xyz.yuuki.navidroid.ui.Cover
+import xyz.yuuki.navidroid.SPOTLIGHT
+import xyz.yuuki.navidroid.Pick
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +69,6 @@ import xyz.yuuki.navidroid.ui.Selection
 import xyz.yuuki.navidroid.ui.TileCover
 import xyz.yuuki.navidroid.ui.homeAsItWas
 import xyz.yuuki.navidroid.ui.isWide
-import xyz.yuuki.navidroid.ui.keyOf
 import xyz.yuuki.navidroid.ui.rememberHome
 import xyz.yuuki.navidroid.ui.rememberKept
 
@@ -63,7 +83,8 @@ fun GlassHome() {
     val across = tileColumns()
     val compact = LocalCompact.current
     val (pulled, pull) = rememberPull(h.home.loading, h.refresh)
-    GlassPage(data?.greeting ?: "Hello", refreshing = pulled, onRefresh = pull, trailing = { HomeButtons(it, home = true) }) {
+    val listeners = rememberListeners()
+    GlassPage(data?.greeting ?: "Hello", refreshing = pulled, onRefresh = pull, trailing = { HomeButtons(it, listeners) }, room = if (listeners.isNotEmpty() && hasDiscover.value) 200.dp else 158.dp) {
         if (offline) {
             item("offline") {
                 if (data != null || kept.isNotEmpty() || h.home.loading) OfflineNote(h)
@@ -77,10 +98,9 @@ fun GlassHome() {
             item(s.key) {
                 GlassSection(s.title, if (s.key in h.pages) ({ nav.go(Route.More(s.key)) }) else null)
                 if (s.key == "quick") QuickGrid(s.tiles)
-                else Carousel(s.tiles, { s.keyOf(it) }) { t ->
+                else if (s.key == SPOTLIGHT) Carousel(h.picks, { "${it.tile.kind}:${it.tile.id}" }, 14.dp) { Featured(it) }
+                else Carousel(s.tiles, { "${it.kind}:${it.id}" }) { t ->
                     when {
-                        // Who listens and where is what matters here, and it takes a line.
-                        s.key == "listening" -> TileRow(t, Modifier.width(300.dp))
                         s.key == "made-for-you" && !compact -> TileCard(t, width = 220.dp)
                         else -> TileCard(t)
                     }
@@ -120,11 +140,22 @@ internal fun rememberPull(loading: Boolean, refresh: () -> Unit): Pair<Boolean, 
     return pulled to { pulled = true; refresh() }
 }
 
-/** The avatar, which opens Settings; at [home] with the pages that have no tab: Discover, and Downloads where the sidebar doesn't have them. */
+/**
+ * The avatar, which opens Settings; on Home, which gives its [listeners], with the pages that have no tab: Discover, and
+ * Downloads where the sidebar doesn't have them. While something plays away from this app, some bars that say what.
+ */
 @Composable
-internal fun HomeButtons(behind: Backdrop, home: Boolean = false) {
+internal fun HomeButtons(behind: Backdrop, listeners: List<Tile>? = null) {
     val nav = LocalNav.current
+    val home = listeners != null
+    val others = listeners.orEmpty()
+    var open by remember { mutableStateOf(false) }
+    if (open && others.isEmpty()) open = false
     BarButtons(behind) {
+        AnimatedVisibility(others.isNotEmpty(), enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+            Box(Modifier.size(42.dp, 44.dp).tap("Listening now", mark = HeldDisc) { open = true }, Alignment.Center) { Bars(LocalPalette.current.accent, Modifier.size(20.dp, 16.dp), alive = true) }
+        }
+        ListenersMenu(others, open) { open = false }
         if (home && hasDiscover.value) BarButton(GlassIcons.Discover, "Discover") { nav.go(Route.Discover) }
         if (home && !isWide()) BarButton(GlassIcons.Download, "Downloads") { nav.go(Route.Downloads) }
         Box(Modifier.size(if (home) 42.dp else 36.dp, 44.dp).tap("Settings", mark = HeldDisc) { nav.go(Route.Settings) }, Alignment.Center) {
@@ -146,6 +177,53 @@ private fun OfflineNote(h: HomeState) = LocalPalette.current.let { p ->
 }
 
 // ---- top picks --------------------------------------------------------------------------------
+
+/** A tall card whose cover melts into its own colour, where the text goes, with a button that plays it there and then. */
+@Composable
+private fun Featured(pick: Pick) {
+    val t = pick.tile
+    val player = LocalPlayer.current
+    val scope = rememberCoroutineScope()
+    val a = rememberAnchor()
+    var open by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
+    val mix = t.mix
+    val cover = rememberCoverColor(t.coverArt.takeIf { mix == null })
+    val color = underWhite(if (mix != null) Color(mix.color) else cover)
+    // On its side a phone has no room for the whole of it.
+    val side = if (isShort()) 176.dp else 256.dp
+    val shape = RoundedCornerShape(24.dp)
+    val art = Modifier.fillMaxWidth().aspectRatio(1f)
+    val card: @Composable (Boolean) -> Unit = { live ->
+        Box(Modifier.fillMaxSize().clip(shape).background(color)) {
+            if (mix != null) MixCover(mix, t.coverArt, art, coverSize(side), bare = true) else Cover(t.coverArt, coverSize(side), art, RectangleShape)
+            // Tied to the text and not to the card, so that large letters don't climb over the picture.
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(0f to color.copy(0f), 0.5f to color)).heightIn(min = side * 0.62f).padding(16.dp).padding(top = side * 0.24f), Arrangement.Bottom,
+            ) {
+                Text(pick.why, style = glassText(12.5f, 600, Color.White.copy(0.78f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(10.dp), Alignment.Bottom) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, style = glassText(if (isShort()) 17f else 20f, 700, Color.White, 1.15f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (t.subtitle.isNotBlank() && !isShort()) Text(t.subtitle, Modifier.padding(top = 1.dp), style = glassText(13.5f, color = Color.White.copy(0.78f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (live && !Selection.active) FilledButton(if (starting) null else GlassIcons.Play, null, "Play ${t.title}", Color.White, Color.Black, Modifier.size(42.dp), 42.dp) {
+                        if (!starting) scope.launch {
+                            starting = true
+                            runCatching { songsOf(t) }.onSuccess { if (it.isNotEmpty()) player?.play(it, from = t.title) }.onFailure { if (it is CancellationException) throw it; toast("Couldn't load ${t.title}") }
+                            starting = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Box(Modifier.size(side, side * 1.22f).opens(t) { open = true }.anchor(a).lifts(a)) {
+        card(true)
+        Picked(Selection.active && Selection.has(t), shape)
+    }
+    TileMenu(t, open, { open = false }, a) { card(false) }
+}
 
 /** What [TileCard] does when tapped and held, for a card drawn another way. */
 @Composable

@@ -185,13 +185,13 @@ internal fun under(state: LazyListState, density: Float, from: Float, to: Float,
  * A page: large title that leaves with the content, veil under the bar, bounce at both ends. Where height [isShort], or in
  * a pane, the title is small, on the line of Back and the buttons, only the status bar is veiled and nothing takes the
  * title's place in the bar. [title] null: no title of its own, nor in the bar; [own]: [content] has it, and it's under the bar
- * once scrolled so many dp. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
+ * once scrolled so many dp. [room]: what [trailing] takes from its line. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
  */
 @Composable
 fun GlassPage(
     title: String?, state: LazyListState = rememberLazyListState(), refreshing: Boolean = false, onRefresh: (() -> Unit)? = null,
     trailing: (@Composable (Backdrop) -> Unit)? = null, over: @Composable BoxScope.(Backdrop) -> Unit = {}, horizontalAlignment: Alignment.Horizontal = Alignment.Start, own: Float? = null,
-    bottomExtra: Dp = 0.dp, content: LazyListScope.() -> Unit,
+    bottomExtra: Dp = 0.dp, room: Dp = 158.dp, content: LazyListScope.() -> Unit,
 ) {
     val edges = LocalEdges.current
     val page = LocalPage.current
@@ -208,7 +208,7 @@ fun GlassPage(
     // The title on the line of Back and the buttons, past Back: the bar's or the pane's, which a centred column starts well after.
     val line: @Composable (String, Modifier) -> Unit = { text, modifier ->
         Box(
-            modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = edges.start + if (root) MARGIN else (72.dp - edges.spare).coerceAtLeast(MARGIN), end = edges.end + if (trailing != null) 158.dp else MARGIN),
+            modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = edges.start + if (root) MARGIN else (72.dp - edges.spare).coerceAtLeast(MARGIN), end = edges.end + if (trailing != null) room else MARGIN),
             Alignment.CenterStart,
         ) { Text(text, Modifier.semantics { heading() }, style = glassText(20f, 700), maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
@@ -232,12 +232,12 @@ fun GlassPage(
             horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
         ) {
             if (onRefresh != null) item("refresh") {
-                val room by animateFloatAsState(if (refreshing) 1f else 0f, swiftSpring(0.4f), label = "refresh")
-                Box(Modifier.fillMaxWidth().height(44.dp * room), Alignment.Center) { if (room > 0.05f) Spinner(Modifier.alpha(room)) }
+                val open by animateFloatAsState(if (refreshing) 1f else 0f, swiftSpring(0.4f), label = "refresh")
+                Box(Modifier.fillMaxWidth().height(44.dp * open), Alignment.Center) { if (open > 0.05f) Spinner(Modifier.alpha(open)) }
             }
             if (title != null && own == null) item("title") {
                 if (small) line(title, Modifier)
-                else Box(Modifier.fillMaxWidth().heightIn(min = if (root) 44.dp else 50.dp).inPage(end = if (root) 158.dp else MARGIN), Alignment.CenterStart) {
+                else Box(Modifier.fillMaxWidth().heightIn(min = if (root) 44.dp else 50.dp).inPage(end = if (root) room else MARGIN), Alignment.CenterStart) {
                     val style = glassText(34f, 800, LocalPalette.current.text, leading = 1.1f)
                     // Beside the bar's buttons there's one line, and Home's greeting is a long title.
                     if (root) BasicText(title, Modifier.semantics { heading() }, style, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(22.sp, style.fontSize, 1.sp))

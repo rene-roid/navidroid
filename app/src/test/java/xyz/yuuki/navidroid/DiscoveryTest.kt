@@ -39,6 +39,27 @@ class DiscoveryTest {
     }
 
     @Test
+    fun spotlightTakesOneOfEachShelfAndNothingSeen() {
+        val shelves = listOf("because", "genre", "unplayed", "throwback", "jump-back", "favorites", "recently-added").map { k -> Section(k, k, (1..5).map { album("$k$it").tile() } + album("same").tile()) }
+        val seen = listOf(album("same").tile())
+        val picks = spotlight(shelves + Section("recently-played", "", listOf(album("no").tile())), seen, Random(1))
+        assertEquals(6, picks.map { it.tile.id }.toSet().size)
+        assertEquals(6, picks.map { it.tile.id.dropLast(1) }.toSet().size)
+        assertTrue(picks.none { it.tile.id == "same" || it.tile.id == "no" })
+        assertTrue((2..6).any { spotlight(shelves, seen, Random(it)) != picks })
+        assertTrue(spotlight(emptyList(), emptyList(), Random(1)).isEmpty())
+    }
+
+    @Test
+    fun homeShuffledKeepsTheTopAndLosesNothing() {
+        val all = HOME_SECTIONS.map { it.first }
+        val a = homeShuffled(all, Random(1))
+        assertEquals(listOf(SPOTLIGHT, "quick", "recently-played", "made-for-you"), a.take(4))
+        assertEquals(all.toSet(), a.toSet())
+        assertEquals(all.size, a.size)
+    }
+
+    @Test
     fun freshRadioPutsUnplayedFirstAndKeepsTheInterleave() {
         val seed = song("seed", "A")
         val src = listOf(song("a1", "A", 4), song("a2", "A"), song("b1", "B", 2), song("b2", "B"), song("c1", "C"))

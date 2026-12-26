@@ -82,7 +82,10 @@ class MixesTest {
         assertEquals(shipped, homeOrder(emptyList(), shipped))
         assertEquals(listOf("recently-played", "quick", "listening", "made-for-you"), homeOrder(listOf("recently-played", "quick"), shipped))
         assertEquals(listOf("listening", "quick", "made-for-you", "recently-played"), homeOrder(listOf("listening", "gone", "quick", "listening"), shipped))
-        assertEquals(14, homeOrder(listOf("jump-back"), HOME_SECTIONS.map { it.first }).toSet().size)
+        val all = HOME_SECTIONS.map { it.first }
+        assertEquals(15, homeOrder(listOf("jump-back"), all).toSet().size)
+        assertEquals(listOf(SPOTLIGHT, "jump-back"), homeOrder(listOf("jump-back"), all).take(2))
+        assertEquals(listOf("jump-back", SPOTLIGHT), homeOrder(listOf("jump-back", SPOTLIGHT), all).take(2))
     }
 
     @Test
