@@ -84,6 +84,7 @@ import com.kyant.backdrop.shadow.Shadow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -127,6 +128,7 @@ class LensDrag(
     private val scaleYA = Animatable(1f, 0.001f)
     private val turn = MutatorMutex()
     private val track = VelocityTracker()
+    private var lowering: Job? = null
 
     val value get() = valueA.value
     /** Where it's going. Set at once: the animation starts a little later, and a quick tap can be over by then. */
@@ -159,6 +161,7 @@ class LensDrag(
     }
 
     fun press() {
+        lowering?.cancel()
         track.resetTracking()
         scope.launch {
             launch { pressA.animateTo(1f, spring(1f, 1000f, 0.001f)) }
@@ -167,9 +170,15 @@ class LensDrag(
         }
     }
 
-    fun release() {
-        scope.launch {
+    fun release() = lower(showPress = false)
+
+    internal fun releaseWhenSeen() = lower(showPress = true)
+
+    private fun lower(showPress: Boolean) {
+        lowering?.cancel()
+        lowering = scope.launch {
             awaitFrame()
+            if (showPress) withTimeoutOrNull(120) { snapshotFlow { pressure }.first { it >= 0.6f } }
             // Bounded: should another animation cut this one short, the lens doesn't stay up for ever.
             withTimeoutOrNull(1200) { snapshotFlow { valueA.value }.first { abs(it - target) < (range.endInclusive - range.start) * 0.025f } }
             launch { pressA.animateTo(0f, spring(1f, 1000f, 0.001f)) }
@@ -200,6 +209,56 @@ class LensDrag(
                 launch { speedA.animateTo(0f, spring(0.5f, 300f, 0.01f)) }
                 release()
             }
+        }
+    }
+}
+
+internal fun sliderTouchFraction(x: Float, width: Int, rtl: Boolean): Float {
+    if (width <= 0) return 0f
+    val at = (x / width).coerceIn(0f, 1f)
+    return if (rtl) 1f - at else at
+}
+
+/** Preview on down, then let the first axis to pass touch slop take the drag. */
+internal fun LensDrag.scrub(
+    rtl: Boolean, preview: (Float?) -> Unit, move: (Float) -> Unit, commit: (Float) -> Unit,
+) = Modifier.pointerInput(this, rtl) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        if (size.width == 0) return@awaitEachGesture
+        down.consume()
+        press()
+        var committed = false
+        try {
+            preview(sliderTouchFraction(down.position.x, size.width, rtl))
+            var horizontal = false
+            while (true) {
+                val change = awaitPointerEvent().changes.fastFirstOrNull { it.id == down.id } ?: break
+                if (change.isConsumed) break
+                if (!horizontal) {
+                    val d = change.position - down.position
+                    if (abs(d.y) > viewConfiguration.touchSlop && abs(d.y) > abs(d.x)) break
+                    horizontal = abs(d.x) > viewConfiguration.touchSlop
+                }
+                val at = sliderTouchFraction(change.position.x, size.width, rtl)
+                if (change.changedToUpIgnoreConsumed()) {
+                    change.consume()
+                    preview(at)
+                    committed = true
+                    commit(at)
+                    break
+                }
+                preview(at)
+                if (horizontal) {
+                    change.consume()
+                    move(at)
+                } else if (awaitPointerEvent(PointerEventPass.Final).changes.fastFirstOrNull { it.id == down.id }?.isConsumed == true) {
+                    break
+                }
+            }
+        } finally {
+            preview(null)
+            if (committed) releaseWhenSeen() else release()
         }
     }
 }

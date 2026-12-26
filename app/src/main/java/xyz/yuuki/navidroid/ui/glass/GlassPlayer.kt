@@ -63,13 +63,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -79,6 +82,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -96,18 +100,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -120,6 +122,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
@@ -134,6 +137,8 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -151,9 +156,13 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -161,6 +170,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.Jam
 import xyz.yuuki.navidroid.LyricLine
@@ -186,7 +196,6 @@ import xyz.yuuki.navidroid.ui.isWide
 import xyz.yuuki.navidroid.ui.largeControls
 import xyz.yuuki.navidroid.ui.moves
 import xyz.yuuki.navidroid.ui.nowPlayingStyle
-import xyz.yuuki.navidroid.ui.played
 import xyz.yuuki.navidroid.ui.queueKeys
 import xyz.yuuki.navidroid.ui.rememberCoverColor
 import xyz.yuuki.navidroid.ui.rememberGoToArtist
@@ -245,12 +254,13 @@ private class Places(val size: Size, val density: Density, val edges: Edges, val
     val w = with(density) { size.width.toDp() }
     val h = with(density) { size.height.toDp() }
     val top = edges.top
-    /** Too short for the volume. */
     val short = h < if (wide) 440.dp else 560.dp
-    val block = (if (short) 300.dp else 388.dp) + (if (large) 40.dp else 0.dp)
+    private val extra = if (large) 40.dp else 0.dp
+    val volume = !short || wide && h - safeBottom >= 338.dp + extra
+    val block = if (!short) 402.dp + extra else if (volume) 338.dp + extra else 314.dp + extra
     val columnWidth = if (wide) minOf(w / 2 - 12.dp, 460.dp) else minOf(w, 600.dp)
     val columnLeft = if (wide) w / 2 + (w / 2 - columnWidth) / 2 - 8.dp else (w - columnWidth) / 2
-    val columnTop = if (wide) (h - block) / 2 + 6.dp else h - block - (safeBottom - 21.dp).coerceAtLeast(0.dp)
+    val columnTop = if (wide) ((h - block) / 2 + 6.dp).coerceIn(0.dp, (h - safeBottom - block).coerceAtLeast(0.dp)) else h - block - (safeBottom - 21.dp).coerceAtLeast(0.dp)
     val small = if (wide) 56.dp else 72.dp
     /** From the bar to the small cover. */
     val drop = 33.dp
@@ -288,6 +298,7 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
         }
     }
     val early by remember(s) { derivedStateOf { s.p.value < 0.45f } }
+    val background = rememberLayerBackdrop()
 
     WithPalette(palette) {
         Box(Modifier.fillMaxSize().let { if (s.isOpen) it.pointerInput(Unit) { detectTapGestures { } }.semantics { paneTitle = "Now playing" } else it }) {
@@ -307,7 +318,7 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
                 }
             }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = ramp(0.02f, 0.30f, s.p.value); clip = true; shape = RectShape(sheet(), radius()) }) {
-                Box(Modifier.fillMaxSize().livingBackground(song.coverArt, liveBackground.value && s.isOpen && p.isPlaying))
+                Box(Modifier.fillMaxSize().layerBackdrop(background).livingBackground(song.coverArt, liveBackground.value && s.isOpen && p.isPlaying))
             }
 
             // The content, cut to the sheet while it grows.
@@ -319,7 +330,7 @@ fun GlassPlayer(s: PlayerSheet, dock: DockState, p: PlayerState, behind: Backdro
                 clip = true; shape = RectShape(Rect(0f, 0f, w, q.height / e), radius() / e)
             }) {
                 val drag = Modifier.draggable(pull, Orientation.Vertical, onDragStopped = { s.letGo(it, h) })
-                Content(s, p, song, lyrics.data, lyrics.loading, at, drag)
+                Content(s, p, song, lyrics.data, lyrics.loading, at, drag, background)
                 Box(
                     Modifier.align(Alignment.TopCenter).then(drag).tap("Close the player", onClick = s::close).padding(start = 20.dp, top = if (wide) 8.dp else at.top + 3.dp, end = 20.dp, bottom = 10.dp)
                         .background(Color.White.copy(0.45f), Capsule).size(60.dp, 4.dp),
@@ -378,9 +389,12 @@ private fun Art(s: PlayerSheet, p: PlayerState, song: Song, at: Places, small: (
 }
 
 @Composable
-private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?, loading: Boolean, at: Places, drag: Modifier) {
+private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?, loading: Boolean, at: Places, drag: Modifier, behind: Backdrop) {
     val ctx = LocalContext.current
     var touch by remember { mutableIntStateOf(0) }
+    var hands by remember { mutableIntStateOf(0) }
+    val holding by remember { derivedStateOf { hands > 0 } }
+    val hold: (Boolean) -> Unit = { hands += if (it) 1 else -1 }
     var hidden by remember { mutableStateOf(false) }
     // Its sheet is not among the controls: those leave by themselves.
     var jam by remember { mutableStateOf(false) }
@@ -388,9 +402,9 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
     val goToArtist = rememberGoToArtist { s.close() }
     // With the lyrics up the controls leave by themselves, and a touch brings them back; never with a screen reader on.
     val reader = remember { ctx.getSystemService(AccessibilityManager::class.java) }
-    LaunchedEffect(s.panel, touch, p.isPlaying, song.id, lyrics?.synced, at.wide) {
+    LaunchedEffect(s.panel, touch, holding, p.isPlaying, song.id, lyrics?.synced, at.wide) {
         hidden = false
-        if (!at.wide && s.panel == Panel.Lyrics && p.isPlaying && lyrics?.synced == true && !reader.isTouchExplorationEnabled) { delay(5000); hidden = true }
+        if (!holding && !at.wide && s.panel == Panel.Lyrics && p.isPlaying && lyrics?.synced == true && !reader.isTouchExplorationEnabled) { delay(5000); hidden = true }
     }
     val out by animateFloatAsState(if (hidden || at.cramped && s.panel != null) 1f else 0f, swiftSpring(0.55f, 1f), label = "controls")
     // Out of sight they are removed: transparent, they would still take the lyrics' touches.
@@ -443,13 +457,14 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
                 if (here && !(at.tight && s.panel != null)) TitleButtons(p, song, large) // no room beside the small cover
             }
             Spacer(Modifier.height(if (at.short) 6.dp else 14.dp))
-            Seek(p, song, large) { touch++ }
-            Row(Modifier.fillMaxWidth().padding(top = if (at.short) 2.dp else 11.dp).padding(horizontal = if (at.tight) 0.dp else 12.dp).height(if (large) 116.dp else 88.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            key(song.id, p.index) { Seek(p, song, large, behind, drag, hold) { touch++ } }
+            val transport = if (at.short && at.volume) { if (large) 90.dp else 72.dp } else if (large) 116.dp else 88.dp
+            Row(Modifier.fillMaxWidth().padding(top = if (at.short) 2.dp else 11.dp).padding(horizontal = if (at.tight) 0.dp else 12.dp).height(transport), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Transport(GlassIcons.Previous, "Previous", if (large) 58.dp else 44.dp) { touch++; p.skip(false) }
                 Transport(if (p.isPlaying) GlassIcons.Pause else GlassIcons.Play, if (p.isPlaying) "Pause" else "Play", if (large) 76.dp else 54.dp, p.loading) { touch++; p.toggle() }
                 Transport(GlassIcons.Next, "Next", if (large) 58.dp else 44.dp) { touch++; p.skip(true) }
             }
-            if (!at.short) Volume(Modifier.padding(top = 26.dp)) { touch++ }
+            if (at.volume) Volume(Modifier.padding(top = if (at.short) 4.dp else 12.dp), behind, drag, hold) { touch++ }
             Row(Modifier.fillMaxWidth().padding(top = if (at.short) 6.dp else 10.dp).padding(horizontal = if (at.tight) 0.dp else 25.dp).height(50.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 val share = Modifier.weight(1f, fill = false)
                 Toggle(if (s.panel == Panel.Lyrics) GlassIcons.LyricsFill else GlassIcons.Lyrics, "Lyrics", s.panel == Panel.Lyrics, share) { s.show(Panel.Lyrics) }
@@ -505,95 +520,158 @@ private fun Toggle(i: ImageVector, name: String, on: Boolean, modifier: Modifier
     Box(modifier.size(44.dp).tap(name, mark = HeldDisc, onClick = onClick).semantics { selected = on }.drawBehind { drawCircle(Color.White.copy((0.9f * a).coerceIn(0f, 1f))) }, Alignment.Center) { Glyph(i, 23.dp, lerp(Color.White.copy(0.72f), Color.Black.copy(0.8f), a.coerceIn(0f, 1f))) }
 }
 
-/** iOS' bar: no thumb, it swells under the finger, and the drag is relative, so it doesn't jump to it. */
 @Composable
-private fun Bar(value: () -> Float, name: String, modifier: Modifier = Modifier, says: (Float) -> String, onDone: (Float) -> Unit = {}, onHold: (Boolean) -> Unit = {}, thick: Float = 7f, onChange: (Float) -> Unit) {
-    var held by remember { mutableStateOf(false) }
-    val g by animateFloatAsState(if (held) 1f else 0f, swiftSpring(0.32f, 0.72f), label = "thickness")
-    val v by rememberUpdatedState(value)
-    val change by rememberUpdatedState(onChange)
-    val done by rememberUpdatedState(onDone)
-    val hold by rememberUpdatedState(onHold)
+private fun PlayerSlider(
+    value: () -> Float, hand: MutableState<Float?>, name: String, behind: Backdrop, modifier: Modifier, says: (Float) -> String, enabled: Boolean = true,
+    thick: Dp = 5.dp, increments: Int = 0, hold: (Boolean) -> Unit, move: (Float) -> Unit = {}, commit: (Float) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val lens = remember { LensDrag(scope, 0f, 0f..1f, 1.48f, pressedScaleX = 1.18f, onRelease = {}, onMove = {}) }
+    val showLens by remember(hand, lens) { derivedStateOf { hand.value != null || lens.pressure > 0.001f } }
+    var lensAt by remember { mutableFloatStateOf(0f) }
+    val latestHold by rememberUpdatedState(hold)
+    val latestMove by rememberUpdatedState(move)
+    val latestCommit by rememberUpdatedState(commit)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Box(modifier.height(34.dp).semantics {
-        contentDescription = name; stateDescription = says(value()); progressBarRangeInfo = ProgressBarRangeInfo(value(), 0f..1f)
-        setProgress { change(it); done(it); true }
-    }.arrows({ (v() + it * 0.02f).coerceIn(0f, 1f).let { to -> change(to); done(to) } }).pointerInput(Unit) {
-        awaitEachGesture {
-            val d = awaitFirstDown(); d.consume()
-            val was = v(); var x = was; held = true; hold(true)
-            var moved = false
-            while (true) {
-                val e = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break
-                // The system took the touch away: as it was.
-                if (!e.pressed && e.isConsumed) { change(was); held = false; hold(false); return@awaitEachGesture }
-                if (!e.pressed) break
-                val dx = e.positionChange().x
-                if (dx != 0f) { moved = true; x = (x + (if (rtl) -dx else dx) / size.width).coerceIn(0f, 1f); change(x) }
-                e.consume()
+    val track = rememberLayerBackdrop()
+    fun shown() = hand.value ?: value()
+    BoxWithConstraints(modifier.fillMaxWidth().height(48.dp).semantics {
+        val at = shown()
+        contentDescription = name
+        stateDescription = says(at)
+        progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..1f, (increments - 1).coerceAtLeast(0))
+        if (enabled) setProgress { latestCommit(it.coerceIn(0f, 1f)); true } else disabled()
+    }.let {
+        val step = if (increments > 0) 1f / increments else 0.02f
+        if (enabled) it.arrows({ direction -> latestCommit((shown() + direction * step).coerceIn(0f, 1f)) })
+            .then(lens.scrub(rtl, { at ->
+                if (at != null) lensAt = at
+                val changed = (hand.value == null) != (at == null)
+                hand.value = at
+                if (changed) latestHold(at != null)
+            }, { latestMove(it) }, { latestCommit(it) }))
+        else it
+    }, AbsoluteAlignment.CenterLeft) {
+        val width = constraints.maxWidth
+        Box(Modifier.fillMaxSize().then(if (showLens) Modifier.layerBackdrop(track) else Modifier).drawBehind {
+            val high = (thick + 5.dp * lens.pressure).toPx()
+            val top = Offset(0f, (size.height - high) / 2)
+            val bar = Size(size.width, high)
+            val corners = CornerRadius(high / 2)
+            val filled = size.width * shown()
+            drawRoundRect(Color.White.copy(0.24f), top, bar, corners)
+            clipRect(left = if (rtl) size.width - filled else 0f, right = if (rtl) size.width else filled) {
+                drawRoundRect(Color.White.copy(mix(0.76f, 1f, lens.pressure)), top, bar, corners)
             }
-            // A tap goes there: with a mouse or a stiff finger there's nothing to drag.
-            if (!moved) { x = (d.position.x / size.width).coerceIn(0f, 1f).let { if (rtl) 1f - it else it }; change(x) }
-            held = false; hold(false); done(x)
+        })
+        if (showLens) Box(Modifier.graphicsLayer {
+            val at = lensAt
+            translationX = width * (if (rtl) 1f - at else at) - size.width / 2
+            alpha = ramp(0f, 0.12f, lens.pressure)
+        }.lensOf(rememberCombinedBackdrop(behind, track), lens, Color.Transparent, thickness = 11.dp, strength = 15.dp).size(44.dp, 28.dp))
+    }
+}
+
+internal fun seekFraction(position: Long, length: Long): Float =
+    if (length > 0L) (position.toDouble() / length).coerceIn(0.0, 1.0).toFloat() else 0f
+
+private fun seekPosition(fraction: Float, length: Long) = (fraction.toDouble() * length).roundToLong()
+
+// A poll can see a backward seek one tick after the target, but it must see the playhead move back first.
+internal fun seekReached(position: Long, from: Long, target: Long): Boolean =
+    position == target || if (target >= from) position > target else position < from && position - target <= 200L
+
+private class SeekTarget(val position: Long, val from: Long)
+
+@Composable
+private fun Seek(p: PlayerState, song: Song, large: Boolean, behind: Backdrop, drag: Modifier, hold: (Boolean) -> Unit, onTouch: () -> Unit) {
+    val pos = rememberPosition(p, 100)
+    val index = p.index
+    val mediaId = p.c.currentMediaItem?.mediaId
+    fun duration() = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).coerceAtLeast(0L)
+    var length by remember(song.duration) { mutableLongStateOf(duration()) }
+    DisposableEffect(p.c, song.duration) {
+        val watch = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.contains(Player.EVENT_TIMELINE_CHANGED)) length = duration()
+            }
         }
-    }.drawBehind {
-        val high = mix(thick, thick + 10f, g).dp.toPx()
-        val out = 5.dp.toPx() * g
-        val r = Rect(Offset(-out, (size.height - high) / 2), Size(size.width + 2 * out, high))
-        clipPath(Path().apply { addRoundRect(RoundRect(r, CornerRadius(high / 2))) }) {
-            drawRect(Color.White.copy(0.24f), r.topLeft, r.size)
-            val w = r.width * v().coerceIn(0f, 1f)
-            drawRect(Color.White.copy(mix(0.72f, 1f, g).coerceIn(0f, 1f)), Offset(if (rtl) r.right - w else r.left, r.top), r.size.copy(width = w))
-        }
-    })
+        p.c.addListener(watch)
+        onDispose { p.c.removeListener(watch) }
+    }
+    val hand = remember { mutableStateOf<Float?>(null) }
+    var pending by remember { mutableStateOf<SeekTarget?>(null) }
+    val target = pending
+    LaunchedEffect(target) {
+        if (target == null) return@LaunchedEffect
+        withTimeoutOrNull(1_500) { snapshotFlow { pos.value }.first { seekReached(it, target.from, target.position) } }
+        if (pending === target) pending = null
+    }
+    fun now() = seekFraction(pending?.position ?: pos.value, length)
+    Column {
+        PlayerSlider(
+            ::now, hand, "Position", behind, drag, { if (length > 0) "${formatTime(seekPosition(it, length))} of ${formatTime(length)}" else "Duration unavailable" },
+            enabled = length > 0L, thick = if (large) 7.dp else 5.dp, hold = hold,
+            commit = {
+                if (p.c.currentMediaItemIndex == index && p.c.currentMediaItem?.mediaId == mediaId && length > 0L) {
+                    val to = seekPosition(it, length)
+                    pending = SeekTarget(to, pos.value)
+                    p.c.seekTo(to)
+                    onTouch()
+                }
+            },
+        )
+        SeekTimes(length, large) { hand.value ?: now() }
+    }
 }
 
 @Composable
-private fun Seek(p: PlayerState, song: Song, large: Boolean, onTouch: () -> Unit) {
-    val pos = rememberPosition(p, 200)
-    var hand by remember { mutableFloatStateOf(-1f) }
-    val length = (p.c.duration.takeIf { it > 0 } ?: (song.duration * 1000L)).toFloat()
-    fun now() = if (hand >= 0f) hand else played(pos.value, length)
-    val g by animateFloatAsState(if (hand >= 0f) 1f else 0f, swiftSpring(0.3f), label = "time")
-    Column {
-        Bar(
-            ::now, "Position", Modifier.fillMaxWidth(), { "${formatTime((it * length).toLong())} of ${formatTime(length.toLong())}" },
-            onDone = { p.c.seekTo((it * length).toLong()); hand = -1f }, onHold = { onTouch(); hand = if (it) played(pos.value, length) else -1f }, thick = if (large) 12f else 7f, onChange = { onTouch(); hand = it },
-        )
-        // Only drawn again when the second changes.
-        val second by remember(length, pos) { derivedStateOf { (now() * length).toLong() / 1000 } }
-        Row(Modifier.fillMaxWidth().graphicsLayer { translationY = -4.dp.toPx() + g * 4.dp.toPx() }.clearAndSetSemantics {}, Arrangement.SpaceBetween) {
-            val style = glassText(if (large) 16f else 12f, 600, Color.White.copy(mix(0.75f, 0.95f, g).coerceIn(0f, 1f)))
-            Text(formatTime(second * 1000), style = style)
-            Text("-" + formatTime(length.toLong() - second * 1000), style = style)
-        }
-    }
+private fun SeekTimes(length: Long, large: Boolean, value: () -> Float) {
+    val text = rememberTextMeasurer()
+    val style = glassText(if (large) 16f else 12f, 600, Color.White.copy(0.82f))
+    val height = with(LocalDensity.current) { text.measure("0:00", style).size.height.toDp() }
+    val second by remember(length, value) { derivedStateOf { seekPosition(value(), length) / 1000 } }
+    Box(Modifier.fillMaxWidth().height(height).drawBehind {
+        val elapsed = text.measure(formatTime(second * 1000), style)
+        val remaining = text.measure("-" + formatTime(length - second * 1000), style)
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        drawText(elapsed, topLeft = Offset(if (rtl) size.width - elapsed.size.width else 0f, 0f))
+        drawText(remaining, topLeft = Offset(if (rtl) 0f else size.width - remaining.size.width, 0f))
+    })
 }
 
 /** The phone's own media volume. */
 @Composable
-private fun Volume(modifier: Modifier, onTouch: () -> Unit) {
+private fun Volume(modifier: Modifier, behind: Backdrop, drag: Modifier, hold: (Boolean) -> Unit, onTouch: () -> Unit) {
     val ctx = LocalContext.current
     val audio = remember { ctx.getSystemService(AudioManager::class.java) }
+    if (audio.isVolumeFixed) return Spacer(modifier.height(48.dp))
     val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     fun read() = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
     var level by remember { mutableFloatStateOf(read()) }
-    var held by remember { mutableStateOf(false) }
+    val hand = remember { mutableStateOf<Float?>(null) }
     DisposableEffect(Unit) {
         // Not in the SDK by name, but sent by every Android there is; without it the bar just wouldn't follow the buttons.
-        val follow = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { if (!held) level = read() } }
+        val follow = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { if (hand.value == null) level = read() } }
         ctx.registerReceiver(follow, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_NOT_EXPORTED)
         onDispose { ctx.unregisterReceiver(follow) }
     }
-    if (audio.isVolumeFixed) return Spacer(modifier.height(34.dp))
-    Row(modifier.fillMaxWidth().height(34.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    fun write(at: Float) {
+        val step = (at * max).roundToInt()
+        val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (step != before) {
+            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) } // refused in Do Not Disturb
+            level = read()
+        } else level = before / max.toFloat()
+    }
+    Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Glyph(GlassIcons.VolumeLow, 15.dp, Color.White.copy(0.6f))
-        Bar({ level }, "Volume", Modifier.weight(1f), { "${(it * 100).roundToInt()}%" }, onHold = { held = it }) {
-            onTouch()
-            level = it
-            val step = (it * max).roundToInt()
-            if (step != audio.getStreamVolume(AudioManager.STREAM_MUSIC)) runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) } // refused in Do Not Disturb
-        }
+        PlayerSlider(
+            { level }, hand, "Volume", behind, Modifier.weight(1f).then(drag), { "${(it * 100).roundToInt()}%" },
+            increments = max,
+            hold = { hold(it); if (!it) level = read() },
+            move = ::write, commit = { write(it); onTouch() },
+        )
         Glyph(GlassIcons.VolumeHigh, 18.dp, Color.White.copy(0.6f))
     }
 }
