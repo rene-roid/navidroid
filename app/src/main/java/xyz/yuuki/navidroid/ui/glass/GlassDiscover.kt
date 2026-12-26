@@ -183,7 +183,7 @@ private fun FigureCard(f: Figure, modifier: Modifier) = LocalPalette.current.let
     Column(modifier.clip(RoundedCornerShape(22.dp)).background(p.raised).semantics(mergeDescendants = true) {}.padding(16.dp), Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(f.icon, 17.dp, p.accent)
-            Text(f.name, style = glassText(15f, 600, p.accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(f.name, style = glassText(15f, 600, p.accent), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text(f.value, style = glassText(34f, 800, leading = 1.1f), autoSize = TextAutoSize.StepBased(17.sp, 34.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

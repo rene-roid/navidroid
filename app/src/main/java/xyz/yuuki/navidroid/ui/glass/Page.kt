@@ -68,6 +68,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -110,6 +111,7 @@ import xyz.yuuki.navidroid.ui.Likes
 import xyz.yuuki.navidroid.ui.LocalCompact
 import xyz.yuuki.navidroid.ui.LocalNav
 import xyz.yuuki.navidroid.ui.LocalPlayer
+import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.SaveButton
 import xyz.yuuki.navidroid.ui.Saves
 import xyz.yuuki.navidroid.ui.Selection
@@ -117,6 +119,7 @@ import xyz.yuuki.navidroid.ui.ServerMark
 import xyz.yuuki.navidroid.ui.SongMenuItems
 import xyz.yuuki.navidroid.ui.SwipeActions
 import xyz.yuuki.navidroid.ui.TileCover
+import xyz.yuuki.navidroid.ui.fadesAtTop
 import xyz.yuuki.navidroid.ui.rememberGoToArtist
 import xyz.yuuki.navidroid.ui.shareLink
 import xyz.yuuki.navidroid.ui.songsOf
@@ -139,6 +142,14 @@ val LocalPane = compositionLocalOf<Dp?> { null }
 @Composable
 fun pageWidth(): Dp = LocalPane.current ?: LocalConfiguration.current.screenWidthDp.dp
 
+/**
+ * A pane of Settings, where there's room for two: [open] is the category marked in the list's; [back] what the Back of a
+ * deeper page's does; [from], how far from the screen's side it starts.
+ */
+class Beside(val open: Route? = null, val back: (() -> Unit)? = null, val from: Dp = 0.dp)
+
+val LocalBeside = compositionLocalOf<Beside?> { null }
+
 /** A phone on its side: what's fixed at the top or the bottom would leave little of the page. */
 @Composable
 fun isShort() = LocalConfiguration.current.screenHeightDp < 480
@@ -149,7 +160,8 @@ val LocalSky = staticCompositionLocalOf<LayerBackdrop?> { null }
 @Composable
 fun Modifier.pageBackground(color: Color): Modifier {
     val sky = LocalSky.current
-    return if (sky != null && color == LocalPalette.current.bg) drawBehind { drawLayer(sky.graphicsLayer) } else background(color)
+    val from = LocalBeside.current?.from ?: 0.dp // one sky across both panes
+    return if (sky != null && color == LocalPalette.current.bg) drawBehind { translate(-from.toPx()) { drawLayer(sky.graphicsLayer) } } else background(color)
 }
 
 /** The padding from the page's sides: the usual margin, past the sidebar and the cutout. The library's column, with its negative edges, sits closer. */
@@ -169,8 +181,8 @@ internal fun under(state: LazyListState, density: Float, from: Float, to: Float,
 }
 
 /**
- * A page: large title that leaves with the content, veil under the bar, bounce at both ends. Where height [isShort],
- * the title is small, on the line of Back and the buttons, only the status bar is veiled and nothing takes the
+ * A page: large title that leaves with the content, veil under the bar, bounce at both ends. Where height [isShort], or in
+ * a pane, the title is small, on the line of Back and the buttons, only the status bar is veiled and nothing takes the
  * title's place in the bar. [title] null: no title of its own, nor in the bar. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
  */
 @Composable
@@ -186,14 +198,17 @@ fun GlassPage(
     val here = rememberLayerBackdrop()
     val bounce = remember { IosBounce() }
     val root = page.key.startsWith("0:")
-    val small = isShort()
+    val beside = LocalBeside.current
+    val small = isShort() || beside != null
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val h = LocalHapticFeedback.current
     val first = if (onRefresh != null) 1 else 0
-    // The title on the line of Back and the buttons, past Back, which a centred column starts well after.
-    val line: @Composable (String) -> Unit = { text ->
+    // The list beside Settings' pane: the bar's Back is on it, so its title's line stays and the rows go away under that.
+    val stays = beside?.open != null
+    // The title on the line of Back and the buttons, past Back: the bar's or the pane's, which a centred column starts well after.
+    val line: @Composable (String, Modifier) -> Unit = { text, modifier ->
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = edges.start + if (root) MARGIN else (72.dp - edges.spare).coerceAtLeast(MARGIN), end = edges.end + if (trailing != null) 158.dp else MARGIN),
+            modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = edges.start + if (root) MARGIN else (72.dp - edges.spare).coerceAtLeast(MARGIN), end = edges.end + if (trailing != null) 158.dp else MARGIN),
             Alignment.CenterStart,
         ) { Text(text, Modifier.semantics { heading() }, style = glassText(20f, 700), maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
@@ -210,18 +225,18 @@ fun GlassPage(
             snapshotFlow { bounce.offset.y > threshold }.collect { if (it) { if (haptics.value) h.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate); refresh() } }
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().then(if (stays) Modifier.pageBackground(color) else Modifier)) {
         LazyColumn(
-            Modifier.fillMaxSize().layerBackdrop(here).pageBackground(color), state,
-            PaddingValues(top = if (root || small && title != null) edges.top else edges.top + 52.dp, bottom = edges.bottom),
+            Modifier.fillMaxSize().then(if (stays) Modifier.padding(top = edges.top + 44.dp).fadesAtTop(state).layerBackdrop(here) else Modifier.layerBackdrop(here).pageBackground(color)), state,
+            PaddingValues(top = if (stays) 0.dp else if (root || small && title != null) edges.top else edges.top + 52.dp, bottom = edges.bottom),
             horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
         ) {
             if (onRefresh != null) item("refresh") {
                 val room by animateFloatAsState(if (refreshing) 1f else 0f, swiftSpring(0.4f), label = "refresh")
                 Box(Modifier.fillMaxWidth().height(44.dp * room), Alignment.Center) { if (room > 0.05f) Spinner(Modifier.alpha(room)) }
             }
-            if (title != null) item("title") {
-                if (small) line(title)
+            if (title != null && !stays) item("title") {
+                if (small) line(title, Modifier)
                 else Box(Modifier.fillMaxWidth().heightIn(min = if (root) 44.dp else 50.dp).inPage(end = if (root) 158.dp else MARGIN), Alignment.CenterStart) {
                     val style = glassText(34f, 800, leading = 1.1f)
                     // Beside the bar's buttons there's one line, and Home's greeting is a long title.
@@ -232,10 +247,12 @@ fun GlassPage(
             content()
         }
         val early = root || small
-        Box(
+        if (stays) line(title.orEmpty(), Modifier.padding(top = edges.top))
+        else Box(
             Modifier.fillMaxWidth().height(if (small) status + 14.dp else edges.top + 70.dp)
                 .softEdge(here, color, if (small) status else edges.top + 44.dp) { under(state, density, if (early) 2f else 30f, if (early) 26f else 54f, first) },
         )
+        beside?.back?.let { GlassButton(GlassIcons.Back, "Back", here, Modifier.padding(start = edges.start - edges.spare + 16.dp, top = edges.top), onClick = it) }
         over(here)
     }
 }

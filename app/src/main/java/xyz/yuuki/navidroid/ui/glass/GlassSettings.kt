@@ -19,7 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +89,12 @@ fun Modifier.rowRule(start: Dp = 16.dp): Modifier {
         val from = start.toPx(); val thick = 0.6.dp.toPx()
         drawRect(color, Offset(if (layoutDirection == LayoutDirection.Rtl) 0f else from, -thick), size.copy(width = size.width - from, height = thick))
     }
+}
+
+/** The category that's open beside the list: a rounded fill in the accent, just inside its card. */
+fun Modifier.marked(fill: Color) = drawBehind {
+    val i = 4.dp.toPx()
+    drawRoundRect(fill, Offset(i, i), Size(size.width - 2 * i, size.height - 2 * i), CornerRadius((ROUND - 4.dp).toPx()))
 }
 
 // ---- what only this style lets you choose -----------------------------------------------------

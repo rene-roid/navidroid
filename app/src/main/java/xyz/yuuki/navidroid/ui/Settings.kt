@@ -104,6 +104,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.semantics.heading
+import xyz.yuuki.navidroid.ui.glass.LocalBeside
 import xyz.yuuki.navidroid.ui.glass.LocalFront
 import xyz.yuuki.navidroid.ui.glass.readable
 import xyz.yuuki.navidroid.ui.glass.glassText
@@ -238,6 +239,7 @@ import xyz.yuuki.navidroid.ui.glass.glassDefault
 import xyz.yuuki.navidroid.ui.glass.glassSupported
 import xyz.yuuki.navidroid.ui.glass.grid
 import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.marked
 import xyz.yuuki.navidroid.ui.glass.resetGlass
 import xyz.yuuki.navidroid.ui.glass.rowRule
 
@@ -633,8 +635,11 @@ internal fun SettingRow(
 internal fun NavRow(title: String, subtitle: String?, icon: ImageVector? = null, tint: Color = Accent, onClick: () -> Unit) =
     SettingRow(title, subtitle, onClick, icon, tint, subtitleLines = 2) { Chevron() }
 
+/** Not in the list beside an open category, as on an iPad. */
 @Composable
-private fun Chevron() = Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, if (isGlass) Modifier.size(14.dp) else Modifier, tint = Faint)
+private fun Chevron() {
+    if (LocalBeside.current?.open == null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, if (isGlass) Modifier.size(14.dp) else Modifier, tint = Faint)
+}
 
 @Composable
 internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, icon: ImageVector? = null, tint: Color = Accent, onChange: (Boolean) -> Unit) =
@@ -907,23 +912,30 @@ private fun AccountCard(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     @Composable
     fun light() = Box(Modifier.size(8.dp).clip(CircleShape).background(if (ms != null) Green else if (known) Danger else Faint))
     fun photo() = pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    // At the head of the list beside its categories it's kept short, so that they show: the server is one of them.
+    val inList = LocalBeside.current?.open != null
     if (isGlass) Section {
         Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Box(Modifier.clearAndSetSemantics { contentDescription = "Change your photo"; role = Role.Button; onClick { photo(); true } }) {
-                CompositionLocalProvider(LocalContentColor provides Color.White, LocalTextStyle provides MaterialTheme.typography.headlineMedium) { Avatar(64.dp, ::photo) }
+                CompositionLocalProvider(LocalContentColor provides Color.White, LocalTextStyle provides MaterialTheme.typography.headlineMedium) { Avatar(if (inList) 48.dp else 64.dp, ::photo) }
             }
             Column(Modifier.weight(1f)) {
                 Text(displayName(), style = MaterialTheme.typography.headlineSmall)
                 Text("${App.it.prefs.username} on $where", style = MaterialTheme.typography.bodyMedium, color = Sub)
             }
         }
-        SettingRow("Server", onClick = { nav.category(Route.Server) }) {
-            light()
-            Text(status, Modifier.padding(horizontal = 8.dp).widthIn(max = 180.dp), color = Sub, style = MaterialTheme.typography.bodyMedium)
-            Chevron()
+        if (inList) FlowRow(Modifier.fillMaxWidth().rowRule().padding(horizontal = 4.dp), Arrangement.SpaceBetween) {
+            TextButton({ switching = true }) { Text("Switch account") }
+            TextButton({ confirm = true }) { Text("Log out", color = Danger) }
+        } else {
+            SettingRow("Server", onClick = { nav.category(Route.Server) }) {
+                light()
+                Text(status, Modifier.padding(horizontal = 8.dp).widthIn(max = 180.dp), color = Sub, style = MaterialTheme.typography.bodyMedium)
+                Chevron()
+            }
+            SettingRow("Switch account", onClick = { switching = true }) { Chevron() }
+            SettingRow("Log out", onClick = { confirm = true }, color = Danger)
         }
-        SettingRow("Switch account", onClick = { switching = true }) { Chevron() }
-        SettingRow("Log out", onClick = { confirm = true }, color = Danger)
     } else Column(
         SettingsWidth.padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp))
             .background(Brush.linearGradient(listOf(Accent.copy(alpha = .3f), Ink.copy(alpha = .06f)))).padding(16.dp),
@@ -1011,12 +1023,21 @@ private fun AccountsSheet(onDismiss: () -> Unit, onAdd: () -> Unit) {
 @Composable
 fun SettingsScreen(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val nav = LocalNav.current
+    val open = LocalBeside.current?.open // beside its open category, the list is names alone
     SettingsPage("Settings") {
         item { AccountCard(onLogout, onAddAccount) }
         items(categories) { group ->
             Section {
                 LocalFront.current // Liquid Glass keeps this page under the one a row opens: back in front, it says what changed there
-                group.forEach { c -> NavRow(c.title, c.summary(), c.icon, c.tint ?: Sub) { nav.category(c.route) } }
+                group.forEach { c ->
+                    if (open == null) NavRow(c.title, c.summary(), c.icon, c.tint ?: Sub) { nav.category(c.route) }
+                    else {
+                        val on = c.route == open
+                        Box(if (on) Modifier.marked(Accent) else Modifier) {
+                            SettingRow(c.title, onClick = { nav.category(c.route) }, icon = c.icon, tint = c.tint ?: Sub, color = if (on) OnAccent else Color.Unspecified, role = Role.Tab, on = on, ruled = false)
+                        }
+                    }
+                }
             }
         }
     }
