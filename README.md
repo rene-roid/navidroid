@@ -114,12 +114,13 @@ radio, put widgets on your home screen, or share a link and let friends pick the
 
 ## Features
 
-- 🏠 **Home & Library**: home, playlists, albums, artists, search and library, with the NaviBeat and Explo mixes sorted into the same sections as the web UI ("Made For you", "Your top mixes", ...)
+- 🏠 **Home & Library**: home, playlists, albums, artists, search and library, with the NaviBeat and Explo mixes sorted into the same sections as the web UI ("Made For you", "Your top mixes", ...). In Liquid Glass it opens with other big cards and shelves each time
 - 🗂 **Library Filters**: Spotify-style chips you can combine, with an X to clear them and Saved and Downloaded always first. Playlists, radios, mixes, albums and artists each have their own sub-filters, radios stay apart from your playlists, and you can sort, switch to a grid or hide mixes and radios
 - 📻 **Song Radio & Autoplay**: tap a song and it starts at once, with similar songs queued behind it. When a queue runs out it keeps going the same way, or with downloaded songs when you're offline, and songs you haven't played come first
 - 🔎 **Discovery**: shelves of albums you haven't played, ones like what you just heard, "released 20 years ago" and "jump back in"; "Fans also like" on artist pages; decades and genre radios; radios of the artists you play and playlists to explore in Search; recent searches and a shuffle of your whole library
 - 👥 **Jams**: start a Jam from the player and share the link. Friends open it in a browser, or in the app, to add songs and vote to skip. You choose whether they can add, how many songs each can have waiting, how many votes skip, and whether their songs play in turns or at the end. It works on your Wi-Fi and over Tailscale
-- 🎧 **Listening Now**: see who else is playing from your server, and on which app
+- 🎧 **Listening Now**: an icon on Home when someone else, or you on another app, is playing from your server
+- 🔊 **Audio Output**: in Liquid Glass on Android 14 and newer, pick the speaker or headphones and set the volume from the player
 - 🧩 **Widgets & Shortcuts**: a resizable now-playing widget and a playlist widget, both customizable and working with the app closed; long-press the icon for Liked Songs, a shuffle of your library and Search
 - 🗓 **Queue Controls**: drag songs to reorder them, see what already played, set a sleep timer that fades out, change the speed, and shuffle without the same artist twice in a row
 - 🚗 **Android Auto & Notification**: browse Liked Songs, playlists, mixes and downloads from the car, and like the current song from the notification
