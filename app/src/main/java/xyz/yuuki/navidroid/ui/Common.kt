@@ -645,11 +645,11 @@ private fun rememberStandIn(id: String?, size: Int): StandIn? {
 @Composable
 fun Cover(
     id: String?, size: Int, modifier: Modifier = Modifier, shape: Shape = coverShape(4.dp, size <= 120), alpha: Float = 1f, colorFilter: ColorFilter? = null,
-    onError: (() -> Unit)? = null,
+    onError: (() -> Unit)? = null, haze: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val req = remember(id, size) { id?.let { coverRequest(ctx, it, size).build() } }
-    val standIn = rememberStandIn(id, size)
+    val standIn = if (haze) rememberStandIn(id, size) else null
     AsyncImage(
         model = req, contentDescription = null, contentScale = ContentScale.Crop, alpha = alpha, colorFilter = colorFilter,
         onSuccess = standIn?.let { { _ -> it.there = true } }, onError = onError?.let { { _ -> it() } },

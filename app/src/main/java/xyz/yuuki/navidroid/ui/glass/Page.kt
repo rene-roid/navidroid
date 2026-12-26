@@ -185,13 +185,14 @@ internal fun under(state: LazyListState, density: Float, from: Float, to: Float,
  * A page: large title that leaves with the content, veil under the bar, bounce at both ends. Where height [isShort], or in
  * a pane, the title is small, on the line of Back and the buttons, only the status bar is veiled and nothing takes the
  * title's place in the bar. [title] null: no title of its own, nor in the bar; [own]: [content] has it, and it's under the bar
- * once scrolled so many dp. [room]: what [trailing] takes from its line. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
+ * once scrolled so many dp. [room]: what [trailing] takes from its line. [bleed]: it begins at the
+ * top of the screen, under the bar, whose veil waits for [own]. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
  */
 @Composable
 fun GlassPage(
     title: String?, state: LazyListState = rememberLazyListState(), refreshing: Boolean = false, onRefresh: (() -> Unit)? = null,
     trailing: (@Composable (Backdrop) -> Unit)? = null, over: @Composable BoxScope.(Backdrop) -> Unit = {}, horizontalAlignment: Alignment.Horizontal = Alignment.Start, own: Float? = null,
-    bottomExtra: Dp = 0.dp, room: Dp = 158.dp, content: LazyListScope.() -> Unit,
+    bottomExtra: Dp = 0.dp, room: Dp = 158.dp, bleed: Boolean = false, content: LazyListScope.() -> Unit,
 ) {
     val edges = LocalEdges.current
     val page = LocalPage.current
@@ -216,6 +217,7 @@ fun GlassPage(
         page.title = title.orEmpty()
         page.under = { if (title == null || small) 0f else under(state, density, own ?: 24f, (own ?: 24f) + 16f, first) }
         page.trailing = trailing
+        page.pull = { bounce.offset.y }
         page.toTop = { state.animateScrollToItem(0) }
     }
     if (onRefresh != null) {
@@ -228,7 +230,7 @@ fun GlassPage(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().layerBackdrop(here).pageBackground(color), state,
-            PaddingValues(top = if (root || small && title != null && own == null) edges.top else edges.top + 52.dp, bottom = edges.bottom + bottomExtra),
+            PaddingValues(top = if (bleed) 0.dp else if (root || small && title != null && own == null) edges.top else edges.top + 52.dp, bottom = edges.bottom + bottomExtra),
             horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
         ) {
             if (onRefresh != null) item("refresh") {
@@ -249,7 +251,7 @@ fun GlassPage(
         val early = root || small
         Box(
             Modifier.fillMaxWidth().height(if (small) status + 14.dp else edges.top + 70.dp)
-                .softEdge(here, color, if (small) status else edges.top + 44.dp) { under(state, density, if (early) 2f else 30f, if (early) 26f else 54f, first) },
+                .softEdge(here, color, if (small) status else edges.top + 44.dp) { if (bleed && own != null) under(state, density, own - 60f, own - 10f, first) else under(state, density, if (early) 2f else 30f, if (early) 26f else 54f, first) },
         )
         beside?.back?.let { GlassButton(GlassIcons.Back, "Back", here, Modifier.padding(start = edges.start - edges.spare + 16.dp, top = edges.top), onClick = it) }
         over(here)

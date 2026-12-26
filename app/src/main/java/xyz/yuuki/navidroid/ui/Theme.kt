@@ -171,21 +171,29 @@ fun WithPalette(p: Palette, content: @Composable () -> Unit) {
 @Composable
 private fun SystemBars(activity: Activity, dark: Boolean) {
     val light = dark || lightBars > 0
+    val top = light || lightStatus > 0
     // enableEdgeToEdge puts its own back on every change of configuration, such as turning the phone.
-    DisposableEffect(light, LocalConfiguration.current) {
+    DisposableEffect(light, top, LocalConfiguration.current) {
         val c = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-        c.isAppearanceLightStatusBars = !light
+        c.isAppearanceLightStatusBars = !top
         c.isAppearanceLightNavigationBars = !light
         onDispose { c.isAppearanceLightStatusBars = false; c.isAppearanceLightNavigationBars = false }
     }
 }
 
 private var lightBars by mutableIntStateOf(0)
+private var lightStatus by mutableIntStateOf(0)
 
 /** While [on], white system bar icons in light mode too: the player is under them. */
 @Composable
 fun LightBars(on: Boolean = true) {
     if (on) DisposableEffect(Unit) { lightBars++; onDispose { lightBars-- } }
+}
+
+/** The same for the ones at the top alone: a page's picture is under them. */
+@Composable
+fun LightStatus(on: Boolean) {
+    if (on) DisposableEffect(Unit) { lightStatus++; onDispose { lightStatus-- } }
 }
 
 fun formatTime(ms: Long): String {

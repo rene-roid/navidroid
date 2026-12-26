@@ -1,5 +1,21 @@
 package xyz.yuuki.navidroid.ui.glass
 
+import xyz.yuuki.navidroid.ui.rememberCoverColor
+import xyz.yuuki.navidroid.ui.hazeRequest
+import xyz.yuuki.navidroid.ui.coverSize
+import xyz.yuuki.navidroid.ui.Stage
+import xyz.yuuki.navidroid.ui.PlaylistFront
+import xyz.yuuki.navidroid.ui.LightStatus
+import xyz.yuuki.navidroid.ui.ArtistHeader
+import xyz.yuuki.navidroid.ui.AlbumHeader
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -92,8 +108,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
-import coil3.imageLoader
-import coil3.memory.MemoryCache
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -135,7 +149,6 @@ import xyz.yuuki.navidroid.ui.cachedUi
 import xyz.yuuki.navidroid.ui.collabs
 import xyz.yuuki.navidroid.ui.count
 import xyz.yuuki.navidroid.ui.coverPalette
-import xyz.yuuki.navidroid.ui.coverRequest
 import xyz.yuuki.navidroid.ui.fadesAtTop
 import xyz.yuuki.navidroid.ui.formatLength
 import xyz.yuuki.navidroid.ui.genreHand
@@ -156,11 +169,12 @@ internal fun discStarts(songs: List<Song>): List<Int> =
 // ---- pages about one thing --------------------------------------------------------------------
 
 /**
- * How a page's head is drawn: its cover [side] wide, over the words or [beside] them, and in a [pane] with what's in the bar elsewhere.
+ * How a page's head is drawn: its cover [side] wide on a card over the words, in a [pane] with what's in the bar elsewhere;
+ * or on a [stage] so tall across the top of the page, with the cover [low] under its middle.
  * [tall]: on a phone on its side all of it is small, and the cover gives way for the buttons to be seen in this height.
  */
 @Immutable
-private class HeadShape(val side: Dp, val beside: Boolean = false, val pane: Boolean = false, val tall: Dp? = null) { val small get() = tall != null }
+private class HeadShape(val side: Dp, val pane: Boolean = false, val tall: Dp? = null, val stage: Dp? = null, val low: Dp = 0.dp) { val small get() = tall != null }
 
 /**
  * A page about one thing: its [head] and then [content], or side by side where it's wider than tall, with nothing across
@@ -179,10 +193,17 @@ private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean)
         onDispose {}
     }
     if (head == null || !panes) {
-        val beside = room >= 500.dp
-        val side = if (beside) minOf(room * 0.36f, 260.dp) else minOf(room * 0.64f, height * 0.34f).coerceAtLeast(120.dp)
-        return GlassPage(title, list, trailing = bar?.let { { behind -> it(behind, false) } }, own = if (beside) side.value * 0.6f else side.value + 34f) {
-            if (head != null) item("head") { head(HeadShape(side, beside)) }
+        // The cover goes between the bar and where the picture behind it is nearly gone.
+        val under = e.top + 54.dp
+        val stage = minOf(pageWidth(), height * 0.46f).coerceAtLeast(under + 126.dp)
+        val clear = stage - under - 30.dp
+        val side = minOf(room * 0.58f, clear, 340.dp)
+        val own = (stage - e.top - 24.dp).value
+        val density = LocalDensity.current.density
+        val over by remember(own) { derivedStateOf { under(list, density, own - 50f, own - 20f) < 0.5f } }
+        LightStatus(head != null && over && LocalFront.current)
+        return GlassPage(title, list, trailing = bar?.let { { behind -> it(behind, false) } }, own = own.takeIf { head != null }, bleed = head != null) {
+            if (head != null) item("head") { head(HeadShape(side, stage = stage, low = under + clear / 2 - stage / 2)) }
             content()
         }
     }
@@ -219,9 +240,9 @@ private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean)
 
 /** A line of text, or its place while it isn't known: as tall as it, and drawn as far as [late] says. */
 @Composable
-private fun Line(text: String?, style: TextStyle, late: State<Float>, centred: Boolean, modifier: Modifier = Modifier, width: Dp = 120.dp, lines: Int = 1, on: Modifier = Modifier) = AnimatedContent(
-    text, modifier, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) using null }, contentAlignment = if (centred) Alignment.TopCenter else Alignment.TopStart, label = "line",
-) { t -> if (t == null) Slot(style, late, Modifier.width(width)) else Text(t, on, style = style, textAlign = if (centred) TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis) }
+private fun Line(text: String?, style: TextStyle, late: State<Float>, modifier: Modifier = Modifier, width: Dp = 120.dp, lines: Int = 1, on: Modifier = Modifier) = AnimatedContent(
+    text, modifier, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) using null }, contentAlignment = Alignment.TopCenter, label = "line",
+) { t -> if (t == null) Slot(style, late, Modifier.width(width)) else Text(t, on, style = style, textAlign = TextAlign.Center, maxLines = lines, overflow = TextOverflow.Ellipsis) }
 
 @Composable
 private fun Slot(style: TextStyle, late: State<Float>, modifier: Modifier) = LocalPalette.current.fill.let { fill ->
@@ -240,32 +261,31 @@ private class Words(val title: String?, val by: String?, val facts: String?, val
 
 /** Cover, title, who made it, facts, buttons and a longer note. Its height doesn't change as what's missing comes. [buttons] null: a place for them; [failed]: not even that. */
 @Composable
-private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boolean, onBy: (() -> Unit)? = null, artist: Boolean = false, cover: @Composable (Modifier) -> Unit, buttons: (@Composable RowScope.() -> Unit)?) {
+private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boolean, onBy: (() -> Unit)? = null, artist: Boolean = false, cover: @Composable (Modifier, Stage?) -> Unit, buttons: (@Composable RowScope.() -> Unit)?) {
     val p = LocalPalette.current
-    val centred = !shape.beside
     val small = shape.small
     val card = if (artist) CircleShape else RoundedCornerShape(if (small) 10.dp else 14.dp)
     @Composable
     fun art() = Box(
         (if (small) Modifier.aspectRatio(1f) else Modifier.size(shape.side)).shadow(if (small) 14.dp else 26.dp, card, ambientColor = Color.Black.copy(0.5f), spotColor = Color.Black.copy(0.6f)).clip(card).background(p.raised).border(0.6.dp, p.line, card),
-    ) { cover(Modifier.fillMaxSize()) }
+    ) { cover(Modifier.fillMaxSize(), null) }
     @Composable
     fun words() {
         Line(
             words.title, (if (artist) glassText(if (small) 24f else 32f, 800, leading = 1.12f) else glassText(if (small) 20f else 24f, 700, leading = 1.2f)).copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading),
-            late, centred, width = shape.side * 0.8f, lines = 3, on = Modifier.semantics { heading() },
+            late, width = shape.side * 0.8f, lines = 3, on = Modifier.semantics { heading() },
         )
         if (words.by != "") Line(
-            words.by, glassText(if (small) 16f else 19f, 500, remember(p) { readable(p.accent, p.dark, 4.5f) }), late, centred, Modifier.padding(top = 2.dp), lines = 2,
+            words.by, glassText(if (small) 16f else 19f, 500, remember(p) { readable(p.accent, p.dark, 4.5f) }), late, Modifier.padding(top = 2.dp), lines = 2,
             on = if (onBy != null) Modifier.tap("Go to ${words.by}", onClick = onBy) else Modifier,
         )
-        Line(words.facts, glassText(if (small) 12.5f else 13f, 500, p.text2), late, centred, Modifier.padding(top = 4.dp), 150.dp, 2)
+        Line(words.facts, glassText(if (small) 12.5f else 13f, 500, p.text2), late, Modifier.padding(top = 4.dp), 150.dp, 2)
     }
     @Composable
     fun acts(modifier: Modifier) {
         val side = if (small) 44.dp else 48.dp
         if (failed) return
-        AnimatedContent(buttons != null, modifier, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) using null }, contentAlignment = if (centred) Alignment.TopCenter else Alignment.TopStart, label = "buttons") { there ->
+        AnimatedContent(buttons != null, modifier, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) using null }, contentAlignment = Alignment.TopCenter, label = "buttons") { there ->
             CompositionLocalProvider(LocalSide provides side) {
                 Row(Modifier.heightIn(min = side), Arrangement.spacedBy(if (shape.pane) 12.dp else 14.dp), Alignment.CenterVertically) {
                     if (there) buttons?.invoke(this)
@@ -275,8 +295,12 @@ private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boo
         }
     }
     @Composable
-    fun note(lines: Int) { if (words.note != null) Text(words.note, Modifier.fillMaxWidth().padding(top = 14.dp), p.text2, textAlign = if (centred) TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis, style = glassText(if (small) 13f else 14.5f, leading = 1.35f)) }
-    if (centred) Column(Modifier.fillMaxWidth().inPage(if (shape.pane) 16.dp else MARGIN, if (shape.pane) 16.dp else MARGIN).padding(top = if (small) 0.dp else 8.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    fun note(lines: Int) { if (words.note != null) Text(words.note, Modifier.fillMaxWidth().padding(top = 14.dp), p.text2, textAlign = TextAlign.Center, maxLines = lines, overflow = TextOverflow.Ellipsis, style = glassText(if (small) 13f else 14.5f, leading = 1.35f)) }
+    if (shape.stage != null) return Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().height(shape.stage)) { cover(Modifier.fillMaxSize(), Stage(Modifier.fadesIntoPage(), shape.side, shape.low)) }
+        Column(Modifier.inPage().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) { words(); acts(Modifier.padding(top = 18.dp)); note(3) }
+    }
+    Column(Modifier.fillMaxWidth().inPage(if (shape.pane) 16.dp else MARGIN, if (shape.pane) 16.dp else MARGIN).padding(top = if (small) 0.dp else 8.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Layout({
             art()
             Column(Modifier.padding(top = if (small) 10.dp else 20.dp), horizontalAlignment = Alignment.CenterHorizontally) { words(); acts(Modifier.padding(top = if (small) 12.dp else 18.dp)) }
@@ -287,13 +311,22 @@ private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boo
             layout(c.maxWidth, side + under.height) { cover.place((c.maxWidth - side) / 2, 0); under.place((c.maxWidth - under.width) / 2, side) }
         }
         note(3)
-    } else Row(Modifier.fillMaxWidth().inPage().padding(top = 12.dp, bottom = 24.dp), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
-        art()
-        Column(Modifier.weight(1f)) {
-            words()
-            acts(Modifier.padding(top = 18.dp))
-            note(3)
-        }
+    }
+}
+
+/** What fills the top of a page and is gone by its own bottom. It grows as the page is pulled down, for its top to stay at the screen's. */
+@Composable
+private fun Modifier.fadesIntoPage(): Modifier {
+    val page = LocalPage.current
+    return graphicsLayer {
+        val e = 1f + page.pull().coerceAtLeast(0f) / size.height
+        scaleX = e; scaleY = e; transformOrigin = TransformOrigin(0.5f, 1f)
+        compositingStrategy = CompositingStrategy.Offscreen
+    }.drawWithContent {
+        drawContent()
+        // For the clock and the icons, which are white over any cover.
+        drawRect(Brush.verticalGradient(listOf(Color.Black.copy(0.32f), Color.Transparent), endY = 110.dp.toPx()))
+        drawRect(Brush.verticalGradient(0.42f to Color.Black, 0.58f to Color.Black.copy(0.84f), 0.74f to Color.Black.copy(0.46f), 0.88f to Color.Black.copy(0.13f), 1f to Color.Transparent), blendMode = BlendMode.DstIn)
     }
 }
 
@@ -335,25 +368,43 @@ private fun PinButton(pin: Pinned, modifier: Modifier) {
 @Composable
 private fun PinRound(pin: Pinned) = PinButton(pin, Modifier.size(LocalSide.current).clip(CircleShape).background(LocalPalette.current.fill))
 
-/** A cover at full size. Until it's here, the small one it was opened from stands in, or the one there was before. */
+/** A collection's page from the top of the screen: what moves behind goes from side to side and fades into the page, and its cover stands out in front. */
 @Composable
-private fun BigCover(id: String?, modifier: Modifier) {
-    val ctx = LocalContext.current
-    val before = remember { arrayOfNulls<String>(1) }
-    val request = remember(id) {
-        val known = ctx.imageLoader.memoryCache
-        val small = listOfNotNull(id, before[0]).flatMap { listOf("$it@1000", "$it@300", "$it@120") }.firstOrNull { known?.get(MemoryCache.Key(it)) != null }
-        before[0] = id
-        id?.let { coverRequest(ctx, it, 1000).placeholderMemoryCacheKey(small).build() }
+private fun CollectionStage(c: Collection, playing: Boolean, modifier: Modifier, stage: Stage) = Box(modifier) {
+    val covers = remember(c) { albumCovers(c.songs) }
+    val front = Modifier.align(Alignment.Center).offset(y = stage.low)
+    when {
+        c.mix != null -> MixFlow(c.mix, c.coverArt, covers, Modifier.fillMaxSize(), Stage(stage.back, stage.side * 0.86f, stage.low - 8.dp)) // room for its reflection
+        c.kind == Kind.Genre || c.kind == Kind.Decade -> GenreHeader(c.title, remember(c) { genreHand(c) }, Modifier.fillMaxSize(), stage)
+        c.kind == Kind.Album -> {
+            Haze(c.coverArt, Modifier.fillMaxSize().then(stage.back))
+            AlbumHeader(c.coverArt, playing && inSight(), minOf(stage.side, (pageWidth() - 48.dp) / 1.4f), front)
+        }
+        else -> {
+            val liked = c.kind == Kind.Liked
+            Box(Modifier.fillMaxSize().then(stage.back)) {
+                if (liked) Box(Modifier.fillMaxSize().background(Color(0xFF6A50C8))) else Haze(c.coverArt, Modifier.fillMaxSize())
+                AnimatedVisibility(covers.isNotEmpty(), Modifier.fillMaxSize(), enter = fadeIn(tween(700)), exit = fadeOut()) { PlaylistWall(covers, Modifier.fillMaxSize()) }
+                Box(Modifier.fillMaxSize().background(if (liked) Color(0x805038A0) else Color.Black.copy(0.2f)))
+            }
+            if (liked) LikedCover(front.size(stage.side).shadow(24.dp, RoundedCornerShape(10.dp)))
+            else if (c.coverArt != null) PlaylistFront(c.coverArt, front.size(stage.side), coverSize(stage.side))
+        }
     }
-    AsyncImage(request, null, modifier, contentScale = ContentScale.Crop)
+}
+
+/** A cover blown up until only its colours are left. */
+@Composable
+private fun Haze(id: String?, modifier: Modifier) {
+    val ctx = LocalContext.current
+    AsyncImage(remember(id) { id?.let { hazeRequest(ctx, it) } }, null, modifier.background(rememberCoverColor(id)), contentScale = ContentScale.Crop)
 }
 
 /** A collection's cover, or something livelier once its songs are [there] where there's none or it says little. */
 @Composable
 private fun CollectionArt(c: Collection, there: Boolean, modifier: Modifier) {
     val lively = c.mix != null || c.kind == Kind.Genre || c.kind == Kind.Decade || c.kind == Kind.Liked || c.coverArt == null
-    if (!lively) return BigCover(c.coverArt, modifier)
+    if (!lively) return Cover(c.coverArt, 1000, modifier, RectangleShape)
     Crossfade(there, animationSpec = tween(350), label = "art") { on ->
         val covers = remember(c) { albumCovers(c.songs) }
         when {
@@ -441,7 +492,7 @@ fun GlassCollection(kind: Kind, id: String) {
                     // An artist's mix always has one.
                     if (shown == null && what == "Made For You") "" else shown?.displayDescription,
                 ), late, error != null, onBy = c?.artistId?.let { { nav.open(Tile(Kind.Artist, it, c.by.orEmpty(), "Artist", null)) } },
-                cover = { m -> if (shown != null) CollectionArt(shown, c != null, m) },
+                cover = { m, stage -> if (shown != null) { if (stage != null) CollectionStage(shown, playing, m, stage) else CollectionArt(shown, c != null, m) } },
                 buttons = c?.let {
                     {
                         if (c.songs.isNotEmpty()) PlayButtons(playing, { player?.play(c.songs, shuffled = true, from = c.title) }) { if (playing) player.toggle() else player?.play(c.songs, from = c.title) }
@@ -643,7 +694,11 @@ fun GlassArtist(id: String) {
                 shape, Words(title, "", if (a == null) hint?.subtitle else a.albums.partition { it.single }.let { (singles, albums) -> listOfNotNull(count(albums.size, "album"), count(singles.size, "single")).joinToString(" · ") }),
                 late, error != null, artist = true,
                 // Without a photo, their most played album.
-                cover = { m -> BigCover(if (real == null) hint?.coverArt else if (real) photo else a?.image, m) },
+                cover = { m, stage ->
+                    val face = if (real == null) hint?.coverArt else if (real) photo else a?.image
+                    if (stage == null) Cover(face, 1000, m, CircleShape)
+                    else ArtistHeader(face, a?.image, remember(a) { (a?.albums.orEmpty() + a?.appearsOn.orEmpty()).mapNotNull { it.coverArt } }, rememberCoverColor(face), m, stage)
+                },
                 buttons = a?.let {
                     {
                         val playing = player?.isPlaying == true && player.from == title

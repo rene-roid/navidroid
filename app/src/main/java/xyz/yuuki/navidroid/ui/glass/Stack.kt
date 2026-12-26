@@ -78,6 +78,9 @@ class Page(val key: String, val route: Route) {
     /** The page draws the whole bar itself, as Search does with its field. */
     var ownBar by mutableStateOf(false)
 
+    /** How far down it's being pulled past its top, in pixels. */
+    var pull: () -> Float by mutableStateOf({ 0f })
+
     /** What a tap on the active tab does at the root. */
     var toTop: suspend () -> Unit = {}
 }
