@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -71,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
@@ -285,7 +287,7 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
             val focus = LocalFocusManager.current
             LaunchedEffect(addingAccount) { if (addingAccount) focus.clearFocus() }
             // Covered by the login, it's not for TalkBack nor for a keyboard either.
-            Box((if (addingAccount) Modifier.clearAndSetSemantics {} else Modifier).placedWhile { !addingAccount }) { GlassShell(nowPlaying, { nowPlaying = it }, page) }
+            Box((if (addingAccount) Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup() else Modifier).placedWhile { !addingAccount }) { GlassShell(nowPlaying, { nowPlaying = it }, page) }
             if (addingAccount) Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { LoginScreen({ addingAccount = false }) {} }
         }
         // Liquid Glass can have Downloads for a tab; here it's a page over Home.
