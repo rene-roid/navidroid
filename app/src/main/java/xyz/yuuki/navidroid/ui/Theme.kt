@@ -130,7 +130,7 @@ fun NavidroidTheme(content: @Composable () -> Unit) {
     }
 }
 
-/** [p]'s colours for everything in [content]: the glass over a coloured page is dark even in light mode. */
+/** [p]'s colours for everything in [content]: the player's glass is dark even in light mode. */
 @Composable
 fun WithPalette(p: Palette, content: @Composable () -> Unit) {
     val glass = isGlass
@@ -182,7 +182,7 @@ private fun SystemBars(activity: Activity, dark: Boolean) {
 
 private var lightBars by mutableIntStateOf(0)
 
-/** While [on], white system bar icons in light mode too: a coloured page or the player is under them. */
+/** While [on], white system bar icons in light mode too: the player is under them. */
 @Composable
 fun LightBars(on: Boolean = true) {
     if (on) DisposableEffect(Unit) { lightBars++; onDispose { lightBars-- } }
