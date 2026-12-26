@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,10 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -38,22 +36,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.Backdrop
 import xyz.yuuki.navidroid.App
-import xyz.yuuki.navidroid.Kind
 import xyz.yuuki.navidroid.Tile
 import xyz.yuuki.navidroid.ui.Avatar
-import xyz.yuuki.navidroid.ui.Cover
 import xyz.yuuki.navidroid.ui.Hidden
 import xyz.yuuki.navidroid.ui.HomeState
-import xyz.yuuki.navidroid.ui.LikedCover
 import xyz.yuuki.navidroid.ui.LocalCompact
 import xyz.yuuki.navidroid.ui.LocalNav
-import xyz.yuuki.navidroid.ui.MixCover
 import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.Selection
+import xyz.yuuki.navidroid.ui.TileCover
 import xyz.yuuki.navidroid.ui.homeAsItWas
 import xyz.yuuki.navidroid.ui.isWide
 import xyz.yuuki.navidroid.ui.keyOf
-import xyz.yuuki.navidroid.ui.rememberCoverColor
 import xyz.yuuki.navidroid.ui.rememberHome
 import xyz.yuuki.navidroid.ui.rememberKept
 
@@ -81,9 +75,9 @@ fun GlassHome() {
         h.sections.forEach { s ->
             item(s.key) {
                 GlassSection(s.title, if (s.key in h.pages) ({ nav.go(Route.More(s.key)) }) else null)
-                Carousel(s.tiles, { s.keyOf(it) }) { t ->
+                if (s.key == "quick") QuickGrid(s.tiles)
+                else Carousel(s.tiles, { s.keyOf(it) }) { t ->
                     when {
-                        s.key == "quick" -> Featured(t)
                         // Who listens and where is what matters here, and it takes a line.
                         s.key == "listening" -> TileRow(t, Modifier.width(300.dp))
                         s.key == "made-for-you" && !compact -> TileCard(t, width = 220.dp)
@@ -162,39 +156,37 @@ internal fun Modifier.opens(t: Tile, menu: () -> Unit): Modifier {
         .semantics(mergeDescendants = true) { if (picking) selected = Selection.has(t) }
 }
 
-/** A tall card whose cover melts into its own colour, where the text goes. */
+/** Compact two-across grid in portrait, widening to as many columns as fit in landscape. */
 @Composable
-private fun Featured(t: Tile) {
-    val a = rememberAnchor()
-    var open by remember { mutableStateOf(false) }
-    val mix = t.mix
-    val liked = t.kind == Kind.Liked
-    val cover = rememberCoverColor(t.coverArt.takeIf { mix == null && !liked })
-    // Liked Songs' is the one its cover starts with.
-    val color = if (mix != null) underWhite(Color(mix.color)) else if (liked) Color(0xFF450AF5) else underWhite(cover)
-    // On its side a phone has no room for the whole of it.
-    val side = if (LocalConfiguration.current.screenHeightDp < 480) 180.dp else 250.dp
-    val shape = RoundedCornerShape(16.dp)
-    val card: @Composable () -> Unit = {
-        Box(Modifier.fillMaxSize().clip(shape).background(color)) {
-            val art = Modifier.fillMaxWidth().aspectRatio(1f)
-            if (mix != null) MixCover(mix, t.coverArt, art, 600, bare = true) else if (liked) LikedCover(art) else Cover(t.coverArt, 600, art, RectangleShape)
-            // Tied to the text and not to the card, so that large letters don't climb over the picture.
-            Column(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(0f to color.copy(0f), 0.46f to color)).heightIn(min = side * 0.67f).padding(16.dp).padding(top = side * 0.24f),
-                Arrangement.Bottom,
-            ) {
-                Text(t.title, style = glassText(19f, 700, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (t.subtitle.isNotBlank()) Text(t.subtitle, Modifier.padding(top = 1.dp), style = glassText(14f, color = Color.White.copy(0.78f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun QuickGrid(tiles: List<Tile>) {
+    val e = LocalEdges.current
+    val cols = ((pageWidth() - e.start - e.end - MARGIN * 2) / 180.dp).toInt().coerceAtLeast(2)
+    Column(Modifier.inPage().fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        tiles.chunked(cols).forEach { row ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                row.forEach { t -> QuickCard(t, Modifier.weight(1f)) }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
-    Column(Modifier.width(side).opens(t) { open = true }) {
-        Text(if (liked) "Your likes" else if (mix != null) "Made for you" else "Recently played", Modifier.padding(bottom = 7.dp), style = glassText(13.5f, 500, LocalPalette.current.text2), maxLines = 1)
-        Box(Modifier.fillMaxWidth().height(side * 1.33f).anchor(a).lifts(a)) {
-            card()
-            Picked(Selection.active && Selection.has(t), shape)
+}
+
+@Composable
+private fun QuickCard(t: Tile, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val a = rememberAnchor()
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    val h = 56.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.2f)
+    val card: @Composable () -> Unit = {
+        Row(Modifier.fillMaxSize().clip(shape).background(p.raised), verticalAlignment = Alignment.CenterVertically) {
+            TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(h), 120)
+            Text(t.title, Modifier.weight(1f).padding(horizontal = 10.dp), style = glassText(13.5f, 600, leading = 1.2f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+    }
+    Box(modifier.height(h).opens(t) { open = true }.anchor(a).lifts(a)) {
+        card()
+        Picked(Selection.active && Selection.has(t), shape)
     }
     TileMenu(t, open, { open = false }, a, card)
 }
