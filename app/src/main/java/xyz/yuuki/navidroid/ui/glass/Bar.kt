@@ -3,7 +3,7 @@ package xyz.yuuki.navidroid.ui.glass
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -18,9 +18,10 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.kyant.backdrop.Backdrop
@@ -31,41 +32,51 @@ import com.kyant.backdrop.Backdrop
  */
 @Composable
 internal fun BoxScope.TopBar(stack: PageStack, behind: Backdrop, edges: Edges) {
-    val n = stack.pages.size
-    val page = stack.pages.last()
+    val top = stack.pages.last()
     val under = stack.under
+    val short = isShort()
     fun GraphicsLayerScope.appear(v: Float) {
         alpha = ramp(0.05f, 0.6f, v); compositingStrategy = CompositingStrategy.ModulateAlpha
         val s = mix(0.55f, 1f, v); scaleX = s; scaleY = s
     }
-    // Titles in the bar: the one on top comes in as the one under leaves.
-    if (!page.ownBar) stack.pages.takeLast(2).forEach { x ->
-        val rises = x === page
-        val busy = if (x.key.startsWith("0:")) 128.dp else 116.dp
-        Box(Modifier.align(Alignment.TopCenter).padding(top = edges.top, start = edges.start + busy, end = edges.end + busy).heightIn(min = 44.dp).graphicsLayer {
-            val v = if (n < 2) 1f else if (rises) stack.shown.value else 1f - stack.shown.value
-            alpha = x.under() * ramp(0.3f, 1f, v)
-            translationX = (1f - v) * 70.dp.toPx() * if (rises) 1f else -1f
-        }.clearAndSetSemantics {}, Alignment.Center) { Text(x.title, style = glassText(17f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
-    }
-    // Back is of any page that has one under it: it comes or goes between one that does and one that doesn't.
-    if (page.deep || under?.deep == true) GlassButton(
-        GlassIcons.Back, "Back", behind,
-        Modifier.padding(start = edges.start + 16.dp, top = edges.top).graphicsLayer { appear(mix(if (under?.deep != false) 1f else 0f, if (page.deep) 1f else 0f, stack.arrived)) }
-            .then(if (stack.front?.deep == true) Modifier else Modifier.inert()),
-    ) { stack.leave() }
-    listOfNotNull(under, page).forEach { x ->
+    listOfNotNull(under, top).forEach { x ->
         key(x.key) {
-            val rises = x === page
+            val rises = x === top
             val front = x === stack.front // the one to touch: it goes above the other, where they overlap
             val v = { stack.arrived.let { if (rises) it else 1f - it } }
             val seen = remember(x) { { stack.pages.lastOrNull() === x || stack.arrived < 1f } }
-            // The buttons of the page under stay made, for the first frame of the way back.
-            Box(Modifier.align(Alignment.TopEnd).zIndex(if (front) 1f else 0f).padding(end = edges.end + 16.dp, top = edges.top).placedWhile { v() > 0f }.graphicsLayer { appear(v()) }.then(if (front) Modifier else Modifier.inert())) {
-                CompositionLocalProvider(LocalFront provides front, LocalSeen provides seen) { x.trailing?.invoke(behind) }
+            Layout({
+                // On a short screen the page's own small title is on this line.
+                Text(if (short || x.ownBar) "" else x.title, Modifier.graphicsLayer {
+                    alpha = x.under() * ramp(0.3f, 1f, v())
+                    translationX = (1f - v()) * 70.dp.toPx() * if (rises) 1f else -1f
+                }.clearAndSetSemantics {}, style = glassText(17f, 600), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The buttons of the page under stay made, for the first frame of the way back.
+                Box(Modifier.placedWhile { v() > 0f }.graphicsLayer { appear(v()) }.then(if (front) Modifier else Modifier.inert())) {
+                    CompositionLocalProvider(LocalFront provides front, LocalSeen provides seen) { x.trailing?.invoke(behind) }
+                }
+            }, Modifier.zIndex(if (front) 1f else 0f).padding(top = edges.top, start = edges.start, end = edges.end).fillMaxWidth()) { (title, actions), c ->
+                val side = 16.dp.roundToPx()
+                val gap = 8.dp.roundToPx()
+                val end = actions.measure(Constraints())
+                val before = if (x.deep) side + 44.dp.roundToPx() + gap else side
+                val after = if (end.width > 0) side + end.width + gap else side
+                val text = title.measure(Constraints(maxWidth = (c.maxWidth - before - after).coerceAtLeast(0)))
+                val line = maxOf(44.dp.roundToPx(), text.height)
+                layout(c.maxWidth, maxOf(line, end.height)) {
+                    end.placeRelative(c.maxWidth - side - end.width, 0)
+                    // In the middle if it fits there, as UIKit has it; or else in the room the buttons leave.
+                    text.placeRelative(((c.maxWidth - text.width) / 2).coerceIn(before, (c.maxWidth - after - text.width).coerceAtLeast(before)), (line - text.height) / 2)
+                }
             }
         }
     }
+    // Back is of any page that has one under it: it comes or goes between one that does and one that doesn't.
+    if (top.deep || under?.deep == true) GlassButton(
+        GlassIcons.Back, "Back", behind,
+        Modifier.padding(start = edges.start + 16.dp, top = edges.top).graphicsLayer { appear(mix(if (under?.deep != false) 1f else 0f, if (top.deep) 1f else 0f, stack.arrived)) }
+            .then(if (stack.front?.deep == true) Modifier else Modifier.inert()),
+    ) { stack.leave() }
 }
 
 /** Several icons in one capsule, for a page's end of the bar. */
