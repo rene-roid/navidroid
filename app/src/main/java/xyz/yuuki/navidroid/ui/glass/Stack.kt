@@ -3,6 +3,7 @@ package xyz.yuuki.navidroid.ui.glass
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,6 +33,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -57,6 +59,9 @@ import xyz.yuuki.navidroid.ui.folded
 /** One page of the stack, and what it tells the bar above it. The page fills it in. */
 @Stable
 class Page(val key: String, val route: Route) {
+    /** Over another page, and not a tab's first. */
+    val deep get() = !key.startsWith("0:")
+
     /** The title the bar shows once the page's own has scrolled under it, as far as [under] says: 0 to 1. */
     var title by mutableStateOf("")
     var under: () -> Float by mutableStateOf({ 0f })
@@ -97,6 +102,10 @@ fun Modifier.placedWhile(on: () -> Boolean): Modifier {
     return layout { m, c -> m.measure(c).let { layout(it.width, it.height) { if (placed) it.place(0, 0) } } }
 }
 
+/** There to be seen and no more: no touch, no keyboard's focus, nothing for a screen reader. */
+internal fun Modifier.inert() = clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }
+
 /**
  * `Nav`'s stack with its transitions. [Nav] is the only truth: this follows it, and animates what changed. [shown] is how
  * far in the page on top is, and can be caught and turned around at any point. With [panes], Settings is one page: see [folded].
@@ -106,6 +115,9 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
     val pages = mutableStateListOf<Page>().apply { folded(nav.stack, panes).forEach { add(page(it)) } }
     val shown = Animatable(1f)
     private var leaving by mutableStateOf<Page?>(null)
+    /** What the page on top covers as it comes or goes, and how far over it that one is: the bar crosses what's theirs by it. */
+    val under get() = pages.getOrNull(pages.size - 2)
+    val arrived get() = if (pages.size < 2) 1f else shown.value
     /** The page in use: once it's going, the one on top no longer is. */
     val front get() = pages.lastOrNull { it !== leaving }
     private var job: Job? = null
