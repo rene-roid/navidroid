@@ -358,10 +358,10 @@ private fun MenuPanel(o: Overlay, behind: Backdrop, from: Rect, preview: (@Compo
             Box(
                 Modifier.offset { val v = o.shown.value; IntOffset(mix(origin.left, lifted.left, v).roundToInt(), mix(origin.top, lifted.top + push, v).roundToInt()) }
                     .size(with(density) { lifted.width.toDp() }, with(density) { lifted.height.toDp() })
-                    .graphicsLayer { val e = 1f + 0.04f * o.shown.value; scaleX = e; scaleY = e; alpha = ramp(0f, 0.2f, o.shown.value) },
+                    .graphicsLayer { val e = 1f + minOf(0.04f, margin / lifted.width) * o.shown.value; scaleX = e; scaleY = e; alpha = ramp(0f, 0.2f, o.shown.value) },
             ) { preview() }
         }
-        val rightwards = lifted.center.x > screen.width / 2
+        val rightwards = lifted.center.x > screen.width / 2 + margin // a row across the screen isn't quite centred
         val end = remember { FloatArray(4) } // where the open panel is: left, top, height, 1 when it opens upwards
         fun place(natural: Float): Rect {
             val left = (if (rightwards) lifted.right - width else lifted.left).coerceIn(margin, maxOf(margin, screen.width - width - margin))

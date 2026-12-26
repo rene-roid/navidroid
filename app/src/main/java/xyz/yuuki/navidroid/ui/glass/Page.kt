@@ -519,11 +519,11 @@ fun SongRow(song: Song, onPlay: () -> Unit, modifier: Modifier = Modifier, numbe
             GlassIcons.PlayNext, GlassIcons.PlayLast, onRight = { player?.playNext(listOf(song)); toast("Playing next") }, onLeft = { player?.enqueue(listOf(song)); toast("Added to queue") },
         ) {
             Row(
-                Modifier.fillMaxWidth().anchor(a).lifts(a).pressable(
+                Modifier.fillMaxWidth().lifts(a).pressable(
                     if (Selection.active) "Select" else if (here && player.isPlaying) "Pause" else "Play", { if (Selection.active) Selection.toggle(song) else open = true },
                 ) { if (Selection.active) Selection.toggle(song) else if (here) player.toggle() else onPlay() }
                     .semantics { listOfNotNull("Playing".takeIf { current && player.isPlaying }, "Liked".takeIf { liked }, "Downloaded".takeIf { downloaded }).let { if (it.isNotEmpty()) stateDescription = it.joinToString() }; if (Selection.active) selected = picked }
-                    .inPage(end = 10.dp).heightIn(min = if (compact) 46.dp else if (number != null) 52.dp else 60.dp),
+                    .inPage(end = 10.dp).anchor(a).heightIn(min = if (compact) 46.dp else if (number != null) 52.dp else 60.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 if (number != null) Box(Modifier.widthIn(min = 26.dp), Alignment.Center) {
