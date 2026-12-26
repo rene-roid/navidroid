@@ -103,7 +103,9 @@ fun Modifier.placedWhile(on: () -> Boolean): Modifier {
 class PageStack(private val nav: Nav, private val scope: CoroutineScope, internal val holder: SaveableStateHolder) {
     val pages = mutableStateListOf<Page>().apply { nav.stack.forEachIndexed { i, r -> add(page(i, r)) } }
     val shown = Animatable(1f)
-    private var leaving: Page? = null
+    private var leaving by mutableStateOf<Page?>(null)
+    /** The page in use: once it's going, the one on top no longer is. */
+    val front get() = pages.lastOrNull { it !== leaving }
     private var job: Job? = null
     private var velocity = 0f
 
@@ -157,7 +159,9 @@ class PageStack(private val nav: Nav, private val scope: CoroutineScope, interna
     val canGoBack get() = nav.stack.size > 1
 
     fun drag(by: Float) {
-        if (leaving == null && canGoBack) scope.launch { shown.snapTo((shown.value + by).coerceIn(0f, 1f)) }
+        if (!canGoBack) return
+        if (leaving != null) settle()
+        scope.launch { shown.snapTo((shown.value + by).coerceIn(0f, 1f)) }
     }
 
     fun release(v: Float) {
@@ -187,15 +191,15 @@ fun rememberPageStack(nav: Nav): PageStack {
 private fun Modifier.fromEdge(stack: PageStack) = pointerInput(stack) {
     awaitEachGesture {
         val d = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        if (d.position.x > 18.dp.toPx()) return@awaitEachGesture
+        if (d.position.x > 18.dp.toPx() || !stack.canGoBack) return@awaitEachGesture
         val speed = VelocityTracker()
         var going = false
         while (true) {
             val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == d.id } ?: break
-            if (!c.pressed || c.isConsumed) { if (going) stack.release(if (c.isConsumed) 0f else -speed.calculateVelocity().x / size.width); break }
             speed.addPointerInputChange(c)
+            if (!c.pressed || c.isConsumed) { if (going) stack.release(if (c.isConsumed) 0f else -speed.calculateVelocity().x / size.width); break }
             val moved = c.position - d.position
-            if (!going && abs(moved.y) > viewConfiguration.touchSlop) break
+            if (!going && (abs(moved.y) > viewConfiguration.touchSlop || c.uptimeMillis - d.uptimeMillis > viewConfiguration.longPressTimeoutMillis)) break
             if (going || moved.x > viewConfiguration.touchSlop) { going = true; stack.drag(-c.positionChange().x / size.width); c.consume() }
         }
     }
@@ -213,18 +217,19 @@ fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content
             throw e
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).fromEdge(stack)) {
         val width = constraints.maxWidth.toFloat()
         val drag = rememberDraggableState { stack.drag(-it / width) }
         val n = stack.pages.size
         stack.pages.forEachIndexed { i, page ->
             if (i < n - 2) return@forEachIndexed
             key(page.key) {
-                val front = i == n - 1
+                val onTop = i == n - 1
+                val front = page === stack.front
                 Box(
                     Modifier.fillMaxSize().graphicsLayer {
                         val a = stack.shown.value
-                        if (front) {
+                        if (onTop) {
                             translationX = (1f - a) * size.width
                             if (a < 1f) { clip = true; shape = RoundedCornerShape(SCREEN_RADIUS * ramp(0f, 0.06f, 1f - a)) }
                         } else {
@@ -233,12 +238,11 @@ fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content
                         }
                     }.drawWithContent {
                         drawContent()
-                        if (!front) drawRect(Color.Black, alpha = (0.10f * stack.shown.value).coerceIn(0f, 1f))
+                        if (!onTop) drawRect(Color.Black, alpha = (0.10f * stack.shown.value).coerceIn(0f, 1f))
                     }
-                        .then(if (front && n > 1) Modifier.fromEdge(stack) else Modifier)
                         // From anywhere else, unless a carousel or a row claims the drag.
-                        .draggable(drag, Orientation.Horizontal, enabled = front && n > 1, onDragStopped = { stack.release(-it / width) })
-                        .then(if (front) Modifier else Modifier.clearAndSetSemantics {}).placedWhile { front || stack.shown.value < 1f },
+                        .draggable(drag, Orientation.Horizontal, enabled = front && i > 0, onDragStopped = { stack.release(-it / width) })
+                        .then(if (front) Modifier else Modifier.clearAndSetSemantics {}).placedWhile { onTop || stack.shown.value < 1f },
                 ) {
                     val seen = remember(page) { { !covered() && (stack.shown.value < 1f || stack.pages.lastOrNull() === page) } }
                     CompositionLocalProvider(LocalPage provides page, LocalFront provides front, LocalSeen provides seen) { stack.holder.SaveableStateProvider(page.key) { content(page.route) } }
