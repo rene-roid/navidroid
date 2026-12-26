@@ -197,13 +197,17 @@ class Press(private val scope: CoroutineScope) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
             release?.cancel()
-            point(down.position)
+            // The search box itself moves when it gets focus. Only a moving finger leaves the control.
+            var at = down.position
+            val bounds = size
+            point(at)
             scope.launch { pressed.animateTo(1f, spring(0.7f, 500f, 0.001f)) }
             try {
                 while (true) {
                     val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                    if (!c.pressed || c.position.x !in 0f..size.width.toFloat() || c.position.y !in 0f..size.height.toFloat()) break
-                    point(c.position)
+                    at += c.position - c.previousPosition
+                    if (!c.pressed || at.x !in 0f..bounds.width.toFloat() || at.y !in 0f..bounds.height.toFloat()) break
+                    point(at)
                 }
             } finally { up() }
         }
