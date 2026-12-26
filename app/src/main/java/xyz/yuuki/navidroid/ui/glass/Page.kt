@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -121,8 +124,11 @@ import xyz.yuuki.navidroid.ui.toast
 
 val MARGIN = 20.dp
 
-/** What the shell covers of a page on each side. [top] is where the bar's buttons start; [bottom] clears the dock. */
-data class Edges(val top: Dp = 0.dp, val bottom: Dp = 0.dp, val start: Dp = 0.dp, val end: Dp = 0.dp)
+/**
+ * What the shell covers of a page on each side. [top] is where the bar's buttons start; [bottom] clears the dock. [spare]
+ * is how much of [start] and [end] is a centred column's own margin instead.
+ */
+data class Edges(val top: Dp = 0.dp, val bottom: Dp = 0.dp, val start: Dp = 0.dp, val end: Dp = 0.dp, val spare: Dp = 0.dp)
 
 val LocalEdges = compositionLocalOf { Edges() }
 
@@ -163,8 +169,9 @@ internal fun under(state: LazyListState, density: Float, from: Float, to: Float,
 }
 
 /**
- * A page: large title that leaves with the content, veil under the bar, bounce at both ends. [title] null: no title of
- * its own, nor in the bar. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
+ * A page: large title that leaves with the content, veil under the bar, bounce at both ends. Where height [isShort],
+ * the title is small, on the line of Back and the buttons, only the status bar is veiled and nothing takes the
+ * title's place in the bar. [title] null: no title of its own, nor in the bar. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
  */
 @Composable
 fun GlassPage(
@@ -179,11 +186,20 @@ fun GlassPage(
     val here = rememberLayerBackdrop()
     val bounce = remember { IosBounce() }
     val root = page.key.startsWith("0:")
+    val small = isShort()
+    val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val h = LocalHapticFeedback.current
     val first = if (onRefresh != null) 1 else 0
+    // The title on the line of Back and the buttons, past Back, which a centred column starts well after.
+    val line: @Composable (String) -> Unit = { text ->
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = edges.start + if (root) MARGIN else (72.dp - edges.spare).coerceAtLeast(MARGIN), end = edges.end + if (trailing != null) 158.dp else MARGIN),
+            Alignment.CenterStart,
+        ) { Text(text, Modifier.semantics { heading() }, style = glassText(20f, 700), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
     SideEffect {
         page.title = title.orEmpty()
-        page.under = { if (title == null) 0f else under(state, density, 24f, 40f, first) }
+        page.under = { if (title == null || small) 0f else under(state, density, 24f, 40f, first) }
         page.trailing = trailing
         page.toTop = { state.animateScrollToItem(0) }
     }
@@ -197,14 +213,16 @@ fun GlassPage(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().layerBackdrop(here).pageBackground(color), state,
-            PaddingValues(top = if (root) edges.top else edges.top + 52.dp, bottom = edges.bottom), horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
+            PaddingValues(top = if (root || small && title != null) edges.top else edges.top + 52.dp, bottom = edges.bottom),
+            horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
         ) {
             if (onRefresh != null) item("refresh") {
                 val room by animateFloatAsState(if (refreshing) 1f else 0f, swiftSpring(0.4f), label = "refresh")
                 Box(Modifier.fillMaxWidth().height(44.dp * room), Alignment.Center) { if (room > 0.05f) Spinner(Modifier.alpha(room)) }
             }
             if (title != null) item("title") {
-                Box(Modifier.fillMaxWidth().heightIn(min = if (root) 44.dp else 50.dp).inPage(end = if (root) 158.dp else MARGIN), Alignment.CenterStart) {
+                if (small) line(title)
+                else Box(Modifier.fillMaxWidth().heightIn(min = if (root) 44.dp else 50.dp).inPage(end = if (root) 158.dp else MARGIN), Alignment.CenterStart) {
                     val style = glassText(34f, 800, leading = 1.1f)
                     // Beside the bar's buttons there's one line, and Home's greeting is a long title.
                     if (root) BasicText(title, Modifier.semantics { heading() }, style, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(22.sp, style.fontSize, 1.sp))
@@ -213,7 +231,11 @@ fun GlassPage(
             }
             content()
         }
-        Box(Modifier.fillMaxWidth().height(edges.top + 70.dp).softEdge(here, color, edges.top + 44.dp) { under(state, density, if (root) 2f else 30f, if (root) 26f else 54f, first) })
+        val early = root || small
+        Box(
+            Modifier.fillMaxWidth().height(if (small) status + 14.dp else edges.top + 70.dp)
+                .softEdge(here, color, if (small) status else edges.top + 44.dp) { under(state, density, if (early) 2f else 30f, if (early) 26f else 54f, first) },
+        )
         over(here)
     }
 }

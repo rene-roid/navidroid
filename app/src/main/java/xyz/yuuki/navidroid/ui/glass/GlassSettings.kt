@@ -43,7 +43,7 @@ private val ROUND = 26.dp
 fun SettingsColumn(content: @Composable () -> Unit) {
     val e = LocalEdges.current
     val spare = ((pageWidth() - e.start - e.end - 640.dp) / 2).coerceAtLeast(0.dp)
-    CompositionLocalProvider(LocalEdges provides e.copy(start = e.start + spare, end = e.end + spare), content = content)
+    CompositionLocalProvider(LocalEdges provides e.copy(start = e.start + spare, end = e.end + spare, spare = spare), content = content)
 }
 
 @Composable

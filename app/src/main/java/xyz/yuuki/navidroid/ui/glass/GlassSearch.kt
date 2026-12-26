@@ -134,7 +134,9 @@ fun GlassSearch() {
     // 0 with the field under the title, 1 with it in the bar.
     val searching = focused || q.isNotEmpty()
     val up = animateFloatAsState(if (searching) 1f else 0f, swiftSpring(0.38f, 0.9f), label = "field")
-    val drop = with(LocalDensity.current) { 54.dp.toPx() * fontScale.coerceAtLeast(1f) }
+    // Where height is short there's no title: the field is on the bar's line from the start, and only goes to glass.
+    val short = isShort()
+    val drop = if (short) 1f else with(LocalDensity.current) { 54.dp.toPx() * fontScale.coerceAtLeast(1f) }
     val rise = remember(drop) { { maxOf(up.value, if (state.firstVisibleItemIndex > 0) 1f else (state.firstVisibleItemScrollOffset / drop).coerceIn(0f, 1f)) } }
     val stuck by remember(rise) { derivedStateOf { rise() > 0.5f } }
     val cancel by remember { derivedStateOf { up.value > 0.01f } }
@@ -147,7 +149,7 @@ fun GlassSearch() {
     fun show(kind: String) { tab = kind; scope.launch { state.scrollToItem(0) } }
 
     GlassPage(null, state, over = { behind ->
-        Box(
+        if (!short) Box(
             Modifier.inPage().padding(top = edges.top).heightIn(min = 44.dp).graphicsLayer { val r = rise(); translationY = -drop * r; alpha = 1f - ramp(0f, 0.6f, r) }.semantics { traversalIndex = -2f }, Alignment.CenterStart,
         ) { Text("Search", Modifier.semantics { heading() }, style = glassText(34f, 800, leading = 1.1f)) }
         Row(Modifier.offset { IntOffset(0, (edges.top.toPx() + drop * (1f - rise())).roundToInt()) }.inPage(16.dp, 16.dp).fillMaxWidth().semantics { isTraversalGroup = true; traversalIndex = -1f }, verticalAlignment = Alignment.CenterVertically) {
@@ -217,12 +219,12 @@ fun GlassSearch() {
             fun songs(list: List<Any>, from: String) = list.filterIsInstance<Song>().let { l -> itemsIndexed(l, { _, s -> "$from:${s.id}" }) { i, s -> SongRow(s, { open(Recent.of(s)) }, last = i == l.lastIndex) } }
             fun outside() {
                 if (!nav.discovery || shown !in listOf("All", "Songs")) return
-                val short = !showOutside && shown == "All" && hits.long
+                val few = !showOutside && shown == "All" && hits.long
                 if (found.outsideLoading || hits.outside.isNotEmpty() || found.outsideFailed) item("outside") {
-                    GlassSection("Not in your library") { if (found.outsideLoading) Spinner(size = 20.dp) else if (short) TextButton({ showOutside = true }) { Text("See all") } }
+                    GlassSection("Not in your library") { if (found.outsideLoading) Spinner(size = 20.dp) else if (few) TextButton({ showOutside = true }) { Text("See all") } }
                 }
                 if (found.outsideFailed) item("outside failed") { Text("Couldn't search outside your library", Modifier.inPage().padding(vertical = 6.dp), style = glassText(15f, color = p.text2)) }
-                songs(if (short) hits.outside.take(4) else hits.outside, "outside")
+                songs(if (few) hits.outside.take(4) else hits.outside, "outside")
             }
             if (shown == "Genres") grid(hits.genres.filterIsInstance<Genre>(), each, { "genre:${it.name}" }, gap = 12.dp, top = 12.dp) { g, m -> BrowseCard(g.name, genreArt(g.name), m) { open(Recent.of(g)) } }
             else if (shown == "Songs") { item("songs") { Spacer(Modifier.size(8.dp)) }; songs(hits.songs, "song") }
