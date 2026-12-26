@@ -261,12 +261,7 @@ internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: M
     val slide = remember { Animatable(0f) }
     var width by remember { mutableStateOf(1f) }
     val sides = rememberDraggableState { d -> scope.launch { slide.snapTo(slide.value + d) } }
-    fun letGo(v: Float) = scope.launch {
-        val to = when {
-            (slide.value < -width * 0.22f || v < -1200f) && player.c.hasNextMediaItem() -> -1
-            (slide.value > width * 0.22f || v > 1200f) && player.c.hasPreviousMediaItem() -> 1
-            else -> 0
-        }
+    fun go(to: Int) = scope.launch {
         if (to != 0) {
             // Touched again halfway, the song still changes.
             try { slide.animateTo(to * width * 0.75f, swiftSpring(0.18f, threshold = 1f)) } finally { if (to < 0) player.c.seekToNextMediaItem() else player.c.seekToPreviousMediaItem() }
@@ -274,12 +269,19 @@ internal fun Mini(state: DockState, player: PlayerState, song: Song, modifier: M
         }
         slide.animateTo(0f, swiftSpring(0.32f, 0.85f))
     }
+    fun letGo(v: Float) = go(
+        when {
+            (slide.value < -width * 0.22f || v < -1200f) && player.c.hasNextMediaItem() -> -1
+            (slide.value > width * 0.22f || v > 1200f) && player.c.hasPreviousMediaItem() -> 1
+            else -> 0
+        },
+    )
     Box(
         modifier.layout { m, c -> val q = m.measure(c); width = q.width.toFloat(); layout(q.width, q.height) { q.place(0, 0) } }.graphicsLayer { alpha = if (open() > 0.02f) 0f else 1f }
             .draggable(pull, Orientation.Vertical, onDragStopped = { onLetGo(it) }).draggable(sides, Orientation.Horizontal, onDragStopped = { letGo(it) })
             .graphicsLayer { with(press) { deform() } }.clip(Capsule).then(press.gestures)
             .tap("Open the player: ${song.title}, ${if (player.failed) "can't play, tap play to retry" else song.artist}", onClick = onOpen),
-    ) { MiniContent(state, player, song) { slide.value } }
+    ) { MiniContent(state, player, song, onNext = { if (player.c.hasNextMediaItem() && !player.failed) go(-1) else player.skip(true) }) { slide.value } }
 }
 
 /** Where the cover is in the mini player: the big one flies out of it. */
@@ -287,7 +289,7 @@ internal val MINI_ART = 30.dp
 internal val MINI_INSET = 16.dp
 
 @Composable
-internal fun MiniContent(state: DockState, player: PlayerState, song: Song, withArt: Boolean = true, slide: () -> Float) {
+internal fun MiniContent(state: DockState, player: PlayerState, song: Song, withArt: Boolean = true, onNext: () -> Unit = {}, slide: () -> Float) {
     // The capsule can't grow, so its text grows only a little.
     val density = LocalDensity.current
     fun fixed(size: Float) = with(density) { size.dp.toSp().value * fontScale.coerceIn(1f, 1.15f) }
@@ -318,7 +320,7 @@ internal fun MiniContent(state: DockState, player: PlayerState, song: Song, with
         Box(Modifier.size(40.dp, 44.dp).tap(if (player.isPlaying) "Pause" else "Play", mark = HeldDisc, onClick = player::toggle), Alignment.Center) {
             if (player.loading) Spinner(Modifier.size(22.dp)) else Glyph(if (player.isPlaying) GlassIcons.Pause else GlassIcons.Play, 23.dp)
         }
-        Box(Modifier.goes()) { Box(Modifier.size(40.dp, 44.dp).tap("Next", mark = HeldDisc, enabled = !(row && state.small)) { player.skip(true) }, Alignment.Center) { Glyph(GlassIcons.Next, 25.dp) } }
+        Box(Modifier.goes()) { Box(Modifier.size(40.dp, 44.dp).tap("Next", mark = HeldDisc, enabled = !(row && state.small), onClick = onNext), Alignment.Center) { Glyph(GlassIcons.Next, 25.dp) } }
     }
 }
 

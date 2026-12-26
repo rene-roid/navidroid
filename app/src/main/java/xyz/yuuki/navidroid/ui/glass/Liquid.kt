@@ -222,7 +222,10 @@ internal fun sliderTouchFraction(x: Float, width: Int, rtl: Boolean): Float {
     return if (rtl) 1f - at else at
 }
 
-/** Preview on down, then let the first axis to pass touch slop take the drag. */
+/**
+ * Preview on down, and it's this one's touch from then on: a finger rolls as it taps, and the sheet under it, which is dragged
+ * up and down, would take that for its own. Only a clear way up or down calls it off.
+ */
 internal fun LensDrag.scrub(
     rtl: Boolean, preview: (Float?) -> Unit, move: (Float) -> Unit, commit: (Float) -> Unit,
 ) = Modifier.pointerInput(this, rtl) {
@@ -240,7 +243,7 @@ internal fun LensDrag.scrub(
                 if (change.isConsumed) break
                 if (!horizontal) {
                     val d = change.position - down.position
-                    if (abs(d.y) > viewConfiguration.touchSlop && abs(d.y) > abs(d.x)) break
+                    if (abs(d.y) > size.height && abs(d.y) > 2 * abs(d.x)) break
                     horizontal = abs(d.x) > viewConfiguration.touchSlop
                 }
                 val at = sliderTouchFraction(change.position.x, size.width, rtl)
@@ -251,13 +254,9 @@ internal fun LensDrag.scrub(
                     commit(at)
                     break
                 }
+                change.consume()
                 preview(at)
-                if (horizontal) {
-                    change.consume()
-                    move(at)
-                } else if (awaitPointerEvent(PointerEventPass.Final).changes.fastFirstOrNull { it.id == down.id }?.isConsumed == true) {
-                    break
-                }
+                if (horizontal) move(at)
             }
         } finally {
             preview(null)

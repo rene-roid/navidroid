@@ -146,6 +146,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -249,6 +250,9 @@ private data class RectShape(val r: Rect, val radius: Float) : Shape {
 
 private val SIDE = 32.dp
 
+/** The size of the words over the cover. */
+private const val SAYS = 12.5f
+
 /** Where everything goes, for the size of the screen: one column, or two panes when it's wider than tall. */
 private class Places(val size: Size, val density: Density, val edges: Edges, val safeBottom: Dp, val wide: Boolean, val large: Boolean) {
     val w = with(density) { size.width.toDp() }
@@ -264,12 +268,15 @@ private class Places(val size: Size, val density: Density, val edges: Edges, val
     val small = if (wide) 56.dp else 72.dp
     /** From the bar to the small cover. */
     val drop = 33.dp
-    val side = (if (wide) minOf(w / 2 - 72.dp - edges.end, h - 88.dp) else minOf(columnWidth - 48.dp, columnTop - top - 34.dp)).coerceAtLeast(40.dp)
+    /** Where the words over the cover start, and where the cover can: it keeps clear of them whatever the size of the text. */
+    val saysAt = if (wide) 30.dp else top + 11.dp
+    private val clear = saysAt + with(density) { SAYS.sp.toDp() } * 1.4f + 12.dp
+    val side = (if (wide) minOf(w / 2 - 72.dp - edges.end, h + 12.dp - clear * 2) else minOf(columnWidth - 48.dp, columnTop - 14.dp - clear)).coerceAtLeast(40.dp)
     /** Too short for lyrics or the queue over the controls, as in a split screen: there they take their place. */
     val cramped = !wide && columnTop < top + 160.dp
     /** Two panes in half a screen: the buttons need all the width there is. */
     val tight = columnWidth < 300.dp
-    val bigCentre = if (wide) (w / 2 - 12.dp) / 2 + 12.dp to h / 2 + 6.dp else w / 2 to (top + 14.dp + columnTop) / 2
+    val bigCentre = if (wide) (w / 2 - 12.dp) / 2 + 12.dp to h / 2 + 6.dp else w / 2 to (clear + columnTop - 14.dp) / 2
     val smallAt = if (wide) columnLeft + SIDE to columnTop + 2.dp else columnLeft + SIDE to top + drop
 }
 
@@ -416,9 +423,9 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
         Box(Modifier.fillMaxWidth().height(at.top + at.drop + at.small).then(drag))
         // Where it plays from, over the big cover.
         Text(
-            "Playing from ${p.from ?: song.album}", Modifier.align(Alignment.TopStart).padding(top = if (at.wide) 30.dp else at.top + 11.dp).padding(horizontal = 40.dp).let { if (at.wide) it.width(at.w / 2 - 80.dp) else it.fillMaxWidth() }
+            "Playing from ${p.from ?: song.album}", Modifier.align(Alignment.TopStart).padding(top = at.saysAt).padding(horizontal = 40.dp).let { if (at.wide) it.width(at.w / 2 - 80.dp) else it.fillMaxWidth() }
                 .graphicsLayer { alpha = 1f - ramp(0f, 0.4f, s.mode.value) },
-            style = glassText(12.5f, 600, Color.White.copy(0.62f)), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = glassText(SAYS, 600, Color.White.copy(0.62f)), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
 
         if (panelUp) {
@@ -457,14 +464,14 @@ private fun Content(s: PlayerSheet, p: PlayerState, song: Song, lyrics: Lyrics?,
                 if (here && !(at.tight && s.panel != null)) TitleButtons(p, song, large) // no room beside the small cover
             }
             Spacer(Modifier.height(if (at.short) 6.dp else 14.dp))
-            key(song.id, p.index) { Seek(p, song, large, behind, drag, hold) { touch++ } }
+            key(song.id, p.index) { Seek(p, song, large, behind, hold) { touch++ } }
             val transport = if (at.short && at.volume) { if (large) 90.dp else 72.dp } else if (large) 116.dp else 88.dp
             Row(Modifier.fillMaxWidth().padding(top = if (at.short) 2.dp else 11.dp).padding(horizontal = if (at.tight) 0.dp else 12.dp).height(transport), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Transport(GlassIcons.Previous, "Previous", if (large) 58.dp else 44.dp) { touch++; p.skip(false) }
                 Transport(if (p.isPlaying) GlassIcons.Pause else GlassIcons.Play, if (p.isPlaying) "Pause" else "Play", if (large) 76.dp else 54.dp, p.loading) { touch++; p.toggle() }
                 Transport(GlassIcons.Next, "Next", if (large) 58.dp else 44.dp) { touch++; p.skip(true) }
             }
-            if (at.volume) Volume(Modifier.padding(top = if (at.short) 4.dp else 12.dp), behind, drag, hold) { touch++ }
+            if (at.volume) Volume(Modifier.padding(top = if (at.short) 4.dp else 12.dp), behind, hold) { touch++ }
             Row(Modifier.fillMaxWidth().padding(top = if (at.short) 6.dp else 10.dp).padding(horizontal = if (at.tight) 0.dp else 25.dp).height(50.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 val share = Modifier.weight(1f, fill = false)
                 Toggle(if (s.panel == Panel.Lyrics) GlassIcons.LyricsFill else GlassIcons.Lyrics, "Lyrics", s.panel == Panel.Lyrics, share) { s.show(Panel.Lyrics) }
@@ -584,7 +591,7 @@ internal fun seekReached(position: Long, from: Long, target: Long): Boolean =
 private class SeekTarget(val position: Long, val from: Long)
 
 @Composable
-private fun Seek(p: PlayerState, song: Song, large: Boolean, behind: Backdrop, drag: Modifier, hold: (Boolean) -> Unit, onTouch: () -> Unit) {
+private fun Seek(p: PlayerState, song: Song, large: Boolean, behind: Backdrop, hold: (Boolean) -> Unit, onTouch: () -> Unit) {
     val pos = rememberPosition(p, 100)
     val index = p.index
     val mediaId = p.c.currentMediaItem?.mediaId
@@ -610,7 +617,7 @@ private fun Seek(p: PlayerState, song: Song, large: Boolean, behind: Backdrop, d
     fun now() = seekFraction(pending?.position ?: pos.value, length)
     Column {
         PlayerSlider(
-            ::now, hand, "Position", behind, drag, { if (length > 0) "${formatTime(seekPosition(it, length))} of ${formatTime(length)}" else "Duration unavailable" },
+            ::now, hand, "Position", behind, Modifier, { if (length > 0) "${formatTime(seekPosition(it, length))} of ${formatTime(length)}" else "Duration unavailable" },
             enabled = length > 0L, thick = if (large) 7.dp else 5.dp, hold = hold,
             commit = {
                 if (p.c.currentMediaItemIndex == index && p.c.currentMediaItem?.mediaId == mediaId && length > 0L) {
@@ -642,7 +649,7 @@ private fun SeekTimes(length: Long, large: Boolean, value: () -> Float) {
 
 /** The phone's own media volume. */
 @Composable
-private fun Volume(modifier: Modifier, behind: Backdrop, drag: Modifier, hold: (Boolean) -> Unit, onTouch: () -> Unit) {
+private fun Volume(modifier: Modifier, behind: Backdrop, hold: (Boolean) -> Unit, onTouch: () -> Unit) {
     val ctx = LocalContext.current
     val audio = remember { ctx.getSystemService(AudioManager::class.java) }
     if (audio.isVolumeFixed) return Spacer(modifier.height(48.dp))
@@ -667,7 +674,7 @@ private fun Volume(modifier: Modifier, behind: Backdrop, drag: Modifier, hold: (
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Glyph(GlassIcons.VolumeLow, 15.dp, Color.White.copy(0.6f))
         PlayerSlider(
-            { level }, hand, "Volume", behind, Modifier.weight(1f).then(drag), { "${(it * 100).roundToInt()}%" },
+            { level }, hand, "Volume", behind, Modifier.weight(1f), { "${(it * 100).roundToInt()}%" },
             increments = max,
             hold = { hold(it); if (!it) level = read() },
             move = ::write, commit = { write(it); onTouch() },
