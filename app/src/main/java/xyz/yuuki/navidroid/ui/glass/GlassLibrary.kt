@@ -113,7 +113,12 @@ fun GlassLibrary(column: Boolean) {
     val rows: LazyListScope.() -> Unit = {
         if (library.failed) item("retry") { RetryBanner(library.retry) }
         if (column && filter.type == LibType.Playlists && filter.facets.isEmpty() && query.isBlank()) item("new") { CreateRow { creating = true } }
-        librarySections(library.shown, filter.type, sort, library.saved).forEach { (title, tiles) ->
+        librarySections(library.shown, filter.type, sort, library.saved).flatMap { (title, tiles) ->
+            // Everything at once: what's saved says so, as the mixes under it do.
+            if (title != null || filter.type != null || column) listOf(title to tiles)
+            else if (Facet.Downloaded in filter.facets) listOf("Downloaded" to tiles)
+            else tiles.partition(library.saved).let { (saved, rest) -> listOf("Favorites" to saved, "Also in your library" to rest).filter { it.second.isNotEmpty() } }
+        }.forEach { (title, tiles) ->
             if (title != null) item("section:$title") { GlassSection(title) }
             tileItems(tiles, library, grid, across)
         }
