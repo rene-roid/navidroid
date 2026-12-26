@@ -1,13 +1,23 @@
 package xyz.yuuki.navidroid.ui.glass
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,17 +27,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -36,19 +52,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,42 +70,53 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
+import coil3.imageLoader
+import coil3.memory.MemoryCache
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.yuuki.navidroid.App
 import xyz.yuuki.navidroid.ArtistPage
 import xyz.yuuki.navidroid.Collection
 import xyz.yuuki.navidroid.Kind
+import xyz.yuuki.navidroid.Playlist
 import xyz.yuuki.navidroid.Song
+import xyz.yuuki.navidroid.Tile
 import xyz.yuuki.navidroid.artistMixTile
 import xyz.yuuki.navidroid.displayDescription
 import xyz.yuuki.navidroid.shuffledRadio
 import xyz.yuuki.navidroid.tile
 import xyz.yuuki.navidroid.ui.AddToPlaylist
-import xyz.yuuki.navidroid.ui.ArtistHeader
 import xyz.yuuki.navidroid.ui.Cover
 import xyz.yuuki.navidroid.ui.GenreHeader
 import xyz.yuuki.navidroid.ui.Hidden
 import xyz.yuuki.navidroid.ui.LikedCover
 import xyz.yuuki.navidroid.ui.Likes
+import xyz.yuuki.navidroid.ui.LocalCompact
 import xyz.yuuki.navidroid.ui.LocalNav
 import xyz.yuuki.navidroid.ui.LocalPlayer
 import xyz.yuuki.navidroid.ui.MixFlow
@@ -105,6 +129,7 @@ import xyz.yuuki.navidroid.ui.Selection
 import xyz.yuuki.navidroid.ui.TileCover
 import xyz.yuuki.navidroid.ui.albumCovers
 import xyz.yuuki.navidroid.ui.artistColor
+import xyz.yuuki.navidroid.ui.cachedUi
 import xyz.yuuki.navidroid.ui.collabs
 import xyz.yuuki.navidroid.ui.collectionColor
 import xyz.yuuki.navidroid.ui.count
@@ -113,178 +138,260 @@ import xyz.yuuki.navidroid.ui.coverRequest
 import xyz.yuuki.navidroid.ui.fadesAtTop
 import xyz.yuuki.navidroid.ui.formatLength
 import xyz.yuuki.navidroid.ui.genreHand
-import xyz.yuuki.navidroid.ui.isTablet
 import xyz.yuuki.navidroid.ui.moves
 import xyz.yuuki.navidroid.ui.pinnedOf
 import xyz.yuuki.navidroid.ui.playlistSaver
 import xyz.yuuki.navidroid.ui.release
-import xyz.yuuki.navidroid.ui.rememberCoverColor
 import xyz.yuuki.navidroid.ui.rememberLoad
 import xyz.yuuki.navidroid.ui.shareLink
 import xyz.yuuki.navidroid.ui.toast
 
 private val api get() = App.it.api
 
-/** Wider than tall, where a cover across the page would leave no room for songs: it goes beside the title. */
-@Composable
-private fun isLandscape() = LocalConfiguration.current.run { screenWidthDp > maxOf(screenHeightDp, 560) }
-
 /** Positions where each disc of an album starts; empty for a single one. The server sends them in order without saying the disc, so it's where track numbers go back. */
 internal fun discStarts(songs: List<Song>): List<Int> =
     songs.indices.filter { it > 0 && songs[it].track in 1 until songs[it - 1].track }.let { if (it.isEmpty()) it else listOf(0) + it }
 
-// ---- pages with the colour of their cover -----------------------------------------------------
+// ---- pages about one thing --------------------------------------------------------------------
 
-private val OnColour = Palette(true, Color.White)
+/** How a page's head is drawn: its cover [side] wide, over the words or [beside] them; [small] and with the bar's actions of its own in a [pane]. */
+@Immutable
+private class HeadShape(val side: Dp, val beside: Boolean = false, val small: Boolean = false, val pane: Boolean = false)
 
-/** A page tinted by [color], with [art] from edge to edge at the top, stretching when pulled; [head] goes over its lower part. */
+/**
+ * A page about one thing: its [head] and then [content], or side by side where it's wider than tall, with nothing across
+ * the top there: [bar], the actions at its end, goes in the head's pane too.
+ */
 @Composable
-private fun ColourPage(
-    title: String, color: Color, state: LazyListState = rememberLazyListState(), trailing: (@Composable (Backdrop) -> Unit)? = null,
-    art: (@Composable (Modifier) -> Unit)?, head: @Composable () -> Unit, content: LazyListScope.() -> Unit,
-) {
-    val edges = LocalEdges.current
+private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean) -> Unit)?, head: (@Composable (HeadShape) -> Unit)?, content: LazyListScope.() -> Unit) {
+    val e = LocalEdges.current
+    val room = pageWidth() - e.start - e.end
+    val (width, height) = LocalConfiguration.current.run { screenWidthDp.dp to screenHeightDp.dp }
+    val list = rememberLazyListState()
+    if (head == null || width < height || room < 560.dp) {
+        val beside = room >= 500.dp
+        val side = if (beside) minOf(room * 0.36f, 260.dp) else minOf(room * 0.64f, height * 0.34f).coerceAtLeast(120.dp)
+        return GlassPage(title, list, trailing = bar?.let { { behind -> it(behind, false) } }, own = if (beside) side.value * 0.6f else side.value + 34f) {
+            if (head != null) item("head") { head(HeadShape(side, beside)) }
+            content()
+        }
+    }
     val page = LocalPage.current
-    val density = LocalDensity.current.density
+    val short = isShort()
+    val density = LocalDensity.current
+    // Past the mini player, which is over this pane on a phone.
+    val left = minOf(if (short) 352.dp else 420.dp, room / 2)
+    // On a phone it's between Back and the menu, and as big as lets the buttons be seen.
+    val side = if (short) minOf(left - 136.dp, height - e.top - e.bottom - with(density) { 64.sp.toDp() } - 68.dp).coerceAtLeast(96.dp) else minOf(left - 100.dp, height * 0.42f)
+    val scroll = rememberScrollState()
     val here = rememberLayerBackdrop()
-    val bounce = remember { IosBounce() }
-    val config = LocalConfiguration.current
-    // As tall as the screen lets it be with the first songs still in sight.
-    val height = minOf(config.screenWidthDp.dp * 1.29f, config.screenHeightDp.dp * 0.62f).coerceAtLeast(320.dp)
+    val bg = LocalPalette.current.bg
     SideEffect {
         page.title = title
-        page.under = { under(state, density, height.value * 0.58f, height.value * 0.64f) }
-        page.trailing = trailing
-        page.toTop = { state.animateScrollToItem(0) }
+        page.under = { 0f }
+        page.trailing = null
+        page.toTop = { coroutineScope { launch { scroll.animateScrollTo(0) }; list.animateScrollToItem(0) } }
     }
-    val accent = LocalPalette.current.accent
-    // White where the accent wouldn't stand out, as iOS has all its text on covers' colours.
-    WithDark(remember(accent, color) { OnColour.copy(accent = readable(accent, true, OVER_COLOUR).takeIf { contrast(it, color) >= 3f } ?: Color.White) }) {
-        Box(Modifier.fillMaxSize().background(color)) {
-            LazyColumn(Modifier.fillMaxSize().layerBackdrop(here).background(color), state, PaddingValues(bottom = edges.bottom), flingBehavior = IosFling, overscrollEffect = bounce) {
-                item("head") {
-                    if (art == null) Box(Modifier.fillMaxWidth().padding(top = edges.top + 52.dp)) { head() }
-                    else Box(Modifier.fillMaxWidth().heightIn(min = height)) {
-                        Box(Modifier.matchParentSize().graphicsLayer {
-                            val s = 1f + bounce.offset.y.coerceAtLeast(0f) / size.height
-                            scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0.5f, 1f)
-                            translationY = if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset * 0.28f else 0f
-                        }) {
-                            art(Modifier.fillMaxWidth().height(minOf(config.screenWidthDp.dp, height)))
-                            Box(Modifier.fillMaxSize().drawWithCache {
-                                val b = Brush.verticalGradient(0f to Color.Black.copy(0.30f), 0.2f to Color.Transparent, 0.44f to color.copy(0f), 0.60f to color.copy(0.55f), 0.76f to color)
-                                onDrawBehind { drawRect(b) }
-                            })
-                        }
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(color.copy(0f), color.copy(0.75f)), endY = 90f * density)).padding(top = 90.dp)) { head() }
-                    }
-                }
-                content()
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize().layerBackdrop(here).pageBackground(bg)) {
+            CompositionLocalProvider(LocalEdges provides e.copy(end = 0.dp), LocalPane provides e.start + left) {
+                Column(Modifier.width(e.start + left).fillMaxHeight().verticalScroll(scroll, flingBehavior = IosFling).padding(top = if (short) e.top else e.top + 52.dp, bottom = e.bottom)) { head(HeadShape(side, small = short, pane = true)) }
             }
-            Box(Modifier.fillMaxWidth().height(edges.top + 70.dp).softEdge(here, color, edges.top + 44.dp) { under(state, density, height.value * 0.48f, height.value * 0.60f) })
+            CompositionLocalProvider(LocalEdges provides e.copy(start = 0.dp), LocalPane provides room - left + e.end) {
+                LazyColumn(Modifier.weight(1f).fillMaxHeight(), list, PaddingValues(top = e.top, bottom = e.bottom), flingBehavior = IosFling, content = content)
+            }
         }
+        // Only under the system's bar: the cover begins where it ends.
+        Box(Modifier.fillMaxWidth().height(e.top).softEdge(here, bg, e.top - 16.dp) { maxOf(ramp(0f, 16f * density.density, scroll.value.toFloat()), under(list, density.density, 0f, 16f)) })
+        if (bar != null) Box(Modifier.padding(start = e.start + left - 60.dp, top = e.top)) { bar(here, true) }
     }
 }
 
+/** A line of text, or its place while it isn't known: as tall as it, and drawn as far as [late] says. */
 @Composable
-private fun WithDark(p: Palette, content: @Composable () -> Unit) = xyz.yuuki.navidroid.ui.WithPalette(p, content)
+private fun Line(text: String?, style: TextStyle, late: State<Float>, centred: Boolean, modifier: Modifier = Modifier, width: Dp = 120.dp, lines: Int = 1, on: Modifier = Modifier) = AnimatedContent(
+    text, modifier, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) using null }, contentAlignment = if (centred) Alignment.TopCenter else Alignment.TopStart, label = "line",
+) { t -> if (t == null) Slot(style, late, Modifier.width(width)) else Text(t, on, style = style, textAlign = if (centred) TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis) }
 
-// ---- head -------------------------------------------------------------------------------------
-
-/** Title, who made it, facts, buttons and a longer note, over the art or beside [cover]. */
 @Composable
-private fun Head(title: String, facts: String, by: String? = null, onBy: (() -> Unit)? = null, note: String? = null, name: Boolean = false, cover: (@Composable (Modifier) -> Unit)?, buttons: @Composable RowScope.() -> Unit) {
-    val align = if (cover == null) TextAlign.Center else TextAlign.Start
+private fun Slot(style: TextStyle, late: State<Float>, modifier: Modifier) = LocalPalette.current.fill.let { fill ->
+    Text("", modifier.clearAndSetSemantics {}.drawBehind {
+        val h = style.fontSize.toPx() * 0.8f
+        drawRoundRect(fill, Offset(0f, (size.height - h) / 2), Size(size.width, h), CornerRadius(h / 3), alpha = late.value)
+    }, style = style)
+}
+
+/** From 0 to 1 once a page has been waiting for a moment: one that comes from the disk is there before anything grey is. */
+@Composable
+private fun rememberLate(): State<Float> = remember { Animatable(0f) }.also { LaunchedEffect(it) { delay(200); it.animateTo(1f, tween(300)) } }.asState()
+
+/** What [Head] writes; null is what isn't known yet, and [by] "" that nobody is named. */
+private class Words(val title: String?, val by: String?, val facts: String?, val note: String? = null)
+
+/** Cover, title, who made it, facts, buttons and a longer note. Its height doesn't change as what's missing comes. [buttons] null: a place for them; [failed]: not even that. */
+@Composable
+private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boolean, onBy: (() -> Unit)? = null, artist: Boolean = false, cover: @Composable (Modifier) -> Unit, buttons: (@Composable RowScope.() -> Unit)?) {
+    val p = LocalPalette.current
+    val centred = !shape.beside
+    val small = shape.small
+    val card = if (artist) CircleShape else RoundedCornerShape(if (small) 10.dp else 14.dp)
+    @Composable
+    fun art() = Box(
+        Modifier.size(shape.side).shadow(if (small) 14.dp else 26.dp, card, ambientColor = Color.Black.copy(0.5f), spotColor = Color.Black.copy(0.6f)).clip(card).background(p.raised).border(0.6.dp, p.line, card),
+    ) { cover(Modifier.fillMaxSize()) }
     @Composable
     fun words() {
-        Text(
-            title, Modifier.semantics { heading() }, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            style = (if (name) glassText(38f, 800, leading = 1.08f) else glassText(27f, 700, leading = 1.15f)).copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading),
+        Line(
+            words.title, (if (artist) glassText(if (small) 24f else 32f, 800, leading = 1.12f) else glassText(if (small) 20f else 24f, 700, leading = 1.2f)).copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading),
+            late, centred, width = shape.side * 0.8f, lines = 3, on = Modifier.semantics { heading() },
         )
-        if (by != null) Text(by, if (onBy != null) Modifier.tap("Go to $by", onClick = onBy) else Modifier, Color.White.copy(0.92f), textAlign = align, maxLines = 2, overflow = TextOverflow.Ellipsis, style = glassText(20f, 500))
-        Text(facts, Modifier.padding(top = 3.dp), Color.White.copy(0.7f), textAlign = align, style = glassText(13f, 500))
+        if (words.by != "") Line(
+            words.by, glassText(if (small) 16f else 19f, 500, remember(p) { readable(p.accent, p.dark, 4.5f) }), late, centred, Modifier.padding(top = 2.dp), lines = 2,
+            on = if (onBy != null) Modifier.tap("Go to ${words.by}", onClick = onBy) else Modifier,
+        )
+        Line(words.facts, glassText(if (small) 12.5f else 13f, 500, p.text2), late, centred, Modifier.padding(top = 4.dp), 150.dp, 2)
     }
     @Composable
-    fun note(lines: Int) { if (note != null) Text(note, Modifier.fillMaxWidth().padding(top = 14.dp), Color.White.copy(0.85f), maxLines = lines, overflow = TextOverflow.Ellipsis, style = glassText(15f, leading = 1.3f)) }
-    if (cover == null) Column(Modifier.fillMaxWidth().inPage().padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        words()
-        Row(Modifier.padding(top = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically, buttons)
+    fun acts(modifier: Modifier) {
+        val side = if (small) 44.dp else 48.dp
+        if (failed) return
+        AnimatedContent(buttons != null, modifier, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(250)) using null }, label = "buttons") { there ->
+            CompositionLocalProvider(LocalSide provides side) {
+                Row(Modifier.heightIn(min = side), Arrangement.spacedBy(if (shape.pane) 12.dp else 14.dp), Alignment.CenterVertically) {
+                    if (there) buttons?.invoke(this)
+                    else for (w in listOf(side, PLAY, side)) Box(Modifier.weight(1f, fill = false).size(w, side).graphicsLayer { alpha = late.value }.background(p.fill, Capsule))
+                }
+            }
+        }
+    }
+    @Composable
+    fun note(lines: Int) { if (words.note != null) Text(words.note, Modifier.fillMaxWidth().padding(top = 14.dp), p.text2, textAlign = if (centred) TextAlign.Center else null, maxLines = lines, overflow = TextOverflow.Ellipsis, style = glassText(if (small) 13f else 14.5f, leading = 1.35f)) }
+    if (centred) Column(Modifier.fillMaxWidth().inPage(if (shape.pane) 16.dp else MARGIN, if (shape.pane) 16.dp else MARGIN).padding(top = if (small) 0.dp else 8.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        art()
+        Column(Modifier.padding(top = if (small) 12.dp else 20.dp), horizontalAlignment = Alignment.CenterHorizontally) { words() }
+        acts(Modifier.padding(top = if (small) 12.dp else 18.dp))
         note(3)
-    } else Row(Modifier.fillMaxWidth().inPage().padding(top = 4.dp, bottom = 14.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-        cover(Modifier.size(if (isTablet()) 220.dp else 128.dp))
+    } else Row(Modifier.fillMaxWidth().inPage().padding(top = 12.dp, bottom = 24.dp), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
+        art()
         Column(Modifier.weight(1f)) {
             words()
-            note(2)
-            Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically, buttons)
+            acts(Modifier.padding(top = 18.dp))
+            note(3)
         }
     }
 }
 
-@Composable
-private fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) = FilledButton(icon, null, label, Color.White.copy(0.18f), Color.White, Modifier.width(48.dp), 48.dp, onClick)
+private val PLAY = 164.dp
 
-/** Shuffle and Play, white with the page's [color] in it. */
+/** How tall a head's buttons are. */
+private val LocalSide = compositionLocalOf { 48.dp }
+
 @Composable
-private fun RowScope.PlayButtons(color: Color, playing: Boolean, onShuffle: () -> Unit, onPlay: () -> Unit) {
-    RoundButton(GlassIcons.Shuffle, "Shuffle", onShuffle)
-    (if (playing) "Pause" else "Play").let { FilledButton(if (playing) GlassIcons.Pause else GlassIcons.Play, it, it, Color.White, color, Modifier.weight(1f, fill = false).width(164.dp), 48.dp, onPlay) }
+private fun RoundButton(icon: ImageVector, label: String, color: Color = LocalPalette.current.text, onClick: () -> Unit) = LocalSide.current.let { FilledButton(icon, null, label, LocalPalette.current.fill, color, Modifier.width(it), it, onClick) }
+
+@Composable
+private fun RowScope.PlayButtons(playing: Boolean, onShuffle: () -> Unit, onPlay: () -> Unit) {
+    RoundButton(GlassIcons.Shuffle, "Shuffle", onClick = onShuffle)
+    (if (playing) "Pause" else "Play").let { FilledButton(if (playing) GlassIcons.Pause else GlassIcons.Play, it, it, LocalPalette.current.accent, OnAccent, Modifier.weight(1f, fill = false).width(PLAY), LocalSide.current, onPlay) }
 }
 
 @Composable
-private fun HeartRound(on: Boolean, onClick: () -> Unit) = RoundButton(if (on) GlassIcons.HeartFill else GlassIcons.Heart, if (on) "Remove from Your Library" else "Save to Your Library", onClick)
+private fun HeartRound(on: Boolean, onClick: () -> Unit) =
+    RoundButton(if (on) GlassIcons.HeartFill else GlassIcons.Heart, if (on) "Remove from Your Library" else "Save to Your Library", LocalPalette.current.run { if (on) accent else text }, onClick)
 
 /** Keeps a collection on the phone, with a ring that fills as its songs come in. */
 @Composable
 private fun PinButton(pin: Pinned, modifier: Modifier) {
     val coming = pin.on && pin.done < pin.total
+    val p = LocalPalette.current
     Box(
         modifier.tap(if (pin.on) "Remove download" else "Download", mark = HeldDisc) { pin.toggle() }.semantics { if (coming) stateDescription = "${pin.done} of ${pin.total} songs" }.drawBehind {
             if (!coming) return@drawBehind
             val s = Size(30.dp.toPx(), 30.dp.toPx())
             val at = Offset((size.width - s.width) / 2, (size.height - s.height) / 2)
             val line = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
-            drawArc(Color.White.copy(0.25f), 0f, 360f, false, at, s, style = line)
-            drawArc(Color.White, -90f, 360f * pin.done / pin.total, false, at, s, style = line)
+            drawArc(p.text3, 0f, 360f, false, at, s, style = line)
+            drawArc(p.accent, -90f, 360f * pin.done / pin.total, false, at, s, style = line)
         }, Alignment.Center,
-    ) { Glyph(if (pin.on && !coming) GlassIcons.Downloaded else GlassIcons.Download, if (coming) 14.dp else 20.dp, Color.White) }
+    ) { Glyph(if (pin.on && !coming) GlassIcons.Downloaded else GlassIcons.Download, if (coming) 14.dp else 20.dp) }
 }
 
-/** A cover as wide as the page, a little darker at the top: the clock is white over any of them. The small one of the list it was opened from stands in until it's here. */
 @Composable
-private fun WideCover(id: String?, modifier: Modifier) {
+private fun PinRound(pin: Pinned) = PinButton(pin, Modifier.size(LocalSide.current).clip(CircleShape).background(LocalPalette.current.fill))
+
+/** A cover at full size. Until it's here, the small one it was opened from stands in, or the one there was before. */
+@Composable
+private fun BigCover(id: String?, modifier: Modifier) {
     val ctx = LocalContext.current
-    AsyncImage(remember(id) { id?.let { coverRequest(ctx, it, 1000).placeholderMemoryCacheKey("$it@300").build() } }, null, modifier.drawWithCache {
-        val veil = Brush.verticalGradient(listOf(Color.Black.copy(0.38f), Color.Transparent), endY = 110.dp.toPx())
-        onDrawWithContent { drawContent(); drawRect(veil) }
-    }, contentScale = ContentScale.Crop)
+    val before = remember { arrayOfNulls<String>(1) }
+    val request = remember(id) {
+        val known = ctx.imageLoader.memoryCache
+        val small = listOfNotNull(id, before[0]).flatMap { listOf("$it@1000", "$it@300", "$it@120") }.firstOrNull { known?.get(MemoryCache.Key(it)) != null }
+        before[0] = id
+        id?.let { coverRequest(ctx, it, 1000).placeholderMemoryCacheKey(small).build() }
+    }
+    AsyncImage(request, null, modifier, contentScale = ContentScale.Crop)
 }
 
-/** The top of a collection's page: its cover, or something livelier where there's none or it says little. */
+/** A collection's cover, or something livelier once its songs are [there] where there's none or it says little. */
 @Composable
-private fun CollectionArt(kind: Kind, c: Collection, color: Color, modifier: Modifier) {
-    val covers = remember(c) { albumCovers(c.songs) }
-    when {
-        c.mix != null -> MixFlow(c.mix, c.coverArt, covers, modifier)
-        kind == Kind.Genre || kind == Kind.Decade -> GenreHeader(c.title, remember(c) { genreHand(c) }, modifier)
-        kind == Kind.Liked -> Box(modifier) {
-            PlaylistWall(covers, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(color.copy(0.5f)))
-            LikedCover(Modifier.align(BiasAlignment(0f, -0.05f)).size(150.dp).shadow(24.dp, RoundedCornerShape(10.dp)))
+private fun CollectionArt(c: Collection, there: Boolean, modifier: Modifier) {
+    val lively = c.mix != null || c.kind == Kind.Genre || c.kind == Kind.Decade || c.kind == Kind.Liked || c.coverArt == null
+    if (!lively) return BigCover(c.coverArt, modifier)
+    Crossfade(there, animationSpec = tween(350), label = "art") { on ->
+        val covers = remember(c) { albumCovers(c.songs) }
+        when {
+            !on -> TileCover(c.kind, c.id, c.coverArt, c.mix, modifier, 600)
+            c.mix != null -> MixFlow(c.mix, c.coverArt, covers, modifier)
+            c.kind == Kind.Genre || c.kind == Kind.Decade -> GenreHeader(c.title, remember(c) { genreHand(c) }, modifier)
+            c.kind == Kind.Liked -> BoxWithConstraints(modifier) {
+                PlaylistWall(covers, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Color(0x805038A0)))
+                LikedCover(Modifier.align(Alignment.Center).size(maxWidth * 0.46f).shadow(18.dp, RoundedCornerShape(10.dp)))
+            }
+            else -> PlaylistWall(covers, modifier)
         }
-        c.coverArt == null -> PlaylistWall(covers, modifier)
-        else -> WideCover(c.coverArt, modifier)
     }
 }
 
-/** What a page shows until it has something, or why it never will. */
+/** The places of songs that are on their way, as [SongRow] will draw them: with a number or with a cover. */
 @Composable
-private fun Pending(error: String?, retry: () -> Unit) =
-    if (error == null) Waiting() else Empty("Couldn't load this", error, GlassIcons.Offline) { FilledButton(GlassIcons.Refresh, "Try again", "Try again", Color.White.copy(0.18f), Color.White, onClick = retry) }
+private fun Coming(late: State<Float>, numbers: Boolean, section: Boolean = false, modifier: Modifier = Modifier) {
+    val told by remember { derivedStateOf { late.value > 0f } }
+    val fill = LocalPalette.current.fill
+    val compact = LocalCompact.current
+    val side = if (compact) 38.dp else 46.dp
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { if (told) { contentDescription = "Loading"; liveRegion = LiveRegionMode.Polite } }) {
+        if (section) Box(Modifier.inPage().padding(top = 28.dp, bottom = 10.dp)) { Slot(glassText(22f, 700), late, Modifier.width(110.dp)) }
+        for (w in floatArrayOf(0.52f, 0.38f, 0.66f, 0.45f, 0.58f, 0.34f, 0.62f, 0.48f)) Row(
+            Modifier.fillMaxWidth().inPage().heightIn(min = if (compact) 46.dp else if (numbers) 52.dp else 60.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            if (numbers) Box(Modifier.width(26.dp), Alignment.Center) { Slot(glassText(16f), late, Modifier.width(12.dp)) }
+            else Box(Modifier.size(side).graphicsLayer { alpha = late.value }.background(fill, RoundedCornerShape(7.dp)))
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Slot(glassText(16f), late, Modifier.fillMaxWidth(w))
+                if (!numbers) Slot(glassText(13.5f), late, Modifier.fillMaxWidth(w * 0.6f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Failed(error: String, retry: () -> Unit) = LocalPalette.current.let { p -> Empty("Couldn't load this", error, GlassIcons.Offline) { FilledButton(GlassIcons.Refresh, "Try again", "Try again", p.fill, p.text, onClick = retry) } }
 
 @Composable
 private fun MenuRow(text: String, icon: ImageVector, danger: Boolean = false, onClick: () -> Unit) = GlassMenuItem({ Text(text) }, onClick, danger = danger, leading = { Glyph(icon, 20.dp, if (danger) LocalPalette.current.danger else LocalPalette.current.text) })
 
 // ---- album, playlist, mix, genre, decade, liked songs -----------------------------------------
+
+/** A collection without its songs, from what it was opened with and what the library knows of it. */
+private fun sketch(kind: Kind, id: String, t: Tile?): Collection? =
+    if (kind == Kind.Playlist) cachedUi<List<Playlist>>("playlists")?.find { it.id == id }?.let { Collection.of(it, emptyList()) } ?: t?.sketch()
+    else if (kind == Kind.Liked) Collection(kind, id, "Liked Songs", null, App.it.prefs.username, null, emptyList())
+    else if (kind == Kind.Genre || kind == Kind.Decade) Collection(kind, id, if (kind == Kind.Genre) id else "${id}s", null, "", t?.coverArt, emptyList())
+    else t?.sketch()
+
+private fun Tile.sketch() = Collection(kind, id, title, mix?.description, mix?.by, coverArt, emptyList(), mix)
 
 @Composable
 fun GlassCollection(kind: Kind, id: String) {
@@ -293,51 +400,63 @@ fun GlassCollection(kind: Kind, id: String) {
     val load = rememberLoad("c:$kind:$id") { api.collection(kind, id) }
     val c = load.data
     val playing = player?.isPlaying == true && player.from == c?.title
-    val color = underWhite(collectionColor(kind, id, c, playing))
     val front = LocalFront.current
     DisposableEffect(c, front) {
         if (front) Selection.pool = c?.songs.orEmpty()
         onDispose { if (front) Selection.pool = emptyList() }
     }
+    Opened(kind, id, c, playing)
     val edit = remember(id) { PlaylistEdit() }
     var adding by remember { mutableStateOf(false) }
-    val beside = isLandscape()
+    val late = rememberLate()
+    val hint = remember(kind, id) { nav.hints[Route.Open(kind, id)] }
+    val before = remember(kind, id) { sketch(kind, id, hint) }
+    val shown = c ?: before
+    val error = load.error.takeIf { c == null && !load.loading }
 
-    ColourPage(
-        c?.title.orEmpty(), color, trailing = c?.let { { behind -> CollectionBar(behind, it, edit) { adding = true } } },
-        art = if (c == null || beside) null else { m -> CollectionArt(kind, c, color, m) },
-        head = {
-            if (c != null) Head(
-                c.title, by = c.by, onBy = c.artistId?.let { { nav.go(Route.Open(Kind.Artist, it)) } }, note = c.displayDescription,
-                facts = listOfNotNull(
-                    if (c.mix != null) "Made For You" else if (kind == Kind.Album) c.songs.firstNotNullOfOrNull { it.genre } ?: "Album" else if (kind == Kind.Playlist) "Playlist" else null,
-                    c.year.takeIf { it > 0 }?.toString(), length(c).takeIf { kind != Kind.Album && c.songs.isNotEmpty() },
-                ).joinToString(" · "),
-                cover = if (beside) { m -> TileCover(kind, id, c.coverArt, c.mix, m, 600) } else null,
-            ) {
-                if (c.songs.isNotEmpty()) PlayButtons(color, playing, { player?.play(c.songs, shuffled = true, from = c.title) }) { if (playing) player.toggle() else player?.play(c.songs, from = c.title) }
-                when {
-                    kind == Kind.Album -> HeartRound(Likes.isLiked(c.id, c.starred)) { Likes.toggle(c.id, c.starred, "albumId") }
-                    kind == Kind.Playlist -> HeartRound(c.id in Likes.playlists) { Likes.togglePlaylist(c.id) }
-                    kind == Kind.Genre || kind == Kind.Decade -> if (c.songs.isNotEmpty()) RoundButton(GlassIcons.Radio, "Radio") { player?.play(shuffledRadio(c.songs, App.it.prefs.radioFresh), from = "${c.title} Radio") }
-                    c.mix != null && c.by != null -> HeartRound(Likes.hasMix(kind, id)) { Likes.toggleMix(artistMixTile(kind, id, c.by, c.coverArt)) }
-                    else -> pinnedOf(c)?.let { PinButton(it, Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(0.18f))) }
-                }
-            }
+    CoverPage(
+        shown?.title.orEmpty(), c?.let { { behind, pane -> CollectionBar(behind, it, edit, pane) { adding = true } } },
+        head = if (error != null && shown == null) null else { shape ->
+            val what = if (kind == Kind.Album) c?.songs?.firstNotNullOfOrNull { it.genre } ?: "Album" else if (kind == Kind.Playlist && shown?.mix == null) "Playlist" else if (kind == Kind.Liked || kind == Kind.Genre || kind == Kind.Decade) null else "Made For You"
+            Head(
+                shape, Words(
+                    shown?.title, shown?.by ?: "".takeIf { c != null },
+                    if (c == null && kind == Kind.Album) hint?.subtitle?.ifBlank { null } else listOfNotNull(what, c?.year?.takeIf { it > 0 }?.toString(), c?.let(::length).takeIf { kind != Kind.Album && c?.songs?.isNotEmpty() == true }).joinToString(" · ").ifEmpty { if (c == null) null else "" },
+                    shown?.displayDescription,
+                ), late, error != null, onBy = c?.artistId?.let { { nav.open(Tile(Kind.Artist, it, c.by.orEmpty(), "Artist", null)) } },
+                cover = { m -> if (shown != null) CollectionArt(shown, c != null, m) },
+                buttons = c?.let {
+                    {
+                        if (c.songs.isNotEmpty()) PlayButtons(playing, { player?.play(c.songs, shuffled = true, from = c.title) }) { if (playing) player.toggle() else player?.play(c.songs, from = c.title) }
+                        val pin = pinnedOf(c)
+                        when {
+                            kind == Kind.Album -> HeartRound(Likes.isLiked(c.id, c.starred)) { Likes.toggle(c.id, c.starred, "albumId") }
+                            kind == Kind.Playlist -> HeartRound(c.id in Likes.playlists) { Likes.togglePlaylist(c.id) }
+                            kind == Kind.Genre || kind == Kind.Decade -> if (c.songs.isNotEmpty()) RoundButton(GlassIcons.Radio, "Radio") { player?.play(shuffledRadio(c.songs, App.it.prefs.radioFresh), from = "${c.title} Radio") }
+                            c.mix != null && c.by != null -> HeartRound(Likes.hasMix(kind, id)) { Likes.toggleMix(artistMixTile(kind, id, c.by, c.coverArt)) }
+                        }
+                        // In the bar there's room for it, beside the menu, but Liked Songs have no heart.
+                        if (pin != null && (shape.pane || kind == Kind.Liked)) PinRound(pin)
+                    }
+                },
+            )
         },
     ) {
-        if (c == null) return@ColourPage item("loading") { Pending(load.error.takeUnless { load.loading }, load.refresh) }
-        if (c.songs.isEmpty()) item("empty") { Empty("No songs", icon = GlassIcons.Note) } else item("line") { Box(Modifier.inPage(end = 0.dp)) { Rule() } }
+        if (error != null) return@CoverPage item("error") { Failed(error, load.refresh) }
+        if (c == null) return@CoverPage item("loading") { Coming(late, kind == Kind.Album, modifier = Modifier.animateItem(FADE, null, FADE)) }
+        if (c.songs.isEmpty()) item("empty") { Empty("No songs", icon = GlassIcons.Note) }
         val discs = if (kind == Kind.Album) discStarts(c.songs) else emptyList()
         itemsIndexed(c.songs, key = { i, s -> "$i:${s.id}" }) { i, s ->
-            if (i in discs) Text("Disc ${discs.indexOf(i) + 1}", Modifier.inPage().padding(top = 18.dp, bottom = 6.dp).semantics { heading() }, Color.White.copy(0.75f), style = glassText(15f, 600))
-            SongRow(
-                s, { player?.play(c.songs, i, from = c.title) }, number = if (kind == Kind.Album) s.track.takeIf { it > 0 } ?: (i + 1) else null, last = i == c.songs.lastIndex || i + 1 in discs, from = c.title,
-                note = "".takeIf { kind == Kind.Album && s.artist == c.by }, // it's in the head already
-            )
+            Column(Modifier.animateItem(FADE, null, null)) {
+                if (i in discs) Text("Disc ${discs.indexOf(i) + 1}", Modifier.inPage().padding(top = 18.dp, bottom = 6.dp).semantics { heading() }, LocalPalette.current.text2, style = glassText(15f, 600))
+                SongRow(
+                    s, { player?.play(c.songs, i, from = c.title) }, number = if (kind == Kind.Album) s.track.takeIf { it > 0 } ?: (i + 1) else null, last = i == c.songs.lastIndex || i + 1 in discs, from = c.title,
+                    note = "".takeIf { kind == Kind.Album && s.artist == c.by }, // it's in the head already
+                )
+            }
         }
         if (kind == Kind.Album) {
-            if (c.songs.isNotEmpty()) item("length") { Text(length(c), Modifier.inPage().padding(vertical = 14.dp), Color.White.copy(0.65f), style = glassText(13f)) }
+            if (c.songs.isNotEmpty()) item("length") { Text(length(c), Modifier.inPage().padding(vertical = 14.dp), LocalPalette.current.text2, style = glassText(13f)) }
             if (c.artistId != null) item("more") { MoreBy(c.artistId, c.by.orEmpty(), id) }
         }
     }
@@ -348,6 +467,15 @@ fun GlassCollection(kind: Kind, id: String) {
     if (adding && c != null) AddToPlaylist(c.songs) { adding = false }
 }
 
+private val FADE = tween<Float>(250)
+
+/** What opening the page does in either style. Apart, since the colour it works out for Classic changes for a while and nothing here is drawn with it. */
+@Composable
+private fun Opened(kind: Kind, id: String, c: Collection?, playing: Boolean) { collectionColor(kind, id, c, playing) }
+
+@Composable
+private fun Opened(id: String, a: ArtistPage?) { artistColor(id, a) }
+
 private fun length(c: Collection) = "${count(c.songs.size, "song")}, ${formatLength(c.duration)}"
 
 /** Their other releases, asked for once the end of the album is in sight. */
@@ -357,19 +485,18 @@ private fun MoreBy(artist: String, name: String, except: String) {
     val albums = rememberLoad("albums:$artist") { api.artistAlbums(artist) }.data.orEmpty().filter { it.id != except }.sortedByDescending { it.year }
     if (albums.isEmpty()) return
     Column {
-        GlassSection("More by $name", { nav.go(Route.Open(Kind.Artist, artist)) })
+        GlassSection("More by $name", { nav.open(Tile(Kind.Artist, artist, name, "Artist", null)) })
         Carousel(albums, { it.id }) { TileCard(it.release()) }
     }
 }
 
-/** Download and menu, at the end of the bar. */
+/** Download and menu, at the end of the bar. In a [pane] the first is with the rest of the buttons. */
 @Composable
-private fun CollectionBar(behind: Backdrop, c: Collection, edit: PlaylistEdit, onAdd: () -> Unit) {
+private fun CollectionBar(behind: Backdrop, c: Collection, edit: PlaylistEdit, pane: Boolean, onAdd: () -> Unit) {
     val nav = LocalNav.current
     val player = LocalPlayer.current
     val scope = rememberCoroutineScope()
-    // Liked songs, with no heart of their own, have it beside Play.
-    val pin = if (c.kind == Kind.Liked) null else pinnedOf(c)
+    val pin = if (pane || c.kind == Kind.Liked) null else pinnedOf(c)
     GlassMenuButton(behind, beside = pin?.let { { PinButton(it, Modifier.padding(start = 4.dp).size(42.dp, 44.dp)) } }) { close ->
         MenuShortcuts {
             MenuShortcut("Play next", GlassIcons.PlayNext) { close(); player?.playNext(c.songs); toast("Playing next") }
@@ -377,7 +504,7 @@ private fun CollectionBar(behind: Backdrop, c: Collection, edit: PlaylistEdit, o
             if (c.kind == Kind.Album || c.kind == Kind.Playlist) MenuShortcut("Share", GlassIcons.Share) { close(); shareLink(scope, c.id, c.title, false) }
         }
         MenuRow("Add to playlist", GlassIcons.AddToPlaylist) { close(); onAdd() }
-        if (c.artistId != null) MenuRow("Go to artist", GlassIcons.Artist) { close(); nav.go(Route.Open(Kind.Artist, c.artistId)) }
+        if (c.artistId != null) MenuRow("Go to artist", GlassIcons.Artist) { close(); nav.open(Tile(Kind.Artist, c.artistId, c.by.orEmpty(), "Artist", null)) }
         if (c.kind == Kind.Album || c.kind == Kind.Playlist) MenuRow("Copy link", GlassIcons.Copy) { close(); shareLink(scope, c.id, c.title, true) }
         if (c.kind == Kind.Playlist) {
             val hidden = c.id in Hidden.playlists
@@ -480,18 +607,20 @@ fun GlassArtist(id: String) {
     var allTop by rememberSaveable { mutableStateOf(false) }
     var allCollabs by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf<List<Song>?>(null) }
-    val shell = artistColor(id, a)
+    Opened(id, a)
+    val nav = LocalNav.current
+    val late = rememberLate()
+    val hint = remember(id) { nav.hints[Route.Open(Kind.Artist, id)] }
     val photo = a?.artist?.coverArt
     val real = hasPhoto(photo)
-    val color = underWhite(if (real == true) rememberCoverColor(photo) else shell)
-    val beside = isLandscape()
-    val title = a?.artist?.name.orEmpty()
+    val title = a?.artist?.name ?: hint?.title
+    val error = load.error.takeIf { a == null && !load.loading }
     /** Everything of theirs, for [act]. */
     fun withSongs(p: ArtistPage, act: (List<Song>) -> Unit) = App.it.scope.launch(Dispatchers.Main) { runCatching { api.artistSongs(p) }.onSuccess(act).onFailure { toast("Couldn't load $title") } }
 
-    ColourPage(
-        title, color, trailing = a?.let {
-            { behind ->
+    CoverPage(
+        title.orEmpty(), a?.let {
+            { behind, _ ->
                 GlassMenuButton(behind) { close ->
                     MenuShortcuts {
                         MenuShortcut("Play next", GlassIcons.PlayNext) { close(); withSongs(it) { s -> player?.playNext(s); toast("Playing next") } }
@@ -501,36 +630,38 @@ fun GlassArtist(id: String) {
                 }
             }
         },
-        art = if (a == null || beside) null else { m ->
-            if (real == true) WideCover(photo, m)
-            else if (real == false) ArtistHeader(null, a.image, remember(a) { (a.albums + a.appearsOn).mapNotNull { it.coverArt } }, color, m)
-        },
-        head = {
-            if (a != null) Head(
-                title, a.albums.partition { it.single }.let { (singles, albums) -> listOfNotNull(count(albums.size, "album"), count(singles.size, "single")).joinToString(" · ") }, name = true,
-                cover = if (beside) { m -> Cover(if (real == false) a.image else photo, 600, m, CircleShape) } else null,
-            ) {
-                val playing = player?.isPlaying == true && player.from == title
-                PlayButtons(color, playing, { withSongs(a) { player?.play(it, shuffled = true, from = title) } }) {
-                    if (playing) player.toggle() else if (a.top.isNotEmpty()) player?.play(a.top, from = title) else withSongs(a) { player?.play(it, from = title) }
-                }
-                HeartRound(Likes.isLiked(id, a.artist.starred)) { Likes.toggle(id, a.artist.starred, "artistId") }
-            }
+        head = if (error != null && title == null) null else { shape ->
+            Head(
+                shape, Words(title, "", if (a == null) hint?.subtitle else a.albums.partition { it.single }.let { (singles, albums) -> listOfNotNull(count(albums.size, "album"), count(singles.size, "single")).joinToString(" · ") }),
+                late, error != null, artist = true,
+                // Without a photo, their most played album.
+                cover = { m -> BigCover(if (real == null) hint?.coverArt else if (real) photo else a?.image, m) },
+                buttons = a?.let {
+                    {
+                        val playing = player?.isPlaying == true && player.from == title
+                        PlayButtons(playing, { withSongs(a) { player?.play(it, shuffled = true, from = title) } }) {
+                            if (playing) player.toggle() else if (a.top.isNotEmpty()) player?.play(a.top, from = title) else withSongs(a) { player?.play(it, from = title) }
+                        }
+                        HeartRound(Likes.isLiked(id, a.artist.starred)) { Likes.toggle(id, a.artist.starred, "artistId") }
+                    }
+                },
+            )
         },
     ) {
-        if (a == null) return@ColourPage item("loading") { Pending(load.error.takeUnless { load.loading }, load.refresh) }
+        if (error != null) return@CoverPage item("error") { Failed(error, load.refresh) }
+        if (a == null) return@CoverPage item("loading") { Coming(late, false, section = true, modifier = Modifier.animateItem(FADE, null, FADE)) }
         val (singles, albums) = a.albums.partition { it.single }
         /** The first five of [songs], up to [most] when opened. */
         fun some(name: String, songs: List<Song>, most: Int, open: Boolean, toggle: () -> Unit) {
             if (songs.isEmpty()) return
-            item(name) { GlassSection(name) { if (songs.size > 5) TextButton(toggle) { Text(if (open) "Show less" else "See more", color = Color.White.copy(0.75f)) } } }
+            item(name) { GlassSection(name) { if (songs.size > 5) TextButton(toggle) { Text(if (open) "Show less" else "See more") } } }
             val shown = songs.take(if (open) most else 5)
             itemsIndexed(shown, key = { _, s -> name + s.id }) { i, s -> SongRow(s, { player?.play(songs, i, from = title) }, last = i == shown.lastIndex, from = title) }
         }
         some("Popular", a.top, 10, allTop) { allTop = !allTop }
         item("mixes") {
             GlassSection("Mixes")
-            Carousel(listOf(Kind.ArtistMix, Kind.ArtistRadio), { it.name }) { TileCard(artistMixTile(it, id, title, a.image)) }
+            Carousel(listOf(Kind.ArtistMix, Kind.ArtistRadio), { it.name }) { TileCard(artistMixTile(it, id, title.orEmpty(), a.image)) }
         }
         for ((name, releases) in listOf("Albums" to albums, "Singles and EPs" to singles)) if (releases.isNotEmpty()) item(name) {
             GlassSection(name)

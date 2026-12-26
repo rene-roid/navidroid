@@ -183,12 +183,13 @@ internal fun under(state: LazyListState, density: Float, from: Float, to: Float,
 /**
  * A page: large title that leaves with the content, veil under the bar, bounce at both ends. Where height [isShort], or in
  * a pane, the title is small, on the line of Back and the buttons, only the status bar is veiled and nothing takes the
- * title's place in the bar. [title] null: no title of its own, nor in the bar. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
+ * title's place in the bar. [title] null: no title of its own, nor in the bar; [own]: [content] has it, and it's under the bar
+ * once scrolled so many dp. [onRefresh]: pulling down past the top calls it. [over] is drawn on top, with the page to refract.
  */
 @Composable
 fun GlassPage(
     title: String?, state: LazyListState = rememberLazyListState(), refreshing: Boolean = false, onRefresh: (() -> Unit)? = null,
-    trailing: (@Composable (Backdrop) -> Unit)? = null, over: @Composable BoxScope.(Backdrop) -> Unit = {}, horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    trailing: (@Composable (Backdrop) -> Unit)? = null, over: @Composable BoxScope.(Backdrop) -> Unit = {}, horizontalAlignment: Alignment.Horizontal = Alignment.Start, own: Float? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val edges = LocalEdges.current
@@ -214,7 +215,7 @@ fun GlassPage(
     }
     SideEffect {
         page.title = title.orEmpty()
-        page.under = { if (title == null || small) 0f else under(state, density, 24f, 40f, first) }
+        page.under = { if (title == null || small) 0f else under(state, density, own ?: 24f, (own ?: 24f) + 16f, first) }
         page.trailing = trailing
         page.toTop = { state.animateScrollToItem(0) }
     }
@@ -228,14 +229,14 @@ fun GlassPage(
     Box(Modifier.fillMaxSize().then(if (stays) Modifier.pageBackground(color) else Modifier)) {
         LazyColumn(
             Modifier.fillMaxSize().then(if (stays) Modifier.padding(top = edges.top + 44.dp).fadesAtTop(state).layerBackdrop(here) else Modifier.layerBackdrop(here).pageBackground(color)), state,
-            PaddingValues(top = if (stays) 0.dp else if (root || small && title != null) edges.top else edges.top + 52.dp, bottom = edges.bottom),
+            PaddingValues(top = if (stays) 0.dp else if (root || small && title != null && own == null) edges.top else edges.top + 52.dp, bottom = edges.bottom),
             horizontalAlignment = horizontalAlignment, flingBehavior = IosFling, overscrollEffect = bounce,
         ) {
             if (onRefresh != null) item("refresh") {
                 val room by animateFloatAsState(if (refreshing) 1f else 0f, swiftSpring(0.4f), label = "refresh")
                 Box(Modifier.fillMaxWidth().height(44.dp * room), Alignment.Center) { if (room > 0.05f) Spinner(Modifier.alpha(room)) }
             }
-            if (title != null && !stays) item("title") {
+            if (title != null && own == null && !stays) item("title") {
                 if (small) line(title, Modifier)
                 else Box(Modifier.fillMaxWidth().heightIn(min = if (root) 44.dp else 50.dp).inPage(end = if (root) 158.dp else MARGIN), Alignment.CenterStart) {
                     val style = glassText(34f, 800, leading = 1.1f)

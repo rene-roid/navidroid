@@ -226,7 +226,14 @@ class Nav {
         stack.add(r)
     }
 
-    fun open(t: Tile) = go(Route.Open(t.kind, t.id))
+    /** What a page was opened with, for it to show while it loads. Only in memory. */
+    val hints = mutableMapOf<Route, Tile>()
+
+    fun open(t: Tile) {
+        val r = Route.Open(t.kind, t.id)
+        hints[r] = t
+        go(r)
+    }
 
     /** Settings, or back to its first page from any of the others. */
     fun settings() {
