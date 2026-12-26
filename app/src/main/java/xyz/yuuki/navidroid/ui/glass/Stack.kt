@@ -4,6 +4,8 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
@@ -32,11 +34,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -175,6 +183,24 @@ fun rememberPageStack(nav: Nav): PageStack {
     return stack
 }
 
+/** A swipe back from the left edge, before a row or a carousel there takes it. Up and down it's still theirs. */
+private fun Modifier.fromEdge(stack: PageStack) = pointerInput(stack) {
+    awaitEachGesture {
+        val d = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (d.position.x > 18.dp.toPx()) return@awaitEachGesture
+        val speed = VelocityTracker()
+        var going = false
+        while (true) {
+            val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == d.id } ?: break
+            if (!c.pressed || c.isConsumed) { if (going) stack.release(if (c.isConsumed) 0f else -speed.calculateVelocity().x / size.width); break }
+            speed.addPointerInputChange(c)
+            val moved = c.position - d.position
+            if (!going && abs(moved.y) > viewConfiguration.touchSlop) break
+            if (going || moved.x > viewConfiguration.touchSlop) { going = true; stack.drag(-c.positionChange().x / size.width); c.consume() }
+        }
+    }
+}
+
 @Composable
 fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content: @Composable (Route) -> Unit) {
     PredictiveBackHandler(active && stack.canGoBack) { gesture ->
@@ -209,7 +235,8 @@ fun StackView(stack: PageStack, active: Boolean, covered: () -> Boolean, content
                         drawContent()
                         if (!front) drawRect(Color.Black, alpha = (0.10f * stack.shown.value).coerceIn(0f, 1f))
                     }
-                        // From anywhere, unless a carousel or a row claims the drag.
+                        .then(if (front && n > 1) Modifier.fromEdge(stack) else Modifier)
+                        // From anywhere else, unless a carousel or a row claims the drag.
                         .draggable(drag, Orientation.Horizontal, enabled = front && n > 1, onDragStopped = { stack.release(-it / width) })
                         .then(if (front) Modifier else Modifier.clearAndSetSemantics {}).placedWhile { front || stack.shown.value < 1f },
                 ) {
