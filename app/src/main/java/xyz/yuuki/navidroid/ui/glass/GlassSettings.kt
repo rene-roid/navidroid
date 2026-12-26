@@ -41,11 +41,11 @@ import kotlin.math.roundToInt
 
 private val ROUND = 26.dp
 
-/** For what is read as a column: past a phone's width it stays in the middle, its title included. */
+/** For what is read as a column: past a phone's width it stays in the middle, its title included. [width]: how much of it at most. */
 @Composable
-fun SettingsColumn(content: @Composable () -> Unit) {
+fun SettingsColumn(width: Dp = 640.dp, content: @Composable () -> Unit) {
     val e = LocalEdges.current
-    val spare = ((pageWidth() - e.start - e.end - 640.dp) / 2).coerceAtLeast(0.dp)
+    val spare = ((pageWidth() - e.start - e.end - width) / 2).coerceAtLeast(0.dp)
     CompositionLocalProvider(LocalEdges provides e.copy(start = e.start + spare, end = e.end + spare, spare = spare), content = content)
 }
 

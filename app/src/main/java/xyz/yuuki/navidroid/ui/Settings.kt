@@ -1,5 +1,13 @@
 package xyz.yuuki.navidroid.ui
 
+import androidx.compose.ui.graphics.lerp
+import xyz.yuuki.navidroid.ui.glass.listColumns
+import xyz.yuuki.navidroid.ui.glass.FocusMark
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -552,7 +560,7 @@ internal val SettingsWidth = Modifier.widthIn(max = 640.dp).fillMaxWidth()
 /** A settings page: its title, then [content] in a column no wider than a phone; in Classic, as wide as the screen with [wide]. */
 @Composable
 internal fun SettingsPage(title: String, wide: Boolean = false, content: LazyListScope.() -> Unit) {
-    if (isGlass) return SettingsColumn { GlassPage(title, content = content) }
+    if (isGlass) return SettingsColumn(if (wide) 1000.dp else 640.dp) { GlassPage(title, content = content) }
     LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally) {
         item { Box(if (wide) Modifier else SettingsWidth) { BackTitle(title) } }
         content()
@@ -606,15 +614,16 @@ internal fun IconTile(icon: ImageVector, tint: Color) = if (isGlass) {
 /**
  * Titles wrap rather than cut off, so a large font scale costs height, not words. A row that is a switch or an option says
  * so with [role], and whether it's on with [on]; its control is then only for the eyes and the finger. [ruled]: with
- * Liquid Glass' hairline over it. Not [merged], it's read as part of the row it's in.
+ * Liquid Glass' hairline over it. Not [merged], it's read as part of the row it's in. With a [source], whoever has it shows what's pressed.
  */
 @Composable
 internal fun SettingRow(
     title: String, subtitle: String? = null, onClick: (() -> Unit)? = null, icon: ImageVector? = null, tint: Color = Accent, subtitleLines: Int = Int.MAX_VALUE,
-    color: Color = Color.Unspecified, role: Role = Role.Button, on: Boolean? = null, enabled: Boolean = true, ruled: Boolean = true, merged: Boolean = true, trailing: @Composable () -> Unit = {},
+    color: Color = Color.Unspecified, role: Role = Role.Button, on: Boolean? = null, enabled: Boolean = true, ruled: Boolean = true, merged: Boolean = true,
+    source: MutableInteractionSource? = null, trailing: @Composable () -> Unit = {},
 ) = Row(
     Modifier.fillMaxWidth().then(if (ruled) Modifier.rowRule(if (icon != null) 58.dp else 16.dp) else Modifier)
-        .then(if (onClick != null) Modifier.clickable(enabled, role = role, onClick = onClick) else Modifier)
+        .then(if (onClick != null) Modifier.clickable(source, if (source != null) FocusMark else LocalIndication.current, enabled, role = role, onClick = onClick) else Modifier)
         .semantics(mergeDescendants = merged) { if (on != null) if (role == Role.Switch) toggleableState = ToggleableState(on) else selected = on }
         .heightIn(min = if (isGlass) 52.dp else 60.dp).padding(horizontal = 16.dp, vertical = if (isGlass) 8.dp else 10.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -1024,6 +1033,7 @@ private fun AccountsSheet(onDismiss: () -> Unit, onAdd: () -> Unit) {
 fun SettingsScreen(onLogout: () -> Unit, onAddAccount: () -> Unit) {
     val nav = LocalNav.current
     val open = LocalBeside.current?.open // beside its open category, the list is names alone
+    var held by remember { mutableStateOf<Route?>(null) } // the mark goes to what's under the finger, as it will be once it's let go
     SettingsPage("Settings") {
         item { AccountCard(onLogout, onAddAccount) }
         items(categories) { group ->
@@ -1032,9 +1042,15 @@ fun SettingsScreen(onLogout: () -> Unit, onAddAccount: () -> Unit) {
                 group.forEach { c ->
                     if (open == null) NavRow(c.title, c.summary(), c.icon, c.tint ?: Sub) { nav.category(c.route) }
                     else {
-                        val on = c.route == open
-                        Box(if (on) Modifier.marked(Accent) else Modifier) {
-                            SettingRow(c.title, onClick = { nav.category(c.route) }, icon = c.icon, tint = c.tint ?: Sub, color = if (on) OnAccent else Color.Unspecified, role = Role.Tab, on = on, ruled = false)
+                        val source = remember { MutableInteractionSource() }
+                        val pressed by source.collectIsPressedAsState()
+                        LaunchedEffect(pressed) { if (pressed) held = c.route else if (held == c.route) held = null }
+                        val mark by animateFloatAsState(if (c.route == (held ?: open)) 1f else 0f, tween(140), label = "mark")
+                        Box(Modifier.marked(Accent.copy(alpha = mark))) {
+                            SettingRow(
+                                c.title, onClick = { nav.category(c.route) }, icon = c.icon, tint = c.tint ?: Sub, color = lerp(Ink, OnAccent, mark), role = Role.Tab, on = c.route == open,
+                                ruled = false, source = source,
+                            )
                         }
                     }
                 }
@@ -1300,20 +1316,24 @@ fun DownloadsScreen() {
     val done = states.count { it.value == Download.STATE_COMPLETED }
     val failed = states.count { it.value == Download.STATE_FAILED }
     val kept = rememberKept(pins, states.size to syncing)
+    val across = if (isGlass) listColumns() else 1
 
     SettingsPage("Downloads", wide = true) {
         item {
             Card(Modifier.clip(RoundedCornerShape(8.dp)).background(Surface)) {
-                Text("$done songs • ${formatBytes(used)}", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    buildString {
-                        append(if (active.isEmpty()) "Everything is up to date" else "${active.size} left to download")
-                        if (failed > 0) append(" • $failed failed, retried on next sync")
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val words = @Composable {
+                    Text("$done songs • ${formatBytes(used)}", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        buildString {
+                            append(if (active.isEmpty()) "Everything is up to date" else "${active.size} left to download")
+                            if (failed > 0) append(" • $failed failed, retried on next sync")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (across == 1) { words(); Spacer(Modifier.height(12.dp)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (across > 1) Column(Modifier.weight(2f)) { words() }
                     val half = if (isGlass) Modifier.weight(1f) else Modifier
                     Button(
                         { offline.sync() }, half, enabled = !syncing,
@@ -1344,37 +1364,42 @@ fun DownloadsScreen() {
             if (isGlass) Empty("Nothing kept on this phone yet", how, GlassIcons.Download)
             else Text("Nothing yet. $how", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
         }
-        itemsIndexed(kept, key = { _, it -> "${it.tile.kind}:${it.tile.id}" }) { i, k ->
-            val t = k.tile
-            val total = k.songs.size
-            val have = k.songs.count { states[it] == Download.STATE_COMPLETED }
-            Slice(i, kept.size, 84.dp) { Row(Modifier.fillMaxWidth().clickable { nav.open(t) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(56.dp), 120)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("$have of $total downloaded", style = MaterialTheme.typography.bodySmall)
-                    if (have < total) LinearProgressIndicator(
-                        progress = { have / total.toFloat() }, Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp),
-                        color = AccentInk, trackColor = Ink.copy(alpha = .1f),
-                    )
+        val rows = kept.chunked(across)
+        itemsIndexed(rows, key = { _, it -> "${it[0].tile.kind}:${it[0].tile.id}" }) { i, row ->
+            Slice(i, rows.size, 84.dp) { Cells(row, across) { k ->
+                val t = k.tile
+                val total = k.songs.size
+                val have = k.songs.count { states[it] == Download.STATE_COMPLETED }
+                Row(Modifier.fillMaxWidth().clickable { nav.open(t) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(56.dp), 120)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("$have of $total downloaded", style = MaterialTheme.typography.bodySmall)
+                        if (have < total) LinearProgressIndicator(
+                            progress = { have / total.toFloat() }, Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp),
+                            color = AccentInk, trackColor = Ink.copy(alpha = .1f),
+                        )
+                    }
+                    IconButton({ offline.unpin(t.kind, t.id) }) { Icon(Icons.Rounded.Close, "Remove download", small, tint = Sub) }
                 }
-                IconButton({ offline.unpin(t.kind, t.id) }) { Icon(Icons.Rounded.Close, "Remove download", small, tint = Sub) }
             } }
         }
         if (isGlass && pins.isNotEmpty()) item { Footnote(about) }
         if (active.isNotEmpty()) {
             item { ListTitle("In progress") }
-            val some = active.take(50)
-            itemsIndexed(some, key = { _, it -> "dl" + it.request.id }) { i, d ->
-                val s = runCatching { xyz.yuuki.navidroid.Song.from(org.json.JSONObject(String(d.request.data))) }.getOrNull()
-                Slice(i, some.size, 68.dp) { Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(s?.coverArt, 120, Modifier.size(40.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(s?.title ?: d.request.id, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        LinearProgressIndicator(
-                            progress = { (d.percentDownloaded / 100f).coerceIn(0f, 1f) }, Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp),
-                            color = AccentInk, trackColor = Ink.copy(alpha = .1f),
-                        )
+            val some = active.take(50).chunked(across)
+            itemsIndexed(some, key = { _, it -> "dl" + it[0].request.id }) { i, row ->
+                Slice(i, some.size, 68.dp) { Cells(row, across) { d ->
+                    val s = runCatching { xyz.yuuki.navidroid.Song.from(org.json.JSONObject(String(d.request.data))) }.getOrNull()
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Cover(s?.coverArt, 120, Modifier.size(40.dp))
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(s?.title ?: d.request.id, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            LinearProgressIndicator(
+                                progress = { (d.percentDownloaded / 100f).coerceIn(0f, 1f) }, Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp),
+                                color = AccentInk, trackColor = Ink.copy(alpha = .1f),
+                            )
+                        }
                     }
                 } }
             }
@@ -1394,6 +1419,13 @@ fun DownloadsScreen() {
         confirmButton = { TextButton({ offline.unpinAll(); confirmClear = false }) { Text("Remove", color = Danger) } },
         dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel", color = Ink) } },
     )
+}
+
+/** A row's cells side by side, [across] of them where it's wide. */
+@Composable
+private fun <T> Cells(row: List<T>, across: Int, cell: @Composable (T) -> Unit) = if (across == 1) cell(row[0]) else Row {
+    row.forEach { Box(Modifier.weight(1f)) { cell(it) } }
+    repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
 }
 
 /** Over a list that's drawn as a card of its own in Liquid Glass. */

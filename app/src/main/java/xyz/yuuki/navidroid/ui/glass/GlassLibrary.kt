@@ -231,7 +231,7 @@ private fun filterRoom() = if (filtersInBar()) 0.dp else FILTER_BAR_HEIGHT * Loc
 
 /** Two list columns whenever each gets 280 dp or more inside the page's margins. */
 @Composable
-private fun listColumns(): Int {
+internal fun listColumns(): Int {
     val e = LocalEdges.current
     return if (pageWidth() - e.start - e.end - MARGIN * 2 >= 576.dp) 2 else 1
 }
