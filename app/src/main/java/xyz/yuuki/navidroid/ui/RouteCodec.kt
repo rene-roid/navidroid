@@ -14,6 +14,7 @@ fun Route.encode(): String = when (this) {
     Route.Search -> "Search"
     Route.Discover -> "Discover"
     Route.Library -> "Library"
+    Route.Playlists -> "Playlists"
     Route.Settings -> "Settings"
     Route.Downloads -> "Downloads"
     Route.Appearance -> "Appearance"
@@ -30,7 +31,7 @@ fun Route.encode(): String = when (this) {
 }
 
 private val simple = listOf(
-    Route.Home, Route.Discover, Route.Search, Route.Library, Route.Settings, Route.Downloads, Route.Appearance, Route.HiddenPlaylists, Route.SongCache,
+    Route.Home, Route.Discover, Route.Search, Route.Library, Route.Playlists, Route.Settings, Route.Downloads, Route.Appearance, Route.HiddenPlaylists, Route.SongCache,
     Route.ImageCache, Route.SavedInfo, Route.Playback, Route.DownloadSettings, Route.Server, Route.Storage, Route.About, Route.Stats,
 ).associateBy { it.encode() }
 
@@ -44,4 +45,16 @@ fun decodeRoute(s: String): Route? {
         "Jam" -> Route.Jam(s.substringAfter(":"))
         else -> null
     }
+}
+
+/**
+ * [stack] so that it begins at a tab the style has. Discover and Downloads are pages over Home, except that Classic has a
+ * tab for Discover; only Liquid Glass has one for the user's playlists, which elsewhere are in the library.
+ */
+fun rooted(stack: List<Route>, glass: Boolean): List<Route> = when (stack.firstOrNull()) {
+    null -> listOf(Route.Home)
+    Route.Downloads -> listOf(Route.Home) + stack
+    Route.Discover -> if (glass) listOf(Route.Home) + stack else stack
+    Route.Playlists -> if (glass) stack else listOf(Route.Library) + stack.drop(1)
+    else -> stack
 }

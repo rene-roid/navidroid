@@ -134,6 +134,7 @@ import xyz.yuuki.navidroid.ui.Sub
 import xyz.yuuki.navidroid.ui.isTablet
 import xyz.yuuki.navidroid.ui.isWide
 import xyz.yuuki.navidroid.ui.PlayerBar
+import xyz.yuuki.navidroid.ui.glass.GlassPlaylists
 import xyz.yuuki.navidroid.ui.glass.GlassShell
 import xyz.yuuki.navidroid.ui.glass.isGlass
 import xyz.yuuki.navidroid.ui.glass.placedWhile
@@ -256,6 +257,8 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
         onJamOpened()
     }
 
+    LaunchedEffect(isGlass) { nav.reroot() }
+
     // What each route shows, in either style.
     val page: @Composable (Route) -> Unit = { r ->
         when (r) {
@@ -263,6 +266,7 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
             Route.Discover -> DiscoverScreen()
             Route.Search -> SearchScreen()
             Route.Library -> LibraryScreen()
+            Route.Playlists -> if (isGlass) GlassPlaylists() else LibraryScreen()
             Route.Settings -> SettingsScreen(onLogout) { addingAccount = true }
             Route.Downloads -> DownloadsScreen()
             Route.Appearance -> AppearanceScreen()
@@ -290,8 +294,6 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
             Box((if (addingAccount) Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup() else Modifier).placedWhile { !addingAccount }) { GlassShell(nowPlaying, { nowPlaying = it }, page) }
             if (addingAccount) Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { LoginScreen({ addingAccount = false }) {} }
         }
-        // Liquid Glass can have Downloads for a tab; here it's a page over Home.
-        LaunchedEffect(Unit) { if (nav.stack.first() == Route.Downloads) nav.stack.add(0, Route.Home) }
         // The rail, the page and the player card share one sky tinted by the page, so it runs edge to edge.
         val top = nav.stack.last()
         Box(Modifier.fillMaxSize()) {

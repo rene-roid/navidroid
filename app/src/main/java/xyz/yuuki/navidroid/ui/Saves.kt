@@ -128,7 +128,8 @@ fun ObserveDiscovery(nav: Nav) {
         }
         nav.discovery = enabled
         hasDiscover.value = enabled
-        if (!enabled && nav.stack.first() == Route.Discover) nav.tab(Route.Search)
+        // Wherever it is: in Liquid Glass it's a page over Home.
+        if (!enabled) if (nav.stack.first() == Route.Discover) nav.tab(Route.Search) else nav.stack.removeAll { it == Route.Discover }
     }
     LaunchedEffect(nav.discovery, online, lifecycle) {
         if (!nav.discovery || !online) return@LaunchedEffect

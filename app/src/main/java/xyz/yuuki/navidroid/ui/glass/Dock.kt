@@ -45,9 +45,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,18 +72,15 @@ import xyz.yuuki.navidroid.ui.SaveButton
 
 class Tab(val route: Route, val name: String, val icon: ImageVector)
 
-/** Whether the server had Discover the last time it was asked, so that a tab doesn't become another right after opening the app. */
+/** Whether the server had Discover the last time it was asked, so that its button doesn't come in after the rest of Home. */
 val hasDiscover = Kept(App.it.prefs.discovery) { App.it.prefs.discovery = it }
 
-/**
- * Always four in the bar: Discover's place is for Downloads where the server has none. In the sidebar, [wide], Downloads
- * has its own at the bottom. Search goes last: it's the drop that parts from the bar.
- */
-fun tabs(wide: Boolean) = listOfNotNull(
-    Tab(Route.Home, "Home", GlassIcons.Home),
-    if (hasDiscover.value) Tab(Route.Discover, "Discover", GlassIcons.Discover) else Tab(Route.Downloads, "Downloads", GlassIcons.Downloaded).takeIf { !wide },
-    Tab(Route.Library, "Library", GlassIcons.Library), Tab(Route.Search, "Search", GlassIcons.Search),
+/** Shrunk, the bar leaves the tab in use at one end and [SEARCH] at the other. */
+val TABS = listOf(
+    Tab(Route.Home, "Home", GlassIcons.Home), Tab(Route.Search, "Search", GlassIcons.Search),
+    Tab(Route.Library, "Library", GlassIcons.Library), Tab(Route.Playlists, "Playlists", GlassIcons.Playlist),
 )
+val SEARCH = TABS.indexOfFirst { it.route == Route.Search }
 
 // iOS 27's measures, on a 402 pt wide screen.
 private val SIDE = 21.dp
@@ -157,7 +152,7 @@ internal val WIDE_MINI = 56.dp
  */
 @Composable
 fun BoxScope.Dock(
-    state: DockState, tabs: List<Tab>, tab: Int, left: Int, size: Size, behind: Backdrop, player: PlayerState?, open: () -> Float, away: () -> Float,
+    state: DockState, tab: Int, left: Int, size: Size, behind: Backdrop, player: PlayerState?, open: () -> Float, away: () -> Float,
     onTab: (Int) -> Unit, onOpen: () -> Unit, onPull: (Float) -> Unit, onLetGo: (Float) -> Unit,
 ) {
     val p = LocalPalette.current
@@ -167,8 +162,8 @@ fun BoxScope.Dock(
     val scope = rememberCoroutineScope()
     val pane = rememberLayerBackdrop()
     val copy = rememberLayerBackdrop()
-    val last = tabs.lastIndex
-    val pill = with(density) { ((size.width - 2 * SIDE.toPx() - GAP.toPx()) / tabs.size).toDp().coerceIn(77.dp, 112.dp) }
+    val last = TABS.lastIndex
+    val pill = with(density) { ((size.width - 2 * SIDE.toPx() - GAP.toPx()) / TABS.size).toDp().coerceIn(77.dp, 112.dp) }
     val step = with(density) { (size.width - 2 * SIDE.toPx() - GAP.toPx() - pill.toPx()) / last }
     val pick by rememberUpdatedState(onTab)
     val now by rememberUpdatedState(tab)
@@ -210,11 +205,11 @@ fun BoxScope.Dock(
                 translationX = lens.value * step
                 alpha = (1f - lens.pressure) * (1f - ramp(0f, 0.25f, state.bar.value))
             }.clip(Capsule).size(pill, PILL_HEIGHT).background(if (p.dark) Color.Black.copy(0.34f) else Color(0xFF8E8E93).copy(0.16f)))
-            TabRow(state, tabs, tab, left, step, pill, { if (it == tab) lerp(ink, p.text, lens.pressure) else p.text }) {
+            TabRow(state, tab, left, step, pill, { if (it == tab) lerp(ink, p.text, lens.pressure) else p.text }) {
                 if (state.small) { state.shrink(false); if (it != tab) onTab(it) } else onTab(it)
             }
             // A copy in the accent colour, only seen through the lens.
-            Box(Modifier.fillMaxSize().clearAndSetSemantics {}.alpha(0f).layerBackdrop(copy)) { TabRow(state, tabs, tab, left, step, pill, { p.accent }, 1.18f, null) }
+            Box(Modifier.fillMaxSize().clearAndSetSemantics {}.alpha(0f).layerBackdrop(copy)) { TabRow(state, tab, left, step, pill, { p.accent }, 1.18f, null) }
             if (!state.small) {
                 Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = SIDE).padding(bottom = lift).fillMaxWidth().height(BAR).then(lens.gestures))
                 Box(place.graphicsLayer { translationX = lens.value * step; alpha = ramp(0f, 0.12f, lens.pressure) }
@@ -298,20 +293,22 @@ internal fun MiniContent(state: DockState, player: PlayerState, song: Song, with
 }
 
 @Composable
-private fun TabRow(state: DockState, tabs: List<Tab>, tab: Int, left: Int, step: Float, pill: Dp, color: (Int) -> Color, scale: Float = 1f, onTap: ((Int) -> Unit)?) {
+private fun TabRow(state: DockState, tab: Int, left: Int, step: Float, pill: Dp, color: (Int) -> Color, scale: Float = 1f, onTap: ((Int) -> Unit)?) {
     val density = LocalDensity.current
-    val last = tabs.lastIndex
+    val last = TABS.lastIndex
     Box(Modifier.fillMaxSize()) {
-        tabs.forEachIndexed { i, t ->
+        TABS.forEachIndexed { i, t ->
             // Shrunk, only the tab in use and Search stay.
-            val stays = i == left || i == last
+            val stays = i == left || i == SEARCH
+            // One past Search would cross it on its way to the other end: it goes out here and comes in there.
+            val jumps = i == left && i > SEARCH
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = SIDE + 4.dp, bottom = state.lift + 4.dp).graphicsLayer {
                     val b = state.bar.value
-                    val centre = if (i == last) size.width / 2 + last * step + (pill / 2 + 4.dp - MINI / 2 - (SIDE_SMALL - SIDE)).toPx() else (MINI / 2 - 4.dp + SIDE_SMALL - SIDE).toPx()
-                    translationX = mix(i * step, centre - size.width / 2, if (stays) b else b * 0.6f)
+                    val centre = if (i == SEARCH) size.width / 2 + last * step + (pill / 2 + 4.dp - MINI / 2 - (SIDE_SMALL - SIDE)).toPx() else (MINI / 2 - 4.dp + SIDE_SMALL - SIDE).toPx()
+                    translationX = mix(i * step, centre - size.width / 2, if (jumps) (if (b < 0.5f) 0f else 1f) else if (stays) b else b * 0.6f)
                     translationY = mix(0f, (BAR - MINI).toPx() / 2 - (state.run { liftSmall() } - state.lift.toPx()), b)
-                    alpha = if (stays) 1f else 1f - ramp(0f, 0.30f, b)
+                    alpha = if (jumps) abs(1f - 2f * b).coerceAtMost(1f) else if (stays) 1f else 1f - ramp(0f, 0.30f, b)
                     scaleX = scale; scaleY = scale
                 }.size(pill, PILL_HEIGHT).then(
                     if (onTap == null) Modifier

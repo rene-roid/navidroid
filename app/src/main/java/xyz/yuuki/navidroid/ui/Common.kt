@@ -169,6 +169,8 @@ sealed interface Route {
     data object Search : Route
     data object Discover : Route
     data object Library : Route
+    /** The user's own, a tab of Liquid Glass; Classic has them in its library. */
+    data object Playlists : Route
     data object Settings : Route
     data object Downloads : Route
     data object Appearance : Route
@@ -214,6 +216,9 @@ class Nav {
     /** Bumped when the tab the user is already on gets tapped again. */
     var retap by androidx.compose.runtime.mutableIntStateOf(0)
 
+    /** After a change of style or of server: see [rooted]. */
+    fun reroot() = rooted(stack.toList(), isGlass).let { if (it != stack.toList()) { stack.clear(); stack.addAll(it) } }
+
     fun tab(r: Route) {
         if (stack.toList() == listOf(r)) retap++
         stack.clear()
@@ -226,7 +231,7 @@ class Nav {
         /** The stack as strings, so it comes back after the process was killed. */
         val Saver = androidx.compose.runtime.saveable.listSaver<Nav, String>(
             save = { nav -> nav.stack.map(Route::encode) },
-            restore = { saved -> Nav().apply { saved.mapNotNull(::decodeRoute).takeIf { it.isNotEmpty() }?.let { stack.clear(); stack.addAll(it) } } },
+            restore = { saved -> Nav().apply { saved.mapNotNull(::decodeRoute).takeIf { it.isNotEmpty() }?.let { stack.clear(); stack.addAll(it); reroot() } } },
         )
     }
 }
@@ -925,7 +930,7 @@ fun AddToPlaylist(songs: List<Song>, onDone: () -> Unit) {
         val (fresh, there) = if (have == null) songs to emptyList() else splitDuplicates(have, songs)
         if (there.isEmpty()) add(p, songs) else dupes = Triple(p, fresh, there)
     }
-    val mine = lists.data.orEmpty().filter { it.mix == null && !it.smart && it.owner == user && it.id !in Hidden.playlists }
+    val mine = lists.data.orEmpty().filter { it.editableBy(user) && it.id !in Hidden.playlists }
     if (isGlass) return GlassSheet(onDone) {
         SheetHead("Add to playlist", onDone)
         val c = LocalPalette.current

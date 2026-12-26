@@ -141,6 +141,6 @@ private fun Sample() = Box(Modifier.fillMaxWidth().height(140.dp).clearAndSetSem
         for (k in rings downTo 1) drawCircle(colors[k % colors.size], k * step, Offset(size.width * .22f, size.height * 1.05f))
     })
     Row(Modifier.glass(art, Capsule).padding(horizontal = 28.dp, vertical = 17.dp), Arrangement.spacedBy(32.dp)) {
-        listOf(GlassIcons.Home, GlassIcons.Discover, GlassIcons.Library, GlassIcons.Search).forEachIndexed { i, g -> Glyph(g, 25.dp, LocalPalette.current.run { if (i == 0) accent else text }) }
+        TABS.forEachIndexed { i, t -> Glyph(t.icon, 25.dp, LocalPalette.current.run { if (i == 0) accent else text }) }
     }
 }

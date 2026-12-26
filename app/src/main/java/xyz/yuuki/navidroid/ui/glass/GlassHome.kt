@@ -68,7 +68,7 @@ fun GlassHome() {
     val across = tileColumns()
     val compact = LocalCompact.current
     val (pulled, pull) = rememberPull(h.home.loading, h.refresh)
-    GlassPage(data?.greeting ?: "Hello", refreshing = pulled, onRefresh = pull, trailing = { HomeButtons(it) }) {
+    GlassPage(data?.greeting ?: "Hello", refreshing = pulled, onRefresh = pull, trailing = { HomeButtons(it, home = true) }) {
         if (offline) {
             item("offline") {
                 if (data != null || kept.isNotEmpty() || h.home.loading) OfflineNote(h)
@@ -125,15 +125,15 @@ internal fun rememberPull(loading: Boolean, refresh: () -> Unit): Pair<Boolean, 
     return pulled to { pulled = true; refresh() }
 }
 
-/** Downloads, where neither a tab nor the sidebar has them, and the avatar, which opens Settings. */
+/** The avatar, which opens Settings; at [home] with the pages that have no tab: Discover, and Downloads where the sidebar doesn't have them. */
 @Composable
-internal fun HomeButtons(behind: Backdrop) {
+internal fun HomeButtons(behind: Backdrop, home: Boolean = false) {
     val nav = LocalNav.current
     BarButtons(behind) {
-        val downloads = !isWide() && hasDiscover.value
-        if (downloads) BarButton(GlassIcons.Download, "Downloads") { nav.go(Route.Downloads) }
+        if (home && hasDiscover.value) BarButton(GlassIcons.Discover, "Discover") { nav.go(Route.Discover) }
+        if (home && !isWide()) BarButton(GlassIcons.Download, "Downloads") { nav.go(Route.Downloads) }
         val settings = { nav.go(Route.Settings); Unit }
-        Box(Modifier.size(if (downloads) 42.dp else 36.dp, 44.dp).tap("Settings", onClick = settings), Alignment.Center) {
+        Box(Modifier.size(if (home) 42.dp else 36.dp, 44.dp).tap("Settings", onClick = settings), Alignment.Center) {
             CompositionLocalProvider(LocalContentColor provides Color.White) { Box(Modifier.clearAndSetSemantics {}) { Avatar(30.dp, settings) } }
         }
     }

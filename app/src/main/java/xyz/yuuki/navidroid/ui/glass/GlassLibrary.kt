@@ -210,6 +210,10 @@ fun GlassLibrary(column: Boolean) {
     }
 }
 
+/** The playlists the user made. */
+@Composable
+fun GlassPlaylists() = GlassLibrary(false)
+
 /** Where the filters are in the page's list, after its title and the search box. */
 private const val FILTERS = 2
 

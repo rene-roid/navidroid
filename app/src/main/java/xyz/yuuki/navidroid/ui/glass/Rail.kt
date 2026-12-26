@@ -35,15 +35,15 @@ import xyz.yuuki.navidroid.ui.isTablet
 
 /** On wide screens the tabs stand in a pane of glass at the side: icons on a phone, names too on a tablet, and in landscape the library under them. */
 @Composable
-internal fun Sidebar(tabs: List<Tab>, tab: Int, behind: Backdrop, column: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
+internal fun Sidebar(tab: Int, behind: Backdrop, column: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
     val nav = LocalNav.current
     val here = nav.stack.last()
     val pane = rememberLayerBackdrop()
     Column(modifier.glass(behind, RoundedCornerShape(28.dp), exportTo = pane, tint = panelTint, tone = panelColor()).pointerInput(Unit) {}.padding(8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
         CompositionLocalProvider(LocalBehind provides pane) {
-            tabs.forEachIndexed { i, t ->
-                // The library is right below.
-                if (!column || t.route != Route.Library) SideItem(t.name, t.icon, i == tab, column) { onPick(i) }
+            TABS.forEachIndexed { i, t ->
+                // The library is right below, playlists included.
+                if (!column || t.route != Route.Library && t.route != Route.Playlists) SideItem(t.name, t.icon, i == tab, column) { onPick(i) }
             }
             if (column) Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) { CompositionLocalProvider(LocalEdges provides Edges(bottom = 8.dp)) { LibraryScreen(column = true) } }
             else Spacer(Modifier.weight(1f))

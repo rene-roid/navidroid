@@ -87,11 +87,10 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
     val up = player?.song != null // until playback is back there's no player to cover the page with
     val sheet = remember { PlayerSheet(scope, nowPlaying && up) }
     val wide = isWide()
-    val tabs = tabs(wide)
     val root = nav.stack.first()
-    val tab = tabs.indexOfFirst { it.route == root } // none for Downloads in the sidebar
+    val tab = TABS.indexOfFirst { it.route == root }
     var before by remember { mutableStateOf(0) } // the last tab that isn't Search
-    SideEffect { if (tab in 0..<tabs.lastIndex) before = tab }
+    SideEffect { if (tab >= 0 && tab != SEARCH) before = tab }
 
     // The player opens and closes by hand; what's remembered follows, and the other way around.
     val opened by rememberUpdatedState(onNowPlaying)
@@ -105,8 +104,8 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
 
     fun pick(i: Int) {
         focus.clearFocus()
-        if (nav.stack.toList() == listOf(tabs[i].route)) scope.launch { stack.pages.last().toTop() }
-        nav.tab(tabs[i].route)
+        if (nav.stack.toList() == listOf(TABS[i].route)) scope.launch { stack.pages.last().toTop() }
+        nav.tab(TABS[i].route)
         dock.shrink(false)
     }
 
@@ -158,7 +157,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                     TopBar(stack, behind, edges)
                     val away by animateFloatAsState(if (Selection.active || WindowInsets.isImeVisible && !wide) 1f else 0f, swiftSpring(0.35f, 1f), label = "away")
                     if (wide) {
-                        Sidebar(tabs, tab, behind, column, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(sidebar).padding(start = sideStart + 12.dp, top = safe.calculateTopPadding() + 12.dp, bottom = maxOf(12.dp, below)), { pick(it) })
+                        Sidebar(tab, behind, column, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(sidebar).padding(start = sideStart + 12.dp, top = safe.calculateTopPadding() + 12.dp, bottom = maxOf(12.dp, below)), { pick(it) })
                         player?.song?.let { song ->
                             val drop: Dp = lift + WIDE_MINI + 20.dp
                             Box(Modifier.fillMaxSize().graphicsLayer { translationY = away * drop.toPx() }) {
@@ -167,7 +166,7 @@ fun GlassShell(nowPlaying: Boolean, onNowPlaying: (Boolean) -> Unit, page: @Comp
                                 Mini(dock, player, song, place, { sheet.p.value }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
                             }
                         }
-                    } else Dock(dock, tabs, tab.coerceAtLeast(0), if (tab == tabs.lastIndex) before else tab.coerceAtLeast(0), size, behind, player, { sheet.p.value }, { away }, { pick(it) }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
+                    } else Dock(dock, tab.coerceAtLeast(0), if (tab == SEARCH) before else tab.coerceAtLeast(0), size, behind, player, { sheet.p.value }, { away }, { pick(it) }, sheet::open, sheet::pullFromMini, sheet::letGoFromMini)
                     SelectionBar(Modifier.align(Alignment.BottomCenter).padding(start = edges.start, end = edges.end, bottom = lift).widthIn(max = 560.dp), behind)
                 }
             }

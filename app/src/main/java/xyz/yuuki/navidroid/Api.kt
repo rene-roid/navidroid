@@ -188,6 +188,9 @@ data class Playlist(
 ) {
     val mix: Mix? = parseMix(name, comment)
 
+    /** Made by hand by [user], as opposed to generated, smart or someone else's. */
+    fun editableBy(user: String?) = mix == null && !smart && owner == user && !user.isNullOrEmpty()
+
     companion object {
         fun from(o: JSONObject) = Playlist(
             o.getString("id"), o.s("name") ?: "", o.s("comment") ?: "", o.s("owner") ?: "",
