@@ -14,6 +14,7 @@ fun Route.encode(): String = when (this) {
     Route.Search -> "Search"
     Route.Discover -> "Discover"
     Route.Library -> "Library"
+    Route.Playlists -> "Playlists"
     Route.Settings -> "Settings"
     Route.Downloads -> "Downloads"
     Route.Appearance -> "Appearance"
@@ -30,7 +31,7 @@ fun Route.encode(): String = when (this) {
 }
 
 private val simple = listOf(
-    Route.Home, Route.Discover, Route.Search, Route.Library, Route.Settings, Route.Downloads, Route.Appearance, Route.HiddenPlaylists, Route.SongCache,
+    Route.Home, Route.Discover, Route.Search, Route.Library, Route.Playlists, Route.Settings, Route.Downloads, Route.Appearance, Route.HiddenPlaylists, Route.SongCache,
     Route.ImageCache, Route.SavedInfo, Route.Playback, Route.DownloadSettings, Route.Server, Route.Storage, Route.About, Route.Stats,
 ).associateBy { it.encode() }
 
@@ -43,5 +44,38 @@ fun decodeRoute(s: String): Route? {
         "More" -> p.getOrNull(1)?.let { Route.More(s.substringAfter(":")) }
         "Jam" -> Route.Jam(s.substringAfter(":"))
         else -> null
+    }
+}
+
+/**
+ * [stack] so that it begins at a tab the style has. Discover and Downloads are pages over Home, except that Classic has a
+ * tab for Discover; only Liquid Glass has one for the user's playlists, which elsewhere are in the library.
+ */
+fun rooted(stack: List<Route>, glass: Boolean): List<Route> = when (stack.firstOrNull()) {
+    null -> listOf(Route.Home)
+    Route.Downloads -> listOf(Route.Home) + stack
+    Route.Discover -> if (glass) listOf(Route.Home) + stack else stack
+    Route.Playlists -> if (glass) stack else listOf(Route.Library) + stack.drop(1)
+    else -> stack
+}
+
+/** The pages that open from Settings, or from one that does. */
+private val settingsPages = setOf(
+    Route.Playback, Route.DownloadSettings, Route.Appearance, Route.HiddenPlaylists, Route.Stats, Route.Server, Route.Storage, Route.About,
+    Route.SongCache, Route.ImageCache, Route.SavedInfo,
+)
+
+/** Where in this stack the Settings are that the page on top is part of, or -1. */
+fun List<Route>.settingsAt(): Int = indexOfLast { it !in settingsPages }.takeIf { it >= 0 && this[it] == Route.Settings } ?: -1
+
+/** What's shown as one page: [route], [at] in the stack, and the pages of Settings after it when they share the screen. */
+data class Fold(val at: Int, val route: Route, val inner: List<Route> = emptyList())
+
+/** [stack] as pages: with [panes], Settings and what's open in it are one. */
+fun folded(stack: List<Route>, panes: Boolean): List<Fold> = buildList {
+    stack.forEachIndexed { i, r ->
+        val into = lastOrNull()
+        if (panes && into?.route == Route.Settings && r in settingsPages) this[lastIndex] = into.copy(inner = into.inner + r)
+        else add(Fold(i, r))
     }
 }

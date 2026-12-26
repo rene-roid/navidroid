@@ -5,11 +5,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import xyz.yuuki.navidroid.ui.glass.hasDiscover
+import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
+import xyz.yuuki.navidroid.ui.glass.Icon
+import xyz.yuuki.navidroid.ui.glass.IconButton
+import xyz.yuuki.navidroid.ui.glass.LocalPalette
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.readable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -122,7 +127,9 @@ fun ObserveDiscovery(nav: Nav) {
             runCatching { supportsDiscovery(api.call("getOpenSubsonicExtensions")) }.getOrDefault(false)
         }
         nav.discovery = enabled
-        if (!enabled && nav.stack.first() == Route.Discover) nav.tab(Route.Search)
+        hasDiscover.value = enabled
+        // Wherever it is: in Liquid Glass it's a page over Home.
+        if (!enabled) if (nav.stack.first() == Route.Discover) nav.tab(Route.Search) else nav.stack.removeAll { it == Route.Discover }
     }
     LaunchedEffect(nav.discovery, online, lifecycle) {
         if (!nav.discovery || !online) return@LaunchedEffect
@@ -137,16 +144,16 @@ fun ObserveDiscovery(nav: Nav) {
     }
 }
 
-private val HoldColor = Color(0xFFFFCF80)
+private val HoldColor @Composable get() = Color(0xFFFFCF80).let { if (isGlass) readable(it, LocalPalette.current.dark) else it }
 
 @Composable
 fun SaveButton(song: Song, size: Dp = 22.dp) {
     val state = Saves.state(song)
     IconButton({ Saves.save(song) }, enabled = state.canSave) {
         when (state) {
-            LibraryState.Saving -> CircularProgressIndicator(Modifier.size(size), Color.White, 2.dp)
-            LibraryState.Saved -> LikedHeart(Modifier.size(size), state.action)
-            LibraryState.Streaming -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = Color.White)
+            LibraryState.Saving -> CircularProgressIndicator(Modifier.size(size), Ink, 2.dp)
+            LibraryState.Saved -> if (isGlass) Icon(Icons.Rounded.Favorite, state.action, Modifier.size(size), tint = AccentInk) else LikedHeart(Modifier.size(size), state.action)
+            LibraryState.Streaming -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = Ink)
             LibraryState.Held -> Icon(Icons.Rounded.FavoriteBorder, state.action, Modifier.size(size), tint = HoldColor)
             LibraryState.Failed -> Icon(Icons.Rounded.Refresh, state.action, Modifier.size(size), tint = MaterialTheme.colorScheme.error)
         }
@@ -167,7 +174,7 @@ fun ServerMark(song: Song, full: Boolean = false) {
     val tint = when (state) {
         LibraryState.Held -> HoldColor
         LibraryState.Failed -> MaterialTheme.colorScheme.error
-        else -> Color.White.copy(alpha = .85f)
+        else -> Ink.copy(alpha = .85f)
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 5.dp)) {
         Icon(Icons.Rounded.CloudQueue, if (state == LibraryState.Streaming && !full) label else null, Modifier.size(16.dp), tint)

@@ -5,11 +5,15 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import xyz.yuuki.navidroid.ui.Route
 import xyz.yuuki.navidroid.ui.decodeRoute
+import xyz.yuuki.navidroid.ui.Fold
 import xyz.yuuki.navidroid.ui.encode
+import xyz.yuuki.navidroid.ui.folded
+import xyz.yuuki.navidroid.ui.rooted
+import xyz.yuuki.navidroid.ui.settingsAt
 
 class ShortcutsTest {
     private val routes = listOf(
-        Route.Home, Route.Search, Route.Library, Route.Settings, Route.Downloads, Route.Appearance, Route.HiddenPlaylists, Route.SongCache,
+        Route.Home, Route.Search, Route.Library, Route.Playlists, Route.Discover, Route.Settings, Route.Downloads, Route.Appearance, Route.HiddenPlaylists, Route.SongCache,
         Route.ImageCache, Route.SavedInfo, Route.Playback, Route.DownloadSettings, Route.Server, Route.Storage, Route.About, Route.Stats,
         Route.Open(Kind.Playlist, "pl-1"), Route.Open(Kind.Album, "a:b:c"), Route.Open(Kind.Artist, "ar-9"), Route.Open(Kind.Liked, "liked"),
         Route.Open(Kind.Genre, "Bossa Nova"), Route.Open(Kind.ArtistMix, "7"), Route.Open(Kind.ArtistRadio, "7"),
@@ -26,6 +30,33 @@ class ShortcutsTest {
     @Test
     fun everySimpleRouteHasADistinctName() {
         assertEquals(routes.size, routes.map { it.encode() }.toSet().size)
+    }
+
+    @Test
+    fun everyStackBeginsAtATab() {
+        val album = Route.Open(Kind.Album, "1")
+        assertEquals(listOf(Route.Home, Route.Discover, album), rooted(listOf(Route.Discover, album), glass = true))
+        assertEquals(listOf(Route.Discover, album), rooted(listOf(Route.Discover, album), glass = false))
+        for (glass in listOf(true, false)) {
+            assertEquals(listOf(Route.Home, Route.Downloads), rooted(listOf(Route.Downloads), glass))
+            assertEquals(listOf(Route.Home), rooted(emptyList(), glass))
+            assertEquals(listOf(Route.Search, album), rooted(listOf(Route.Search, album), glass))
+        }
+        assertEquals(listOf(Route.Playlists, Route.Settings), rooted(listOf(Route.Playlists, Route.Settings), glass = true))
+        assertEquals(listOf(Route.Library, Route.Settings), rooted(listOf(Route.Playlists, Route.Settings), glass = false))
+    }
+
+    @Test
+    fun settingsWithRoomForTwoPanesIsOnePage() {
+        val album = Route.Open(Kind.Album, "1")
+        val deep = listOf(Route.Home, Route.Settings, Route.Storage, Route.SongCache)
+        assertEquals(listOf(Fold(0, Route.Home), Fold(1, Route.Settings, listOf(Route.Storage, Route.SongCache))), folded(deep, panes = true))
+        assertEquals(deep.mapIndexed { i, r -> Fold(i, r) }, folded(deep, panes = false))
+        // What isn't Settings goes over it, and keeps its place in the stack.
+        assertEquals(listOf(Fold(0, Route.Home), Fold(1, Route.Settings, listOf(Route.Stats)), Fold(3, album)), folded(listOf(Route.Home, Route.Settings, Route.Stats, album), panes = true))
+        assertEquals(1, deep.settingsAt())
+        assertEquals(-1, listOf(Route.Home, Route.Settings, Route.Stats, album).settingsAt())
+        assertEquals(-1, listOf<Route>(Route.Stats).settingsAt())
     }
 
     @Test

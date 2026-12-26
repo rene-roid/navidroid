@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import xyz.yuuki.navidroid.ui.qrCode
 
 class JamTest {
     private val host: String? = null
@@ -104,6 +105,13 @@ class JamTest {
         val settings = JamSettings("Party", false, 0, SkipVotes.Two, JamOrder.End)
         assertEquals(settings, JamSettings.from(JSONObject(settings.toJson().toString())))
         assertEquals(JamSettings(), JamSettings.from(JSONObject()))
+    }
+
+    @Test
+    fun drawsTheLinkAsAQrCode() {
+        // Read back by zbar when it was written.
+        assertEquals(575268367, qrCode("http://192.168.1.10:8765/j/ABC234").contentDeepHashCode())
+        assertNull(qrCode("x".repeat(54)))
     }
 }
 

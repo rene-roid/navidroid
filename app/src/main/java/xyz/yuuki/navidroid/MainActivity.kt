@@ -11,12 +11,12 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,7 +26,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,12 +70,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -87,7 +88,6 @@ import androidx.navigation3.ui.NavDisplay
 import com.google.common.util.concurrent.ListenableFuture
 import xyz.yuuki.navidroid.ui.ArtistScreen
 import xyz.yuuki.navidroid.ui.Aurora
-import xyz.yuuki.navidroid.ui.Bg
 import xyz.yuuki.navidroid.ui.CollectionScreen
 import xyz.yuuki.navidroid.ui.DockedPlayer
 import xyz.yuuki.navidroid.ui.DownloadsScreen
@@ -131,6 +131,11 @@ import xyz.yuuki.navidroid.ui.Sub
 import xyz.yuuki.navidroid.ui.isTablet
 import xyz.yuuki.navidroid.ui.isWide
 import xyz.yuuki.navidroid.ui.PlayerBar
+import xyz.yuuki.navidroid.ui.glass.GlassPlaylists
+import xyz.yuuki.navidroid.ui.glass.GlassShell
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.placedWhile
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalConfiguration
 
 class MainActivity : ComponentActivity() {
@@ -249,14 +254,48 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
         onJamOpened()
     }
 
+    // What each route shows, in either style.
+    val page: @Composable (Route) -> Unit = { r ->
+        when (r) {
+            Route.Home -> HomeScreen()
+            Route.Discover -> DiscoverScreen()
+            Route.Search -> SearchScreen()
+            Route.Library -> LibraryScreen()
+            Route.Playlists -> if (isGlass) GlassPlaylists() else LibraryScreen()
+            Route.Settings -> SettingsScreen(onLogout) { addingAccount = true }
+            Route.Downloads -> DownloadsScreen()
+            Route.Appearance -> AppearanceScreen()
+            Route.HiddenPlaylists -> HiddenPlaylistsScreen()
+            Route.SongCache -> SongCacheScreen()
+            Route.ImageCache -> ImageCacheScreen()
+            Route.SavedInfo -> SavedInfoScreen()
+            Route.Playback -> PlaybackSettingsScreen()
+            Route.DownloadSettings -> DownloadSettingsScreen()
+            Route.Server -> ServerScreen()
+            Route.Storage -> StorageScreen()
+            Route.About -> AboutScreen()
+            is Route.More -> MoreScreen(r.section)
+            is Route.Jam -> JamScreen(r.base)
+            Route.Stats -> StatsScreen()
+            is Route.Open -> if (r.kind == Kind.Artist) ArtistScreen(r.id) else CollectionScreen(r.kind, r.id)
+        }
+    }
+
     CompositionLocalProvider(LocalNav provides nav) {
+        if (isGlass) return@CompositionLocalProvider Box(Modifier.fillMaxSize()) {
+            val focus = LocalFocusManager.current
+            LaunchedEffect(addingAccount) { if (addingAccount) focus.clearFocus() }
+            // Covered by the login, it's not for TalkBack nor for a keyboard either.
+            Box((if (addingAccount) Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup() else Modifier).placedWhile { !addingAccount }) { GlassShell(nowPlaying, { nowPlaying = it }, page) }
+            if (addingAccount) Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { LoginScreen({ addingAccount = false }) {} }
+        }
         // The rail, the page and the player card share one sky tinted by the page, so it runs edge to edge.
-        val page = nav.stack.last()
+        val top = nav.stack.last()
         Box(Modifier.fillMaxSize()) {
             val listening = player != null && (player.isPlaying || player.loading)
             // On the appearance page the sky shows your own palette, so you see what you pick.
-            val editing = page == Route.Appearance
-            Aurora(player?.song?.coverArt?.takeIf { listening && !editing }, nav.tints[page], nav.arts[page], Modifier.fillMaxSize(), plain = nav.tints[page] ?: HomeTint.takeIf { page == Route.Home })
+            val editing = top == Route.Appearance
+            Aurora(player?.song?.coverArt?.takeIf { listening && !editing }, nav.tints[top], nav.arts[top], Modifier.fillMaxSize(), plain = nav.tints[top] ?: HomeTint.takeIf { top == Route.Home })
             // Landscape has its own layout: an icon rail, the page, and while something plays the player as a card on the right.
             Row(Modifier.fillMaxSize()) {
                 if (column) Column(
@@ -280,7 +319,6 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // Tabs line up with the page header, downloads and settings with the bottom of the player card.
-                    val top = nav.stack.last()
                     Tabs(nav, Modifier, rail = true)
                     Spacer(Modifier.weight(1f))
                     RailItem("Downloads", Icons.Rounded.DownloadForOffline, top == Route.Downloads) { if (top != Route.Downloads) nav.go(Route.Downloads) }
@@ -294,32 +332,7 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
                         transitionSpec = { (slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(260))) togetherWith fadeOut(tween(160)) },
                         popTransitionSpec = { fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(220)) { it / 5 } + fadeOut(tween(220))) },
                         predictivePopTransitionSpec = { fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(220)) { it / 5 } + fadeOut(tween(220))) },
-                        entryProvider = { r ->
-                            NavEntry(r) {
-                                when (r) {
-                                    Route.Home -> HomeScreen()
-                                    Route.Discover -> DiscoverScreen()
-                                    Route.Search -> SearchScreen()
-                                    Route.Library -> LibraryScreen()
-                                    Route.Settings -> SettingsScreen(onLogout) { addingAccount = true }
-                                    Route.Downloads -> DownloadsScreen()
-                                    Route.Appearance -> AppearanceScreen()
-                                    Route.HiddenPlaylists -> HiddenPlaylistsScreen()
-                                    Route.SongCache -> SongCacheScreen()
-                                    Route.ImageCache -> ImageCacheScreen()
-                                    Route.SavedInfo -> SavedInfoScreen()
-                                    Route.Playback -> PlaybackSettingsScreen()
-                                    Route.DownloadSettings -> DownloadSettingsScreen()
-                                    Route.Server -> ServerScreen()
-                                    Route.Storage -> StorageScreen()
-                                    Route.About -> AboutScreen()
-                                    is Route.More -> MoreScreen(r.section)
-                                    is Route.Jam -> JamScreen(r.base)
-                                    Route.Stats -> StatsScreen()
-                                    is Route.Open -> if (r.kind == Kind.Artist) ArtistScreen(r.id) else CollectionScreen(r.kind, r.id)
-                                }
-                            }
-                        },
+                        entryProvider = { r -> NavEntry(r) { page(it) } },
                     )
 
                     if (!wide) Column(
@@ -343,7 +356,7 @@ private fun Shell(onLogout: () -> Unit, jamLink: String?, onJamOpened: () -> Uni
                     }
                     // Over the mini player and tabs while picking, and gone when the page changes.
                     SelectionBar(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
-                    LaunchedEffect(page) { Selection.clear() }
+                    LaunchedEffect(top) { Selection.clear() }
                     BackHandler(Selection.active) { Selection.clear() }
                 }
                 if (bar && player != null) PlayerBar(player, { nowPlaying = true }, Modifier.navigationBarsPadding().padding(end = 12.dp, bottom = 10.dp).fillMaxWidth())

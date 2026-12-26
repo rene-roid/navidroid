@@ -1,5 +1,6 @@
 package xyz.yuuki.navidroid
 
+import kotlin.random.Random
 import org.json.JSONObject
 
 /**
@@ -216,14 +217,37 @@ fun buildHome(
 
 /** Every part of Home that can be moved or hidden, as key to its name in Settings, in the order the app ships. */
 val HOME_SECTIONS = listOf(
-    "quick" to "Quick picks", "listening" to "Listening now", "made-for-you" to "Made for you", "recently-played" to "Recently played",
+    SPOTLIGHT to "For right now", "quick" to "Quick picks", "made-for-you" to "Made for you", "recently-played" to "Recently played",
     "top-mixes" to "Your top mixes", "time-of-day" to "Mixes for your day", "your-playlists" to "Your playlists", "favorites" to "Favorites",
-    "top-artists" to "Top artists", "recently-added" to "Recently added", "because" to "Because you listened",
+    "top-artists" to "Top artists", "recently-added" to "Recently added", "because" to "Because you listened", "genre" to "In the mood for a genre",
     "unplayed" to "Albums you haven't played yet", "throwback" to "Released 10, 20 or 30 years ago", "jump-back" to "Jump back in",
 )
 
-/** Home's sections in the order to show them: the [saved] ones that still exist, then those the app gained since, in its own order. */
-fun homeOrder(saved: List<String>, available: List<String>) = saved.filter { it in available }.distinct() + available.filter { it !in saved }
+/** Home's big cards, which are others each time. */
+const val SPOTLIGHT = "spotlight"
+
+/** What else is playing from the server: it was one of Home's sections, and is hidden as they are, but is an icon at its top. */
+const val LISTENING = "listening"
+
+/** Home's sections in the order to show them: the [saved] ones that still exist, then those the app gained since, in its own order. The [SPOTLIGHT] is first unless it was moved. */
+fun homeOrder(saved: List<String>, available: List<String>) =
+    available.filter { it == SPOTLIGHT && it !in saved } + saved.filter { it in available }.distinct() + available.filter { it !in saved && it != SPOTLIGHT }
+
+/** Home's order for who never chose one: what's gone back to every day stays at the top, and the rest comes in another order each time. */
+fun homeShuffled(available: List<String>, rnd: Random): List<String> = listOf(SPOTLIGHT, "quick", "recently-played", "made-for-you").filter { it in available }.let { it + (available - it.toSet()).shuffled(rnd) }
+
+/** One of Home's big cards, and [why] it's there. */
+data class Pick(val why: String, val tile: Tile)
+
+private val WHY = mapOf("made-for-you" to "Made for you", "top-mixes" to "From your top mixes", "unplayed" to "You haven't played this yet", "jump-back" to "It's been a while", "recently-added" to "New in your library")
+
+/** Up to six things to play, each from another of [sections], leaving out what's in [seen] already. */
+fun spotlight(sections: List<Section>, seen: List<Tile>, rnd: Random): List<Pick> {
+    val taken = seen.map { it.kind to it.id }.toMutableSet()
+    return sections.filter { it.key !in setOf("quick", "recently-played", "top-artists") }.shuffled(rnd).mapNotNull { s ->
+        s.tiles.filter { it.kind to it.id !in taken }.randomOrNull(rnd)?.let { taken += it.kind to it.id; Pick(WHY[s.key] ?: s.title, it) }
+    }.take(6)
+}
 
 // ---- discovery shelves ------------------------------------------------------------------------
 
@@ -245,7 +269,7 @@ fun discoverPlaylists(playlists: List<Playlist>, user: String) =
     playlists.filter { it.mix != null || it.smart || it.owner != user }.sortedBy { it.mix == null && !it.smart }.map { it.tile() }
 
 /** Albums you do play, but not just now: [frequent] without the 6 newest of [recent], in a different order each time. */
-fun jumpBackShelf(frequent: List<Album>, recent: List<Album>, rnd: kotlin.random.Random = kotlin.random.Random): List<Album> {
+fun jumpBackShelf(frequent: List<Album>, recent: List<Album>, rnd: Random = Random): List<Album> {
     val seen = recent.take(6).map { it.id }.toSet()
     return frequent.filter { it.playCount > 0 && it.id !in seen }.shuffled(rnd).take(10)
 }
@@ -253,9 +277,9 @@ fun jumpBackShelf(frequent: List<Album>, recent: List<Album>, rnd: kotlin.random
 /** The years to look back to, nearest first, as (year, title). */
 fun throwbackYears(thisYear: Int) = listOf(10, 20, 30).map { thisYear - it to "Released $it years ago" }
 
-/** "Listening now" cards: what others (and your other devices) play, leaving out this phone's own entry. */
-fun listeningTiles(entries: List<Listener>, me: String?, playingHere: String?) = entries
-    .filterNot { it.user == me && it.player == "navidroid" && it.song.id == playingHere }
+/** What others play, and [me] with another app. This one's own entry stays for a while after the song has changed, so it's left out whatever it says. */
+fun listeningTiles(entries: List<Listener>, me: String?) = entries
+    .filterNot { it.user == me && it.player.startsWith("navidroid", ignoreCase = true) }
     .mapNotNull { l ->
         val who = if (l.user == me) "You" else l.user
         val ago = if (l.minutesAgo > 0) " • ${l.minutesAgo} min ago" else ""

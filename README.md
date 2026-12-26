@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable-nodpi/icon_aurora.png" width="128" alt="navidroid" />
+<img src="docs/icon.png" width="128" alt="navidroid" />
 
 # navidroid
 
-**An Android client for Navidrome, styled after its Spotify-like web UI.**
+**An Android client for Navidrome, in Liquid Glass or styled after its Spotify-like web UI.**
 
 Point it at your [Navidrome](https://www.navidrome.org/) server and get your library, mixes and
 playlists in your pocket, online or off. There's an aurora behind it that moves with the music, and
@@ -114,15 +114,17 @@ radio, put widgets on your home screen, or share a link and let friends pick the
 
 ## Features
 
-- 🏠 **Home & Library**: home, playlists, albums, artists, search and library, with the NaviBeat and Explo mixes sorted into the same sections as the web UI ("Made For you", "Your top mixes", ...)
+- 🏠 **Home & Library**: home, playlists, albums, artists, search and library, with the NaviBeat and Explo mixes sorted into the same sections as the web UI ("Made For you", "Your top mixes", ...). In Liquid Glass it opens with other big cards and shelves each time
 - 🗂 **Library Filters**: Spotify-style chips you can combine, with an X to clear them and Saved and Downloaded always first. Playlists, radios, mixes, albums and artists each have their own sub-filters, radios stay apart from your playlists, and you can sort, switch to a grid or hide mixes and radios
 - 📻 **Song Radio & Autoplay**: tap a song and it starts at once, with similar songs queued behind it. When a queue runs out it keeps going the same way, or with downloaded songs when you're offline, and songs you haven't played come first
 - 🔎 **Discovery**: shelves of albums you haven't played, ones like what you just heard, "released 20 years ago" and "jump back in"; "Fans also like" on artist pages; decades and genre radios; radios of the artists you play and playlists to explore in Search; recent searches and a shuffle of your whole library
 - 👥 **Jams**: start a Jam from the player and share the link. Friends open it in a browser, or in the app, to add songs and vote to skip. You choose whether they can add, how many songs each can have waiting, how many votes skip, and whether their songs play in turns or at the end. It works on your Wi-Fi and over Tailscale
-- 🎧 **Listening Now**: see who else is playing from your server, and on which app
+- 🎧 **Listening Now**: an icon on Home when someone else, or you on another app, is playing from your server
+- 🔊 **Audio Output**: in Liquid Glass on Android 14 and newer, pick the speaker or headphones and set the volume from the player
 - 🧩 **Widgets & Shortcuts**: a resizable now-playing widget and a playlist widget, both customizable and working with the app closed; long-press the icon for Liked Songs, a shuffle of your library and Search
 - 🗓 **Queue Controls**: drag songs to reorder them, see what already played, set a sleep timer that fades out, change the speed, and shuffle without the same artist twice in a row
 - 🚗 **Android Auto & Notification**: browse Liked Songs, playlists, mixes and downloads from the car, and like the current song from the notification
+- 💧 **Two Styles**: Liquid Glass (Android 13 and newer) redraws the whole app after iOS 27: panes that refract what's behind them, a dock that shrinks as you scroll, menus that grow out of what you hold and a player that grows out of the mini one, in light and dark. Classic is the app as it was. Pick one in Settings > Appearance; it changes at once
 - 🌌 **Aurora**: an animated night sky behind the app, with drifting and shooting stars. It takes its colours from the song or the page you're on, and its curtains rise and flash with the music, timed to what the speaker is playing
 - 🎞 **Animated Headers**: albums slide their record out of the sleeve, playlists show a drifting wall of covers, mixes show a swipeable cover flow, artists get a photo ring over their releases, and genres fan their covers out like a hand of cards
 - 📱 **Phones & Tablets**: a docked player in landscape, a labelled rail on tablets, a library column beside the page on landscape tablets and a player bar on portrait ones
@@ -134,7 +136,7 @@ radio, put widgets on your home screen, or share a link and let friends pick the
 - 📊 **Your Stats & Sharing**: your top artists, albums, songs, genre and decade, and the time you listened. Share a song, album or playlist as a public link through the server
 - 🎤 **Synced Lyrics**: follow along line by line in the player
 - 👤 **Artist Pages**: albums, singles and EPs, and appearances in their own sections; songs with several artists let you pick which one to open
-- 🎨 **Look & Feel**: seven theme colours, your own, or the colours of your wallpaper; aurora palettes you can mix yourself; compact lists; a Vinyl or lyrics-first player and large controls; choose what Home shows and in which order; four aurora launcher icons plus the classic discs
+- 🎨 **Look & Feel**: seven theme colours, your own, or the colours of your wallpaper; aurora palettes you can mix yourself; compact lists; a Vinyl or lyrics-first player and large controls; choose what Home shows and in which order; ten launcher icons, from glass notes over an aurora to the classic discs
 - 👆 **Gestures & Buttons**: swipe the artwork or mini player to skip, swipe down to close the player; headset buttons play/pause, skip and go back
 - ⏯ **Persistent Queue**: picks up where you left off
 - 📶 **Quality Settings**: separate streaming quality for Wi-Fi and mobile data, ReplayGain, and a monthly data usage readout
@@ -172,7 +174,7 @@ streaming its outside songs.
 | Layer | Choice |
 |---|---|
 | Language | Kotlin 2.4 |
-| UI | Jetpack Compose, Material 3, Navigation 3, AGSL shaders (aurora) |
+| UI | Jetpack Compose, Material 3, Navigation 3, AGSL shaders (aurora, glass), Backdrop |
 | Playback | Media3 (ExoPlayer + MediaLibraryService), OkHttp data source |
 | Widgets | Jetpack Glance |
 | Images | Coil 3, Palette |
@@ -236,8 +238,16 @@ navidroid/
 │   │   ├── Stats.kt            # Your stats
 │   │   ├── Levels.kt           # Loudness and beat detection for the aurora
 │   │   └── ui/                 # Screens, headers, player, aurora, settings, theme
+│   │       └── glass/          # Liquid Glass: material, controls, menus and sheets, shell, pages, player
 │   └── test/                   # JUnit tests; the ones on ServerTest run the whole app against a mock server
 ├── design/                     # Landscape and tablet mockups
-├── scripts/                    # check-release-ctors.sh
-└── docs/                       # ROADMAP.md and screenshots
+├── scripts/                    # check-release-ctors.sh, glass-icons.py
+└── docs/                       # ROADMAP.md, how Liquid Glass is built and screenshots
 ```
+
+## Credits
+
+Liquid Glass stands on [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) by Kyant (Apache 2.0), which refracts
+what's behind a pane, and on [ai-usage-companion](https://gitlab.com/896kb/ai-usage-companion) by 896kb (MIT), where the
+feel of its lens and controls comes from. Its icons are [Framework7 Icons](https://github.com/framework7io/framework7-icons)
+(MIT) and its typeface is [Inter](https://rsms.me/inter/) (OFL). Their notices are in [THIRD_PARTY.md](THIRD_PARTY.md).

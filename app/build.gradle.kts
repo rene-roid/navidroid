@@ -13,8 +13,8 @@ android {
         applicationId = "xyz.yuuki.navidroid"
         minSdk = 28
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.5.2"
+        versionCode = 9
+        versionName = "1.6.0"
     }
 
     flavorDimensions += "target"
@@ -71,6 +71,7 @@ dependencies {
     implementation(libs.coil.okhttp)
     implementation(libs.palette)
     implementation(libs.glance.appwidget)
+    implementation(libs.backdrop)
     testImplementation(libs.junit)
     // Android's org.json is a stub in local unit tests; the real one runs the parsers.
     testImplementation(libs.json)

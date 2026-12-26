@@ -7,8 +7,10 @@ import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -76,9 +79,22 @@ import xyz.yuuki.navidroid.paletteColor
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
+import xyz.yuuki.navidroid.ui.glass.LocalSeen
+import xyz.yuuki.navidroid.ui.glass.inSight
+import xyz.yuuki.navidroid.ui.glass.isGlass
 
 // Animated headers for collections and artists, one idea per kind: a genre is a hand of cards, an album a record
 // sliding out of its sleeve, a playlist its cover before a wall of its albums, a mix a cover flow, an artist their releases rolling past.
+
+/**
+ * How a header is drawn when it fills the top of a page instead of a card, as in Liquid Glass: [back] goes on what's at the
+ * back, which is to fade into the page, and what's at the front is [side] wide [low] under the middle and
+ * [aside] from it.
+ */
+class Stage(val back: Modifier, val side: Dp, val low: Dp, val aside: Dp)
+
+/** Clipped to its bounds, but on a [stage] not at the top: pulled down with the page, its back grows out of there. */
+private fun Modifier.clipped(stage: Stage?) = if (stage == null) clipToBounds() else drawWithContent { clipRect(top = -size.height) { this@drawWithContent.drawContent() } }
 
 /**
  * One cover per album, leaving out [except]'s album. Songs each carry their own cover id (`mf-…`) even within one
@@ -104,9 +120,13 @@ private fun rememberLoadable(covers: List<String>): Pair<List<String>, (String) 
 @Composable
 private fun rememberSeconds(): State<Float> {
     val t = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { t.floatValue = (it - start) / 1e9f }
+    val seen = LocalSeen.current
+    LaunchedEffect(seen) {
+        while (true) {
+            snapshotFlow(seen).first { it }
+            val start = withFrameNanos { it } - (t.floatValue * 1e9f).toLong()
+            while (seen()) withFrameNanos { t.floatValue = (it - start) / 1e9f }
+        }
     }
     return t
 }
@@ -129,23 +149,25 @@ fun genreHand(c: Collection?) = listOfNotNull(c?.coverArt) + albumCovers(c?.song
 
 /** A genre's header: up to three of its covers fanned out like a hand of cards, over bands of its name sliding past. */
 @Composable
-fun GenreHeader(name: String, covers: List<String>, modifier: Modifier) = BoxWithConstraints(modifier) {
+fun GenreHeader(name: String, covers: List<String>, modifier: Modifier, stage: Stage? = null) = BoxWithConstraints(modifier) {
     val s = maxWidth
+    val card = stage?.side ?: (s * 0.46f)
     val bg = rememberGenreTint(name, covers.firstOrNull())
     val measurer = rememberTextMeasurer()
     val band = remember(name, s) {
         measurer.measure(name.uppercase() + "  ", TextStyle(fontSize = (s.value * 0.2f).sp, fontWeight = FontWeight.Black, lineHeight = (s.value * 0.2f).sp))
     }
-    val slide = rememberInfiniteTransition("bands").animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing)), "slide")
+    val slide = if (inSight()) rememberInfiniteTransition("bands").animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing)), "slide") else null
     val stroke = with(LocalDensity.current) { Stroke(1.5.dp.toPx()) }
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(Brush.linearGradient(listOf(lerp(bg, Color.White, 0.15f), lerp(bg, Color.Black, 0.6f))))
+    Canvas(Modifier.fillMaxSize().then(stage?.back ?: Modifier)) {
+        drawRect(Brush.linearGradient(listOf(lerp(bg, Color.White, 0.15f), lerp(bg, Color.Black, if (stage != null) 0.2f else 0.6f))))
         // Rows alternate filled and outlined and slide opposite ways.
         val w = band.size.width.toFloat()
         val h = band.size.height * 0.92f
         for (row in 0..(size.height / h).toInt()) {
             val even = row % 2 == 0
-            var x = -w * (if (even) slide.value else 1f - slide.value) - (row % 3) * w / 3
+            val at = slide?.value ?: 0f
+            var x = -w * (if (even) at else 1f - at) - (row % 3) * w / 3
             while (x < size.width) {
                 drawText(band, Color.White, Offset(x, row * h - h * 0.15f), alpha = if (even) 0.1f else 0.28f, drawStyle = if (even) Fill else stroke)
                 x += w
@@ -165,11 +187,12 @@ fun GenreHeader(name: String, covers: List<String>, modifier: Modifier) = BoxWit
     hand.zip(spots).asReversed().forEach { (id, spot) ->
         val (dx, angle) = spot
         Cover(
-            id, 300, onError = { onError(id) }, modifier = Modifier.align(Alignment.Center).graphicsLayer {
-                translationX = s.toPx() * dx * fan.value
-                translationY = s.toPx() * (0.06f + abs(dx) * 0.2f * fan.value)
+            id, if (stage != null) coverSize(card) else 300, onError = { onError(id) }, modifier = Modifier.align(Alignment.Center).offset(x = stage?.aside ?: 0.dp).graphicsLayer {
+                val w = card.toPx() / 0.46f
+                translationX = w * dx * fan.value
+                translationY = w * ((if (stage != null) 0f else 0.06f) + abs(dx) * 0.2f * fan.value) + (stage?.low ?: 0.dp).toPx()
                 rotationZ = angle * fan.value
-            }.size(s * 0.46f).shadow(16.dp, RoundedCornerShape(4.dp)),
+            }.size(card).shadow(16.dp, coverShape(4.dp)),
         )
     }
 }
@@ -195,7 +218,7 @@ fun AlbumHeader(art: String?, spinning: Boolean, sleeve: Dp, modifier: Modifier 
             Modifier.align(Alignment.CenterStart).offset(x = (sleeve - d) / 2).size(d)
                 .graphicsLayer { translationX = out.value * sleeve.toPx() * 0.42f }.shadow(10.dp, CircleShape),
         )
-        Cover(art, 600, Modifier.size(sleeve).shadow(20.dp, RoundedCornerShape(4.dp)))
+        Cover(art, if (isGlass) coverSize(sleeve) else 600, Modifier.size(sleeve).shadow(20.dp, coverShape(4.dp)))
     }
 }
 
@@ -268,7 +291,7 @@ fun PlaylistWall(covers: List<String>, modifier: Modifier) = BoxWithConstraints(
             ) {
                 repeat(run * 2) { row ->
                     val id = ok[(row + col * 3) % ok.size]
-                    Cover(id, 300, Modifier.padding(end = gap, bottom = gap).size(tile), RoundedCornerShape(4.dp), onError = { onError(id) })
+                    Cover(id, 300, Modifier.padding(end = gap, bottom = gap).size(tile), RoundedCornerShape(4.dp), onError = { onError(id) }, haze = false)
                 }
             }
         }
@@ -277,8 +300,7 @@ fun PlaylistWall(covers: List<String>, modifier: Modifier) = BoxWithConstraints(
 
 /** A playlist's own cover in front of its wall: square, lifted off it by a shadow and a faint rim. */
 @Composable
-fun PlaylistFront(art: String?, modifier: Modifier) =
-    Cover(art, 600, modifier.shadow(24.dp, RoundedCornerShape(6.dp)).border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(6.dp)), RoundedCornerShape(6.dp))
+fun PlaylistFront(art: String?, modifier: Modifier, size: Int = 600) = coverShape(6.dp).let { Cover(art, size, modifier.shadow(24.dp, it).border(1.dp, Color.White.copy(alpha = 0.15f), it), it) }
 
 // ---- mix: a cover flow ----------------------------------------------------------------------------
 
@@ -287,26 +309,33 @@ fun PlaylistFront(art: String?, modifier: Modifier) =
  * a dark floor in the mix's colour.
  */
 @Composable
-fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifier) = BoxWithConstraints(modifier.clipToBounds()) {
+fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifier, stage: Stage? = null) = BoxWithConstraints(modifier.clipped(stage)) {
     val color = Color(mix.color)
     val (loadable, onError) = rememberLoadable(covers)
     // null is the mix's own tile.
     val ok = listOf(null) + loadable.take(9)
     val n = ok.size
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(Brush.verticalGradient(0f to lerp(color, Color.White, 0.08f), 0.55f to lerp(color, Color.Black, 0.35f), 0.7f to lerp(color, Color.Black, 0.85f), 1f to Color(0xFF0A0A0A)))
+    Canvas(Modifier.fillMaxSize().then(stage?.back ?: Modifier)) {
+        if (stage != null) drawRect(Brush.verticalGradient(listOf(lerp(color, Color.White, 0.08f), lerp(color, Color.Black, 0.2f))))
+        else drawRect(Brush.verticalGradient(0f to lerp(color, Color.White, 0.08f), 0.55f to lerp(color, Color.Black, 0.35f), 0.7f to lerp(color, Color.Black, 0.85f), 1f to Color(0xFF0A0A0A)))
         drawCircle(Brush.radialGradient(listOf(lerp(color, Color.White, 0.35f).copy(alpha = 0.55f), Color.Transparent), Offset(center.x, size.height * 0.45f), size.minDimension * 0.5f), size.minDimension * 0.5f, Offset(center.x, size.height * 0.45f))
     }
-    val side = minOf(maxWidth * 0.42f, maxHeight * 0.5f)
+    val side = stage?.side ?: minOf(maxWidth * 0.42f, maxHeight * 0.5f)
     // Position along the flow in covers; whole numbers are a cover dead centre.
     val pos = remember { Animatable(0f) }
     // Bumped by every swipe, which stops the spin or the stepping and starts the stepping again after a pause.
     var touched by remember { mutableIntStateOf(0) }
-    LaunchedEffect(n > 1, touched) {
-        if (n <= 1) return@LaunchedEffect
+    val seen = inSight()
+    LaunchedEffect(n > 1, touched, seen) {
+        if (n <= 1 || !seen) return@LaunchedEffect
         // On arrival it spins through at least a dozen covers like a wheel, slowing to land on the mix's own tile.
-        if (touched == 0) pos.animateTo(n * ceil(12f / n), tween(2600, easing = CubicBezierEasing(0.1f, 0.75f, 0.1f, 1f)))
-        else delay(3000)
+        // Once: back in sight after a while, it goes on from the cover it had stepped to.
+        val landing = n * ceil(12f / n)
+        if (touched == 0 && pos.value < landing) pos.animateTo(landing, tween(2600, easing = CubicBezierEasing(0.1f, 0.75f, 0.1f, 1f)))
+        else {
+            if (touched == 0) pos.animateTo(kotlin.math.round(pos.value), spring(0.85f, Spring.StiffnessVeryLow)) // a step cut short, as the page went out of sight
+            delay(3000)
+        }
         while (true) {
             delay(2800)
             pos.animateTo(kotlin.math.round(pos.value) + 1f, spring(0.85f, Spring.StiffnessVeryLow))
@@ -343,7 +372,7 @@ fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifie
         val near = d.coerceIn(-1f, 1f)
         val far = abs(d) - abs(near)
         Column(
-            Modifier.align(Alignment.Center).offset(y = side * 0.2f).graphicsLayer {
+            Modifier.align(Alignment.Center).offset(stage?.aside ?: 0.dp, side * 0.2f + (stage?.low ?: 0.dp)).graphicsLayer {
                 translationX = (near * 0.78f + kotlin.math.sign(d) * far * 0.32f) * side.toPx()
                 rotationY = -near * 48f
                 cameraDistance = 10 * density
@@ -353,11 +382,11 @@ fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifie
             },
         ) {
             val id = ok[i]
-            val card = @Composable { m: Modifier -> if (id == null) MixCover(mix, coverArt, m) else Cover(id, 600, m, onError = { onError(id) }) }
-            card(Modifier.size(side).shadow(14.dp, RoundedCornerShape(4.dp)))
+            val card = @Composable { m: Modifier -> if (id == null) MixCover(mix, coverArt, m, if (isGlass) coverSize(side) else 300) else Cover(id, if (isGlass) coverSize(side) else 600, m, onError = { onError(id) }) }
+            card(Modifier.size(side).shadow(14.dp, coverShape(4.dp)))
             // The floor's reflection: the cover flipped, fading out fast.
             Box(
-                Modifier.padding(top = 3.dp).size(side, side * 0.4f).clipToBounds().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                Modifier.padding(top = 3.dp).size(side, side * if (stage != null) 0.26f else 0.4f).clipToBounds().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
                         drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.3f), Color.Transparent)), blendMode = BlendMode.DstIn)
@@ -376,7 +405,7 @@ fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifie
  * The photo falls back to [fallback] (their most played album) when the server has none.
  */
 @Composable
-fun ArtistHeader(photo: String?, fallback: String?, covers: List<String>, tint: Color, modifier: Modifier) = BoxWithConstraints(modifier.clipToBounds()) {
+fun ArtistHeader(photo: String?, fallback: String?, covers: List<String>, tint: Color, modifier: Modifier, stage: Stage? = null) = BoxWithConstraints(modifier.clipped(stage)) {
     val t = rememberSeconds()
     val (ok, onError) = rememberLoadable(covers)
     val rows = 3
@@ -385,29 +414,34 @@ fun ArtistHeader(photo: String?, fallback: String?, covers: List<String>, tint: 
     val step = tile + gap
     // Each row repeats its run of covers until one run is wider than the screen, then twice, and loops by one run.
     val run = maxOf(ok.size, ceil(maxWidth / step).toInt() + 1)
-    if (ok.isNotEmpty()) Column(Modifier.fillMaxSize(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
-        repeat(rows) { row ->
-            Row(
-                Modifier.wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer {
-                    val loop = run * step.toPx()
-                    val x = (t.value * (if (row == 1) 11f else 8f).dp.toPx() + row * step.toPx() * 0.5f) % loop
-                    translationX = if (row % 2 == 0) -x else x - loop
-                },
-            ) {
-                repeat(run * 2) { i ->
-                    val id = ok[(i + row * 2) % ok.size]
-                    Cover(id, 300, Modifier.padding(end = gap).size(tile), RoundedCornerShape(4.dp), onError = { onError(id) })
+    Box(Modifier.fillMaxSize().then(stage?.back ?: Modifier)) {
+        if (ok.isNotEmpty()) Column(Modifier.fillMaxSize(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
+            repeat(rows) { row ->
+                Row(
+                    Modifier.wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer {
+                        val loop = run * step.toPx()
+                        val x = (t.value * (if (row == 1) 11f else 8f).dp.toPx() + row * step.toPx() * 0.5f) % loop
+                        translationX = if (row % 2 == 0) -x else x - loop
+                    },
+                ) {
+                    repeat(run * 2) { i ->
+                        val id = ok[(i + row * 2) % ok.size]
+                        Cover(id, 300, Modifier.padding(end = gap).size(tile), RoundedCornerShape(4.dp), onError = { onError(id) }, haze = false)
+                    }
                 }
             }
         }
+        // Dim the rows in the artist's colour so the photo stands out.
+        Canvas(Modifier.fillMaxSize()) {
+            val deep = lerp(tint, Color.Black, 0.3f)
+            drawRect(Brush.verticalGradient(if (stage != null) listOf(deep.copy(alpha = if (ok.isEmpty()) 1f else 0.5f), tint.copy(alpha = 0.4f)) else listOf(deep.copy(alpha = 0.65f), Color.Black.copy(alpha = 0.7f))))
+        }
     }
-    // Dim the rows in the artist's colour so the photo stands out.
-    Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(listOf(lerp(tint, Color.Black, 0.3f).copy(alpha = 0.65f), Color.Black.copy(alpha = 0.7f)))) }
     var src by remember(photo) { mutableStateOf(photo ?: fallback) }
-    val ring = maxHeight * 0.42f
+    val ring = stage?.side ?: (maxHeight * 0.42f)
     Cover(
-        src, 600,
-        Modifier.align(Alignment.Center).offset(y = -maxHeight * 0.1f).size(ring).shadow(24.dp, CircleShape)
+        src, if (stage != null) coverSize(ring) else 600,
+        Modifier.align(Alignment.Center).offset(stage?.aside ?: 0.dp, stage?.low ?: (-maxHeight * 0.1f)).size(ring).shadow(24.dp, CircleShape)
             .border(3.dp, lerp(tint, Color.White, 0.55f), CircleShape),
         CircleShape, onError = { if (src != fallback) src = fallback },
     )

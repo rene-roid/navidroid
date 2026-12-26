@@ -10,13 +10,14 @@ class ListeningTest {
     fun leavesOutThisPhoneAndNamesTheRest() {
         val entries = listOf(
             Listener("me", "navidroid", 0, song("1", "a1")),
+            Listener("me", "navidroid [okhttp/5]", 4, song("9", "a9")), // the song before, which the server still lists
             Listener("me", "Feishin", 0, song("2", "a2")),
             Listener("ana", "navidroid", 3, song("1", "a1")),
             Listener("bob", "Sonixd", 0, song("4", null)),
         )
         assertEquals(
             listOf("a2" to "You on Feishin", "a1" to "ana on navidroid • 3 min ago"),
-            listeningTiles(entries, "me", "1").map { it.id to it.subtitle },
+            listeningTiles(entries, "me").map { it.id to it.subtitle },
         )
     }
 }

@@ -48,8 +48,8 @@ import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import xyz.yuuki.navidroid.ui.Accent
+import xyz.yuuki.navidroid.ui.ClassicSurface
 import xyz.yuuki.navidroid.ui.OnAccent
-import xyz.yuuki.navidroid.ui.Surface
 import xyz.yuuki.navidroid.ui.coverRequest
 import java.io.File
 import androidx.media3.session.R as Media3R
@@ -103,7 +103,7 @@ private fun PlaylistContent(ctx: Context, prefs: Preferences, cover: Bitmap?) {
     val id = prefs[PW_ID]
     val title = prefs[PW_TITLE]
     if (kind == null || id == null || title == null) {
-        Box(GlanceModifier.fillMaxSize().shape(Surface, null).clickable(actionStartActivity<MainActivity>()), contentAlignment = Alignment.Center) {
+        Box(GlanceModifier.fillMaxSize().shape(ClassicSurface, null).clickable(actionStartActivity<MainActivity>()), contentAlignment = Alignment.Center) {
             Text("Tap to open navidroid", GlanceModifier.padding(12.dp), TextStyle(ColorProvider(Color.White), 14.sp))
         }
         return
@@ -111,7 +111,7 @@ private fun PlaylistContent(ctx: Context, prefs: Preferences, cover: Bitmap?) {
     // Different data per target: the PendingIntents would otherwise be one, and extras don't tell them apart.
     fun go(a: ShortcutAction) = actionStartActivity(a.intent(ctx).setData(Uri.parse("navidroid://widget/${Uri.encode(a.spec)}")))
     Box(
-        GlanceModifier.fillMaxSize().shape(Color(prefs[PW_COLOR] ?: Surface.toArgb()), null).clickable(go(ShortcutAction.Open(kind, id))),
+        GlanceModifier.fillMaxSize().shape(Color(prefs[PW_COLOR] ?: ClassicSurface.toArgb()), null).clickable(go(ShortcutAction.Open(kind, id))),
         contentAlignment = Alignment.BottomStart,
     ) {
         if (cover != null) Image(ImageProvider(cover), null, GlanceModifier.fillMaxSize(), ContentScale.Crop)

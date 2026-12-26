@@ -55,22 +55,47 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import xyz.yuuki.navidroid.ui.glass.HeldDisc
+import xyz.yuuki.navidroid.ui.glass.LocalFront
+import xyz.yuuki.navidroid.ui.glass.Waiting
+import xyz.yuuki.navidroid.ui.glass.Rule
+import xyz.yuuki.navidroid.ui.glass.tap
+import xyz.yuuki.navidroid.ui.glass.Glyph
+import xyz.yuuki.navidroid.ui.glass.glassText
+import xyz.yuuki.navidroid.ui.glass.LocalPalette
+import xyz.yuuki.navidroid.ui.glass.GlassSheet
+import xyz.yuuki.navidroid.ui.glass.AlertDialog
+import xyz.yuuki.navidroid.ui.glass.GlassIcons
+import xyz.yuuki.navidroid.ui.glass.MenuShortcut
+import xyz.yuuki.navidroid.ui.glass.MenuShortcuts
+import xyz.yuuki.navidroid.ui.glass.SongMoreButton
+import xyz.yuuki.navidroid.ui.glass.glass
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.panelColor
+import xyz.yuuki.navidroid.ui.glass.panelTint
+import com.kyant.backdrop.Backdrop
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.OutlinedTextField
+import xyz.yuuki.navidroid.ui.glass.OutlinedTextField
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import xyz.yuuki.navidroid.ui.glass.DropdownMenu
+import xyz.yuuki.navidroid.ui.glass.DropdownMenuItem
+import xyz.yuuki.navidroid.ui.glass.Icon
+import xyz.yuuki.navidroid.ui.glass.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import xyz.yuuki.navidroid.ui.glass.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,6 +140,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.draw.paint
+import android.graphics.Bitmap
+import coil3.transform.Transformation
+import coil3.request.transformations
+import coil3.request.CachePolicy
+import coil3.memory.MemoryCache
+import coil3.compose.asPainter
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -136,6 +172,7 @@ import xyz.yuuki.navidroid.Playlist
 import xyz.yuuki.navidroid.Song
 import xyz.yuuki.navidroid.networkReason
 import xyz.yuuki.navidroid.splitDuplicates
+import xyz.yuuki.navidroid.tile
 import xyz.yuuki.navidroid.Tile
 
 // ---- navigation -----------------------------------------------------------------------------
@@ -145,6 +182,8 @@ sealed interface Route {
     data object Search : Route
     data object Discover : Route
     data object Library : Route
+    /** The user's own, a tab of Liquid Glass; Classic has them in its library. */
+    data object Playlists : Route
     data object Settings : Route
     data object Downloads : Route
     data object Appearance : Route
@@ -174,7 +213,14 @@ class Nav {
     /** The cover a page is about, so the aurora can take its colours. */
     val arts = mutableStateMapOf<Route, String>()
 
-    fun go(r: Route) = stack.add(r)
+    /** Bumped for each page asked for, even the one already in front. */
+    var asked by androidx.compose.runtime.mutableIntStateOf(0)
+
+    fun go(r: Route) {
+        asked++
+        // In Liquid Glass a page comes in from the far side, and a second tap in the meantime would open it twice.
+        if (!isGlass || stack.last() != r) stack.add(r)
+    }
 
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
@@ -183,19 +229,41 @@ class Nav {
     /** Bumped when the tab the user is already on gets tapped again. */
     var retap by androidx.compose.runtime.mutableIntStateOf(0)
 
+    /** After a change of style: see [rooted]. */
+    fun reroot() = rooted(stack.toList(), isGlass).let { if (it != stack.toList()) { stack.clear(); stack.addAll(it) } }
+
     fun tab(r: Route) {
         if (stack.toList() == listOf(r)) retap++
         stack.clear()
         stack.add(r)
     }
 
-    fun open(t: Tile) = go(Route.Open(t.kind, t.id))
+    /** What a page was opened with, for it to show while it loads. Only in memory. */
+    val hints = mutableMapOf<Route, Tile>()
+
+    fun open(t: Tile) {
+        val r = Route.Open(t.kind, t.id)
+        hints.keys.retainAll(stack.toSet())
+        hints[r] = t
+        go(r)
+    }
+
+    /** Settings, or back to its first page from any of the others. */
+    fun settings() {
+        val at = stack.settingsAt()
+        if (at < 0) return go(Route.Settings)
+        asked++
+        while (stack.lastIndex > at) back()
+    }
+
+    /** A category from Settings' list, which stays in sight beside another one where there's room. */
+    fun category(r: Route) { settings(); go(r) }
 
     companion object {
         /** The stack as strings, so it comes back after the process was killed. */
         val Saver = androidx.compose.runtime.saveable.listSaver<Nav, String>(
             save = { nav -> nav.stack.map(Route::encode) },
-            restore = { saved -> Nav().apply { saved.mapNotNull(::decodeRoute).takeIf { it.isNotEmpty() }?.let { stack.clear(); stack.addAll(it) } } },
+            restore = { saved -> Nav().apply { saved.mapNotNull(::decodeRoute).takeIf { it.isNotEmpty() }?.let { stack.clear(); stack.addAll(it); reroot() } } },
         )
     }
 }
@@ -266,7 +334,10 @@ fun <T> rememberLoad(key: String, loader: suspend () -> T): Load<T> {
     var loading by remember(key) { mutableStateOf(true) }
     var tick by remember(key) { mutableIntStateOf(0) }
     val version = versions[key] ?: 0
-    LaunchedEffect(key, tick, version) {
+    // In Liquid Glass a page stays under the one on top of it: back in front it loads again, as one of Classic does.
+    val front = LocalFront.current
+    LaunchedEffect(key, tick, version, front) {
+        if (!front && data != null) return@LaunchedEffect
         loading = true
         // Nothing in memory yet: open from the server's last answers on disk while the fresh ones load.
         if (data == null) try {
@@ -287,7 +358,7 @@ fun <T> rememberLoad(key: String, loader: suspend () -> T): Load<T> {
         }
         loading = false
     }
-    return Load(data, error, loading) { tick++ }
+    return Load(data, error, loading) { loading = true; tick++ }
 }
 
 @Suppress("UNCHECKED_CAST")
@@ -345,6 +416,7 @@ object Likes {
 /** Logging out: nothing of this account's may show up under the next one. */
 fun forgetAccount() {
     uiCache.clear()
+    Mood.change()
     Likes.forget()
     Saves.reset()
     Hidden.set(Hidden.playlists, false)
@@ -360,7 +432,7 @@ fun HeartButton(liked: Boolean, size: Dp = 28.dp, onClick: () -> Unit) = IconBut
 @Composable
 fun LikedHeart(modifier: Modifier, description: String?) = Box(modifier) {
     Icon(Icons.Rounded.Favorite, description, Modifier.matchParentSize(), tint = Color.White)
-    Icon(Icons.Rounded.Favorite, null, Modifier.matchParentSize().scale(.82f), tint = Accent)
+    Icon(Icons.Rounded.Favorite, null, Modifier.matchParentSize().scale(.82f), tint = AccentInk)
 }
 
 /** Playlists hidden from home and the library, on this phone only; Settings lists them to bring back. */
@@ -416,11 +488,11 @@ fun Modifier.pickable(item: Any, onClick: () -> Unit): Modifier {
     ).then(if (Selection.has(item)) Modifier.background(Accent.copy(alpha = .25f)) else Modifier)
 }
 
-private suspend fun songsOf(t: Tile) = with(App.it.api) { if (t.kind == Kind.Artist) artistSongs(artist(t.id)) else collection(t.kind, t.id).songs }
+internal suspend fun songsOf(t: Tile) = with(App.it.api) { if (t.kind == Kind.Artist) artistSongs(artist(t.id)) else collection(t.kind, t.id).songs }
 
 /** What can be done with everything picked; floats at the bottom of the page while picking. */
 @Composable
-fun SelectionBar(modifier: Modifier = Modifier) {
+fun SelectionBar(modifier: Modifier = Modifier, behind: Backdrop? = null) {
     val player = LocalPlayer.current
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf<List<Song>?>(null) }
@@ -437,26 +509,30 @@ fun SelectionBar(modifier: Modifier = Modifier) {
             if (all.isNotEmpty()) action(all)
         }
     }
-    Column(modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Elevated).padding(bottom = 6.dp)) {
+    val glass = behind != null
+    val pane = if (behind != null) Modifier.glass(behind, RoundedCornerShape(30.dp), tone = panelColor(), tint = panelTint).pointerInput(Unit) {} else Modifier.clip(RoundedCornerShape(16.dp)).background(Elevated)
+    Column(modifier.padding(horizontal = if (glass) 12.dp else 8.dp).fillMaxWidth().then(pane).padding(start = if (glass) 6.dp else 0.dp, top = if (glass) 6.dp else 0.dp, end = if (glass) 6.dp else 0.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(Selection::clear) { Icon(Icons.Rounded.Close, "Cancel") }
-            Text("${items.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            IconButton(Selection::clear) { Icon(Icons.Rounded.Close, "Cancel", if (glass) Modifier.size(17.dp) else Modifier) }
+            Text("${items.size} selected", Modifier.weight(1f).semantics { if (glass) liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium)
             val pool = Selection.pool
             if (pool.isNotEmpty() && pool.first()::class == items.first()::class) {
-                if (!pool.all(Selection::has)) TextButton(Selection::selectAll) { Text("Select all", color = Accent) }
-                TextButton(Selection::clear) { Text("None", color = Sub) }
+                val all = pool.all(Selection::has)
+                if (!all) TextButton(Selection::selectAll) { Text("Select all", color = AccentInk) }
+                // One or the other in the glass, whose cross is right there too.
+                if (!glass || all) TextButton(Selection::clear) { Text("None", color = Sub) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             @Composable
             fun action(label: String, icon: ImageVector, onClick: () -> Unit) = Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.weight(1f).clip(RoundedCornerShape(if (glass) 20.dp else 8.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = if (glass) 8.dp else 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (glass) 3.dp else 0.dp),
             ) {
-                Icon(icon, null)
+                Icon(icon, null, if (glass) Modifier.size(22.dp) else Modifier)
                 val style = MaterialTheme.typography.labelSmall
                 // Shrinks rather than cut off with large fonts and six actions.
-                BasicText(label, Modifier.padding(top = 2.dp), style.copy(color = Color.White), maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, style.fontSize))
+                BasicText(label, Modifier.padding(top = 2.dp), style.copy(color = Ink), maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, style.fontSize))
             }
             action("Play", Icons.Rounded.PlayArrow) {
                 withSongs { if (tiles.isEmpty() && it.size == 1) player?.playRadio(it[0]) else player?.play(it, from = tiles.singleOrNull()?.title) }
@@ -498,19 +574,99 @@ fun coverRequest(ctx: Context, id: String, size: Int): ImageRequest.Builder {
         .memoryCacheKey("$id@$size")
 }
 
+/** The sizes covers are asked for. A few, for one asked for here to serve there. */
+private val COVER_SIZES = intArrayOf(120, 300, 600, 1000)
+
+/** Which of [COVER_SIZES] is sharp [px] wide. */
+internal fun coverSize(px: Float) = COVER_SIZES.firstOrNull { px <= it * 1.1f } ?: COVER_SIZES.last()
+
+/** How big a cover to ask for where it's [width] wide: phones put anything from 1.5 to 4 pixels in a dp. */
+@Composable
+fun coverSize(width: Dp) = coverSize(with(LocalDensity.current) { width.toPx() })
+
+/** A picture of a few pixels, blurred for its squares not to be seen when it's blown up. */
+private object Haze : Transformation() {
+    override val cacheKey = "haze"
+    override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
+        val (w, h) = input.width to input.height
+        var from = IntArray(w * h).also { input.getPixels(it, 0, w, 0, 0, w, h) }
+        var to = IntArray(w * h)
+        val r = maxOf(1, w / 12)
+        // Twice each way comes close to a gaussian.
+        repeat(4) { pass ->
+            val (dx, dy) = if (pass % 2 == 0) 1 to 0 else 0 to 1
+            for (y in 0 until h) for (x in 0 until w) {
+                var red = 0; var green = 0; var blue = 0
+                for (k in -r..r) from[(y + k * dy).coerceIn(0, h - 1) * w + (x + k * dx).coerceIn(0, w - 1)].let { red += it shr 16 and 255; green += it shr 8 and 255; blue += it and 255 }
+                val n = 2 * r + 1
+                to[y * w + x] = 255 shl 24 or (red / n shl 16) or (green / n shl 8) or blue / n
+            }
+            from = to.also { to = from }
+        }
+        return Bitmap.createBitmap(from, w, h, Bitmap.Config.ARGB_8888)
+    }
+}
+
+/** The blurred cover that's there until the real one is: less than a kilobyte. */
+fun hazeRequest(ctx: Context, id: String) = coverRequest(ctx, id, 32).memoryCacheKey("$id@haze").size(32).allowHardware(false).transformations(Haze).build()
+
+/** What's drawn under a cover until it's [there]. [other]: it's the cover there was before, which can't stay if this one never comes. */
+private class StandIn(first: Painter?, var other: Boolean) {
+    var painter by mutableStateOf(first); var there by mutableStateOf(false)
+    fun failed() { if (other) painter = null }
+}
+
+/**
+ * A cover stood in for until it's here at [size]: by a smaller one that's on the phone already, or else by a blur of it
+ * once there's one, and by the one before it until then. Null for one in memory, and for the small ones, which come as
+ * fast as their blur.
+ */
+@Composable
+private fun rememberStandIn(id: String?, size: Int): StandIn? {
+    if (size <= COVER_SIZES[0]) return null
+    val ctx = LocalContext.current
+    fun kept(key: String) = ctx.imageLoader.memoryCache?.get(MemoryCache.Key(key))?.image?.asPainter(ctx)
+    fun own() = COVER_SIZES.filter { it < size }.reversed().firstNotNullOfOrNull { kept("$id@$it") } ?: kept("$id@haze")
+    val before = remember { arrayOfNulls<String>(1) }
+    val s = remember(id, size) {
+        val was = before[0]
+        before[0] = id
+        if (id == null || kept("$id@$size") != null) null else own().let { StandIn(it ?: was?.let { w -> kept("$w@$size") }, it == null) }
+    }
+    if (id != null && s != null) LaunchedEffect(s) {
+        val better = if (own() == null && !App.it.offline.coverFile(id).exists()) launch {
+            suspend fun load(r: ImageRequest) = (ctx.imageLoader.execute(r) as? SuccessResult)?.image?.asPainter(ctx)
+            (COVER_SIZES.filter { it < size }.reversed().firstNotNullOfOrNull { load(coverRequest(ctx, id, it).networkCachePolicy(CachePolicy.DISABLED).build()) } ?: load(hazeRequest(ctx, id)))?.let { s.painter = it; s.other = false }
+        } else null
+        snapshotFlow { s.there }.first { it }
+        better?.cancel()
+        delay(400) // the real one fades in over it; from then on nothing's drawn twice
+        s.painter = null
+    }
+    return s
+}
+
 @Composable
 fun Cover(
-    id: String?, size: Int, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(4.dp), alpha: Float = 1f, colorFilter: ColorFilter? = null,
-    onError: (() -> Unit)? = null,
+    id: String?, size: Int, modifier: Modifier = Modifier, shape: Shape = coverShape(4.dp, size <= 120), alpha: Float = 1f, colorFilter: ColorFilter? = null,
+    onError: (() -> Unit)? = null, haze: Boolean = true,
 ) {
     val ctx = LocalContext.current
-    val req = remember(id, size) { id?.let { coverRequest(ctx, it, size).build() } }
+    // One decoded for a smaller place isn't enough for a big one, but stands in for it.
+    val req = remember(id, size) { id?.let { coverRequest(ctx, it, size).placeholderMemoryCacheKey("$it@$size").build() } }
+    val standIn = if (haze) rememberStandIn(id, size) else null
     AsyncImage(
         model = req, contentDescription = null, contentScale = ContentScale.Crop, alpha = alpha, colorFilter = colorFilter,
-        onError = onError?.let { { _ -> it() } },
-        modifier = modifier.clip(shape).background(Elevated),
+        onSuccess = standIn?.let { { _ -> it.there = true } }, onError = if (standIn == null && onError == null) null else ({ standIn?.failed(); onError?.invoke() }),
+        // In glass a faint cover lets what's under it through: a mix's colour, which light mode's grey would wash out.
+        modifier = modifier.clip(shape).background(if (isGlass && alpha < 1f) Color.Transparent else Elevated)
+            .then(standIn?.painter?.let { Modifier.paint(it, sizeToIntrinsics = false, contentScale = ContentScale.Crop, alpha = alpha, colorFilter = colorFilter) } ?: Modifier),
     )
 }
+
+/** How round a cover is: [classic], or iOS' in Liquid Glass, tighter for the small ones of a list. */
+@Composable
+fun coverShape(classic: Dp, small: Boolean = false) = RoundedCornerShape(if (!isGlass) classic else if (small) 7.dp else 10.dp)
 
 private val colors = LruCache<String, Color>(300)
 
@@ -541,9 +697,9 @@ private val grayscale = ColorFilter.colorMatrix(ColorMatrix().apply { setToSatur
 
 private fun darken(c: Color, by: Float = 0.55f) = Color(c.red * (1 - by), c.green * (1 - by), c.blue * (1 - by))
 
-/** Cover art for a NaviBeat/Explo mix, drawn like the web UI: photo with a colour band, or a gradient. */
+/** Cover art for a NaviBeat/Explo mix, drawn like the web UI: photo with a colour band, or a gradient. [bare]: without its title and mark. */
 @Composable
-fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
+fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier, size: Int = 300, bare: Boolean = false) {
     val color = Color(mix.color)
     val art by produceState(
         initialValue = if (mix.photo && mix.subject != null && (mix.kind == "dailymix" || mix.kind == "artistradio")) null else coverArt,
@@ -551,12 +707,12 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
     ) {
         if (value == null && mix.subject != null) value = runCatching { App.it.api.artistCover(mix.subject) }.getOrNull() ?: coverArt
     }
-    BoxWithConstraints(modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(Elevated)) {
+    BoxWithConstraints(modifier.aspectRatio(1f).clip(coverShape(6.dp)).background(Elevated)) {
         val w = maxWidth
         val sp = with(LocalDensity.current) { { f: Float -> (w * f).toSp() } }
         val shadow = Shadow(Color(0x40000000), androidx.compose.ui.geometry.Offset(0f, 2f), 12f)
         if (mix.photo) {
-            Cover(art, 300, Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
+            Cover(art, size, Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
@@ -568,22 +724,22 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
                     ),
                 ),
             )
-            if (w >= 96.dp) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(.28f).padding(horizontal = w * .07f), contentAlignment = Alignment.CenterStart) {
+            if (w >= 96.dp && !bare) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(.28f).padding(horizontal = w * .07f), contentAlignment = Alignment.CenterStart) {
                 Text(
                     mix.title, fontSize = sp(.10f), lineHeight = sp(.105f), fontWeight = FontWeight.W800, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(color = Color.White, shadow = shadow),
                 )
             }
         } else {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(color, darken(color)))))
-            Cover(art, 300, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), alpha = .35f, colorFilter = grayscale)
-            if (w >= 96.dp) Text(
+            Cover(art, size, Modifier.fillMaxSize(), RoundedCornerShape(0.dp), alpha = .35f, colorFilter = grayscale)
+            if (w >= 96.dp && !bare) Text(
                 mix.title, fontSize = sp(.13f), lineHeight = sp(.135f), fontWeight = FontWeight.W800, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(shadow = shadow),
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(color = Color.White, shadow = shadow),
                 modifier = Modifier.align(Alignment.BottomStart).padding(w * .07f),
             )
         }
-        Box(Modifier.offset(w * .06f, w * .06f).size(w * .09f).clip(CircleShape).background(Color.White).padding(w * .09f * .28f)) {
+        if (!bare) Box(Modifier.offset(w * .06f, w * .06f).size(w * .09f).clip(CircleShape).background(Color.White).padding(w * .09f * .28f)) {
             Box(Modifier.fillMaxSize().clip(CircleShape).background(color))
         }
     }
@@ -591,7 +747,7 @@ fun MixCover(mix: Mix, coverArt: String?, modifier: Modifier = Modifier) {
 
 @Composable
 fun LikedCover(modifier: Modifier = Modifier) = BoxWithConstraints(
-    modifier.aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
+    modifier.aspectRatio(1f).clip(coverShape(4.dp)).background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
     contentAlignment = Alignment.Center,
 ) {
     Icon(Icons.Rounded.Favorite, null, Modifier.size(maxWidth * .38f), tint = Color.White)
@@ -599,15 +755,15 @@ fun LikedCover(modifier: Modifier = Modifier) = BoxWithConstraints(
 
 @Composable
 fun GenreCover(name: String, modifier: Modifier = Modifier) = BoxWithConstraints(
-    modifier.aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(Color(xyz.yuuki.navidroid.paletteColor(name))),
+    modifier.aspectRatio(1f).clip(coverShape(4.dp)).background(Color(xyz.yuuki.navidroid.paletteColor(name))),
 ) {
-    Text(name, Modifier.padding(maxWidth * .08f), fontWeight = FontWeight.W800, fontSize = with(LocalDensity.current) { (maxWidth * .14f).toSp() }, maxLines = 2)
+    Text(name, Modifier.padding(maxWidth * .08f), Color.White, fontWeight = FontWeight.W800, fontSize = with(LocalDensity.current) { (maxWidth * .14f).toSp() }, maxLines = 2)
 }
 
 /** The right artwork for any tile: mix art, Liked Songs, an artist (round) or plain cover. */
 @Composable
 fun TileCover(kind: Kind, id: String, coverArt: String?, mix: Mix?, modifier: Modifier = Modifier, size: Int = 300) = when {
-    mix != null -> MixCover(mix, coverArt, modifier)
+    mix != null -> MixCover(mix, coverArt, modifier, size)
     kind == Kind.Liked -> LikedCover(modifier)
     kind == Kind.Genre && coverArt == null -> GenreCover(id, modifier)
     kind == Kind.Artist -> Cover(coverArt, size, modifier.aspectRatio(1f), CircleShape)
@@ -632,7 +788,7 @@ fun BottomSpacer() = Spacer(Modifier.navigationBarsPadding().height(200.dp))
 fun Card(t: Tile, width: Dp = 150.dp, modifier: Modifier = Modifier) {
     val nav = LocalNav.current
     Column(modifier.width(width).clip(RoundedCornerShape(6.dp)).pickable(t) { nav.open(t) }.padding(6.dp)) {
-        TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxWidth())
+        TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.fillMaxWidth(), coverSize(width))
         Spacer(Modifier.height(8.dp))
         Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(t.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
@@ -660,7 +816,7 @@ fun PlayButton(playing: Boolean, size: Dp = 56.dp, onClick: () -> Unit) = Box(
 fun FavoriteMark() = LikedHeart(Modifier.padding(end = 4.dp).size(14.dp), "Saved")
 
 @Composable
-fun DownloadedMark() = Icon(Icons.Rounded.ArrowCircleDown, "Downloaded", Modifier.padding(end = 4.dp).size(14.dp), tint = Accent)
+fun DownloadedMark() = Icon(Icons.Rounded.ArrowCircleDown, "Downloaded", Modifier.padding(end = 4.dp).size(14.dp), tint = AccentInk)
 
 @Composable
 fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Boolean = true, inset: androidx.compose.ui.unit.Dp = 16.dp) {
@@ -679,13 +835,13 @@ fun TrackRow(song: Song, onClick: () -> Unit, number: Int? = null, showArt: Bool
         Modifier.fillMaxWidth().pickable(song, onClick).padding(start = inset, top = if (compact) 2.dp else 6.dp, bottom = if (compact) 2.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (number != null) Text("$number", Modifier.width(28.dp), color = if (current) Accent else Sub, style = MaterialTheme.typography.bodyMedium)
+        if (number != null) Text("$number", Modifier.width(28.dp), color = if (current) AccentInk else Sub, style = MaterialTheme.typography.bodyMedium)
         if (showArt) {
             Cover(song.coverArt, 120, Modifier.size(if (compact) 40.dp else 48.dp))
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) Accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) AccentInk else Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val held = Saves.state(song) == LibraryState.Held
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!held) ServerMark(song)
@@ -713,7 +869,7 @@ fun Modifier.moves(at: Int, size: Int, to: (Int) -> Unit) = semantics {
  * [onRight] or [onLeft]; the icon of that side ([right], [left]) shows how close it is, with a tick when it arms.
  */
 @Composable
-private fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> Unit, onLeft: () -> Unit, content: @Composable () -> Unit) {
+internal fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> Unit, onLeft: () -> Unit, content: @Composable () -> Unit) {
     val dx = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -732,7 +888,7 @@ private fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> U
                     change.consume()
                     val was = dx.value
                     val now = (was + amount).coerceIn(-size.width / 2f, size.width / 2f)
-                    if (abs(was) < armed() && abs(now) >= armed()) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                    if (abs(was) < armed() && abs(now) >= armed() && (!isGlass || xyz.yuuki.navidroid.ui.glass.haptics.value)) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                     scope.launch { dx.snapTo(now) }
                 },
             )
@@ -743,7 +899,7 @@ private fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> U
             // Unnamed, as it would be read out on every row; the row's menu has both actions.
             icon, null,
             Modifier.align(at).padding(horizontal = 20.dp).graphicsLayer { alpha = (sign * dx.value / 96.dp.toPx()).coerceIn(0f, 1f) },
-            tint = Accent,
+            tint = AccentInk,
         )
         side(right, Alignment.CenterStart, 1f)
         side(left, Alignment.CenterEnd, -1f)
@@ -754,35 +910,50 @@ private fun SwipeActions(right: ImageVector, left: ImageVector, onRight: () -> U
 /** [more]: rows of the screen's own after the song's; they get what closes the menu. */
 @Composable
 fun SongMenu(song: Song, tint: Color = Sub, more: @Composable (close: () -> Unit) -> Unit = {}) {
-    val nav = LocalNav.current
-    val player = LocalPlayer.current
+    if (isGlass) return SongMoreButton(song, color = tint, more = more)
     var open by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf(false) }
     val goToArtist = rememberGoToArtist()
     Box {
         IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = tint) }
-        DropdownMenu(open, { open = false }, containerColor = Elevated) {
-            @Composable
-            fun item(text: String, icon: ImageVector, action: () -> Unit) =
-                DropdownMenuItem({ Text(text) }, { open = false; action() }, leadingIcon = { Icon(icon, null) })
-
-            val liked = Likes.isLiked(song)
-            if (song.isExternal) {
-                val state = Saves.state(song)
-                DropdownMenuItem({ Text(state.action) }, { open = false; Saves.save(song) },
-                    enabled = state.canSave, leadingIcon = { Icon(Icons.Rounded.FavoriteBorder, null) })
-            } else item(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { Likes.toggle(song) }
-            item("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { player?.playNext(listOf(song)); toast("Playing next") }
-            item("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { player?.enqueue(listOf(song)); toast("Added to queue") }
-            item("Start song radio", Icons.Rounded.Radio) { player?.playRadio(song) }
-            item("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { pick = true }
-            song.albumId?.let { id -> item("Go to album", Icons.Rounded.Album) { nav.go(Route.Open(Kind.Album, id)) } }
-            if (song.artistId != null) item("Go to artist", Icons.Rounded.Person) { goToArtist(song) }
-            if (!song.isExternal) ShareItems(song.id, song.title) { open = false }
-            more { open = false }
-        }
+        DropdownMenu(open, { open = false }, containerColor = Elevated) { SongMenuItems(song, { open = false }, { pick = true }, { goToArtist(song) }, more) }
     }
     if (pick) AddToPlaylist(listOf(song)) { pick = false }
+}
+
+/** What a song's menu offers, in either style. */
+@Composable
+internal fun ColumnScope.SongMenuItems(song: Song, close: () -> Unit, onAddToPlaylist: () -> Unit, onArtist: () -> Unit, more: @Composable (close: () -> Unit) -> Unit) {
+    val nav = LocalNav.current
+    val player = LocalPlayer.current
+    @Composable
+    fun item(text: String, icon: ImageVector, action: () -> Unit) =
+        DropdownMenuItem({ Text(text) }, { close(); action() }, leadingIcon = { Icon(icon, null) })
+
+    val liked = Likes.isLiked(song)
+    val next = { player?.playNext(listOf(song)); toast("Playing next") }
+    val queue = { player?.enqueue(listOf(song)); toast("Added to queue") }
+    if (isGlass) MenuShortcuts {
+        val state = Saves.state(song)
+        if (song.isExternal) MenuShortcut("Save", GlassIcons.Heart, state.canSave) { close(); Saves.save(song) }
+        else MenuShortcut(if (liked) "Unlike" else "Like", if (liked) GlassIcons.HeartFill else GlassIcons.Heart) { close(); Likes.toggle(song) }
+        MenuShortcut("Play next", GlassIcons.PlayNext) { close(); next() }
+        MenuShortcut("Queue", GlassIcons.PlayLast) { close(); queue() }
+    } else {
+        if (song.isExternal) {
+            val state = Saves.state(song)
+            DropdownMenuItem({ Text(state.action) }, { close(); Saves.save(song) },
+                enabled = state.canSave, leadingIcon = { Icon(Icons.Rounded.FavoriteBorder, null) })
+        } else item(if (liked) "Remove from Liked Songs" else "Add to Liked Songs", if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) { Likes.toggle(song) }
+        item("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) { next() }
+        item("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) { queue() }
+    }
+    item("Start song radio", Icons.Rounded.Radio) { player?.playRadio(song) }
+    item("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { onAddToPlaylist() }
+    song.albumId?.let { id -> item("Go to album", Icons.Rounded.Album) { nav.open(Tile(Kind.Album, id, song.album, song.artist, song.coverArt)) } }
+    if (song.artistId != null) item("Go to artist", Icons.Rounded.Person) { onArtist() }
+    if (!song.isExternal) ShareItems(song.id, song.title, close)
+    more(close)
 }
 
 /** Opens a song's artist, or asks which one when it has several. [before] runs right before leaving (closes the player). */
@@ -791,10 +962,10 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var choices by remember { mutableStateOf<List<xyz.yuuki.navidroid.Artist>>(emptyList()) }
-    fun go(id: String) {
+    fun go(t: Tile) {
         choices = emptyList()
         before()
-        nav.go(Route.Open(Kind.Artist, id))
+        nav.open(t)
     }
     if (choices.isNotEmpty()) AlertDialog(
         onDismissRequest = { choices = emptyList() },
@@ -804,7 +975,7 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
             Column {
                 choices.forEach { a ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { go(a.id) }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (isGlass) 12.dp else 4.dp)).clickable { go(a.tile()) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -819,9 +990,16 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
     return { song ->
         scope.launch {
             val all = runCatching { App.it.api.songArtists(song) }.getOrNull().orEmpty()
-            if (all.size > 1) choices = all else (all.firstOrNull()?.id ?: song.artistId)?.let(::go)
+            if (all.size > 1) choices = all else (all.firstOrNull()?.tile() ?: song.artistId?.let { Tile(Kind.Artist, it, song.artist, "Artist", null) })?.let(::go)
         }
     }
+}
+
+/** How a sheet of Liquid Glass starts: its title, and what closes it. */
+@Composable
+internal fun SheetHead(title: String, onClose: () -> Unit) = Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text(title, Modifier.weight(1f).semantics { heading() }, style = glassText(26f, 800))
+    Box(Modifier.size(44.dp).tap("Close", mark = HeldDisc, onClick = onClose), Alignment.Center) { Box(Modifier.size(38.dp).background(LocalPalette.current.fill, CircleShape), Alignment.Center) { Glyph(GlassIcons.Close, 14.dp) } }
 }
 
 @Composable
@@ -846,14 +1024,40 @@ fun AddToPlaylist(songs: List<Song>, onDone: () -> Unit) {
             title = { Text("Already in ${p.name}") },
             text = { Text(if (fresh.isEmpty()) "Every song is already in this playlist." else "${there.size} of ${songs.size} songs are already in this playlist.") },
             confirmButton = {
-                if (fresh.isEmpty()) TextButton({ scope.launch { add(p, songs) } }) { Text("Add anyway", color = Accent) }
-                else TextButton({ scope.launch { add(p, fresh) } }) { Text("Skip duplicates", color = Accent) }
+                if (fresh.isEmpty()) TextButton({ scope.launch { add(p, songs) } }) { Text("Add anyway", color = AccentInk) }
+                else TextButton({ scope.launch { add(p, fresh) } }) { Text("Skip duplicates", color = AccentInk) }
             },
             dismissButton = {
                 if (fresh.isEmpty()) TextButton({ dupes = null }) { Text("Cancel", color = Sub) }
                 else TextButton({ scope.launch { add(p, songs) } }) { Text("Add anyway", color = Sub) }
             },
         )
+    }
+    fun pick(p: Playlist) = scope.launch {
+        val have = runCatching { App.it.api.collection(Kind.Playlist, p.id).songs }.getOrNull()
+        val (fresh, there) = if (have == null) songs to emptyList() else splitDuplicates(have, songs)
+        if (there.isEmpty()) add(p, songs) else dupes = Triple(p, fresh, there)
+    }
+    val mine = lists.data.orEmpty().filter { it.editableBy(user) && it.id !in Hidden.playlists }
+    if (isGlass) return GlassSheet(onDone) {
+        SheetHead("Add to playlist", onDone)
+        val c = LocalPalette.current
+        @Composable
+        fun row(title: String, note: String?, onClick: () -> Unit, cover: @Composable (Modifier) -> Unit) = Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 22.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                cover(Modifier.size(48.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = glassText(17f, color = if (note == null) c.accent else c.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (note != null) Text(note, style = glassText(13.5f, color = c.text2), maxLines = 1)
+                }
+            }
+            Rule(60.dp)
+        }
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            item("new") { row("New playlist", null, { naming = true }) { Box(it.background(c.fill, RoundedCornerShape(7.dp)), Alignment.Center) { Glyph(GlassIcons.Add, 20.dp, c.accent) } } }
+            items(mine, key = Playlist::id) { p -> row(p.name, if (p.songCount == 1) "1 song" else "${p.songCount} songs", { pick(p) }) { Cover(p.coverArt, 120, it) } }
+            if (lists.data == null) item("wait") { if (lists.loading) Waiting() else Text(lists.error ?: "", Modifier.padding(22.dp), style = glassText(15f, color = c.text2)) }
+        }
     }
     AlertDialog(
         onDismissRequest = onDone,
@@ -871,15 +1075,9 @@ fun AddToPlaylist(songs: List<Song>, onDone: () -> Unit) {
                         Text("New playlist")
                     }
                 }
-                items(lists.data.orEmpty().filter { it.mix == null && !it.smart && it.owner == user && it.id !in Hidden.playlists }, key = Playlist::id) { p ->
+                items(mine, key = Playlist::id) { p ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable {
-                            scope.launch {
-                                val have = runCatching { App.it.api.collection(Kind.Playlist, p.id).songs }.getOrNull()
-                                val (fresh, there) = if (have == null) songs to emptyList() else splitDuplicates(have, songs)
-                                if (there.isEmpty()) add(p, songs) else dupes = Triple(p, fresh, there)
-                            }
-                        }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { pick(p) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -901,7 +1099,6 @@ fun NewPlaylist(songs: List<Song> = emptyList(), onDone: (String?) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     fun create() {
         if (name.isBlank() || busy) return
         busy = true
@@ -916,6 +1113,7 @@ fun NewPlaylist(songs: List<Song> = emptyList(), onDone: (String?) -> Unit) {
         containerColor = Elevated,
         title = { Text("New playlist") },
         text = {
+            LaunchedEffect(Unit) { focus.requestFocus() }
             OutlinedTextField(
                 name, { name = it; error = null }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, colors = fieldColors,
                 placeholder = { Text("Playlist name") }, isError = error != null, supportingText = error?.let { { Text(it) } },
@@ -923,7 +1121,7 @@ fun NewPlaylist(songs: List<Song> = emptyList(), onDone: (String?) -> Unit) {
                 keyboardActions = KeyboardActions(onDone = { create() }),
             )
         },
-        confirmButton = { TextButton(::create, enabled = name.isNotBlank() && !busy) { Text("Create", color = Accent) } },
+        confirmButton = { TextButton(::create, enabled = name.isNotBlank() && !busy) { Text("Create", color = AccentInk) } },
         dismissButton = { TextButton({ onDone(null) }) { Text("Cancel", color = Sub) } },
     )
 }

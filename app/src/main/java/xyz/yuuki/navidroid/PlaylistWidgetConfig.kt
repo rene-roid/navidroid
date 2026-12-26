@@ -20,8 +20,35 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import xyz.yuuki.navidroid.ui.Route
+import xyz.yuuki.navidroid.ui.glass.isGlass
+import xyz.yuuki.navidroid.ui.glass.inPage
+import xyz.yuuki.navidroid.ui.glass.glassText
+import xyz.yuuki.navidroid.ui.glass.Waiting
+import xyz.yuuki.navidroid.ui.glass.Rule
+import xyz.yuuki.navidroid.ui.glass.Page
+import xyz.yuuki.navidroid.ui.glass.OutlinedButton
+import xyz.yuuki.navidroid.ui.glass.LocalPage
+import xyz.yuuki.navidroid.ui.glass.LocalEdges
+import xyz.yuuki.navidroid.ui.glass.GlassSection
+import xyz.yuuki.navidroid.ui.glass.GlassPage
+import xyz.yuuki.navidroid.ui.glass.GlassIcons
+import xyz.yuuki.navidroid.ui.glass.Empty
+import xyz.yuuki.navidroid.ui.glass.Edges
+import xyz.yuuki.navidroid.ui.glass.Button
+import xyz.yuuki.navidroid.ui.glass.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +68,7 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import xyz.yuuki.navidroid.ui.Accent
+import xyz.yuuki.navidroid.ui.AccentInk
 import xyz.yuuki.navidroid.ui.Bg
 import xyz.yuuki.navidroid.ui.NavidroidTheme
 import xyz.yuuki.navidroid.ui.OnAccent
@@ -97,10 +124,26 @@ class PlaylistWidgetConfigActivity : ComponentActivity() {
                         finish()
                     }
                 }
+                if (isGlass) return@NavidroidTheme GlassSetup("Playlist widget") {
+                    if (saving || choices == null) item("wait") {
+                        if (saving || error == null) Waiting() else Empty("Couldn't load your playlists", error, GlassIcons.Offline) { OutlinedButton({ tick++ }) { Text("Try again") } }
+                    } else choices!!.forEach { (header, tiles) ->
+                        if (header.isNotEmpty()) item(header) { GlassSection(header) }
+                        items(tiles, key = { "${it.kind}:${it.id}" }) { t ->
+                            Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(t) }.inPage()) {
+                                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                                    TileCover(t.kind, t.id, t.coverArt, t.mix, Modifier.size(48.dp), 120)
+                                    Text(t.title, Modifier.weight(1f), style = glassText(17f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Rule(60.dp)
+                            }
+                        }
+                    }
+                }
                 Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding()) {
                     Text("Playlist widget", Modifier.padding(24.dp), style = MaterialTheme.typography.headlineMedium)
                     when {
-                        saving || (choices == null && error == null) -> Center { CircularProgressIndicator(color = Accent) }
+                        saving || (choices == null && error == null) -> Center { CircularProgressIndicator(color = AccentInk) }
                         choices == null -> Center {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                                 Text(error!!, color = Sub, style = MaterialTheme.typography.bodyMedium)
@@ -123,6 +166,17 @@ class PlaylistWidgetConfigActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** A page of Liquid Glass in an activity of its own, without the shell that says where its edges are. */
+@Composable
+internal fun GlassSetup(title: String, content: LazyListScope.() -> Unit) {
+    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    CompositionLocalProvider(
+        LocalPage provides remember { Page("0:", Route.Home) },
+        LocalEdges provides Edges(safe.calculateTopPadding() + 12.dp, safe.calculateBottomPadding() + 20.dp, safe.calculateStartPadding(direction), safe.calculateEndPadding(direction)),
+    ) { GlassPage(title, content = content) }
 }
 
 @Composable

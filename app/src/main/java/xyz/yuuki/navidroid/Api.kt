@@ -188,6 +188,9 @@ data class Playlist(
 ) {
     val mix: Mix? = parseMix(name, comment)
 
+    /** Made by hand by [user], as opposed to generated, smart or someone else's. */
+    fun editableBy(user: String?) = mix == null && !smart && owner == user && !user.isNullOrEmpty()
+
     companion object {
         fun from(o: JSONObject) = Playlist(
             o.getString("id"), o.s("name") ?: "", o.s("comment") ?: "", o.s("owner") ?: "",
@@ -370,6 +373,17 @@ fun shuffledRadio(songs: List<Song>, fresh: Boolean, rnd: Random = Random): List
 
 // ---- settings -------------------------------------------------------------------------------
 
+/** Values of `Prefs.style`; [STYLE_UNSET] until the user picks one. */
+const val STYLE_UNSET = -1
+const val STYLE_CLASSIC = 0
+const val STYLE_GLASS = 1
+
+/** The first Android with RuntimeShader, which the glass is made of. */
+const val GLASS_SDK = 33
+
+/** Liquid Glass wherever it can be drawn, unless Classic was picked. */
+fun usesGlass(saved: Int, sdk: Int) = sdk >= GLASS_SDK && saved != STYLE_CLASSIC
+
 class Prefs(account: String, open: (String) -> SharedPreferences) {
     constructor(ctx: Context, account: String) : this(account, { ctx.getSharedPreferences(it, Context.MODE_PRIVATE) })
 
@@ -384,6 +398,8 @@ class Prefs(account: String, open: (String) -> SharedPreferences) {
     var active by str("active")
     var username by str("username")
     var token by str("token")
+    /** Whether its server had Discover when last asked. */
+    var discovery by bool("discovery", false)
     var salt by str("salt")
     var streamBitrateWifi by int("streamWifi", 0, device)
     var streamBitrateMobile by int("streamMobile", 192, device)
@@ -463,6 +479,15 @@ class Prefs(account: String, open: (String) -> SharedPreferences) {
     var compactLists by bool("compactLists", false, device)
     var nowPlayingStyle by int("nowPlayingStyle", 0, device)
     var largeControls by bool("largeControls", false, device)
+
+    // Classic or Liquid Glass (a STYLE_ value, unset until picked), and what only Liquid Glass has
+    var style by int("style", -1, device)
+    var glassAppearance by int("glassAppearance", 0, device)
+    /** From clear, 0, to tinted, 100. */
+    var glassTint by int("glassTint", 42, device)
+    var glassLive by bool("glassLive", true, device)
+    var glassAurora by bool("glassAurora", false, device)
+    var haptics by bool("haptics", true, device)
 
     // Player: ReplayGain, as a [GainMode] ordinal
     var replayGain by int("replayGain", 0, device)
@@ -695,7 +720,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
     /** Calls [method] and returns the `subsonic-response` object; retries once on the next-best endpoint. */
     suspend fun call(method: String, vararg params: Pair<String, Any?>): JSONObject = withContext(Dispatchers.IO) {
         // Reads are kept on disk, and answer instead when asked to ([CacheOnly]) or when the server can't be reached.
-        val live = method == "getAcquisitions" || method == "getOpenSubsonicExtensions"
+        val live = method == "getAcquisitions" || method == "getOpenSubsonicExtensions" || method == "getNowPlaying"
         val copy = if (!live && (method.startsWith("get") || method == "search3")) File(saved, md5(method + params.joinToString { "${it.first}=${it.second}" })) else null
         val fresh = coroutineContext[CacheOnly] == null
         val body = if (!fresh) copy?.takeIf { it.exists() }?.readText() ?: throw IOException("Not saved")
@@ -793,6 +818,9 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
     suspend fun albumsByYear(from: Int, to: Int, size: Int) =
         call("getAlbumList2", "type" to "byYear", "fromYear" to from, "toYear" to to, "size" to size)
             .getJSONObject("albumList2").list("album").map(Album::from)
+
+    suspend fun albumsByGenre(genre: String, size: Int) =
+        call("getAlbumList2", "type" to "byGenre", "genre" to genre, "size" to size).getJSONObject("albumList2").list("album").map(Album::from)
 
     /** [start]..start+9, newest first (the server counts down when `fromYear` is the later one). */
     private suspend fun decade(start: Int) = albumsByYear(start + 9, start, 500)
