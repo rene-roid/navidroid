@@ -294,15 +294,15 @@ internal fun MiniContent(state: DockState, player: PlayerState, song: Song, with
         Box(Modifier.goes()) {
             if (song.isExternal) SaveButton(song, 22.dp) else {
                 val liked = Likes.isLiked(song)
-                Box(Modifier.size(38.dp, 44.dp).tap(if (liked) "Unlike" else "Like", enabled = !(row && state.small)) { Likes.toggle(song) }, Alignment.Center) {
+                Box(Modifier.size(38.dp, 44.dp).tap(if (liked) "Unlike" else "Like", mark = HeldDisc, enabled = !(row && state.small)) { Likes.toggle(song) }, Alignment.Center) {
                     Glyph(if (liked) GlassIcons.HeartFill else GlassIcons.Heart, 20.dp, if (liked) p.accent else p.text)
                 }
             }
         }
-        Box(Modifier.size(40.dp, 44.dp).tap(if (player.isPlaying) "Pause" else "Play", onClick = player::toggle), Alignment.Center) {
+        Box(Modifier.size(40.dp, 44.dp).tap(if (player.isPlaying) "Pause" else "Play", mark = HeldDisc, onClick = player::toggle), Alignment.Center) {
             if (player.loading) Spinner(Modifier.size(22.dp)) else Glyph(if (player.isPlaying) GlassIcons.Pause else GlassIcons.Play, 23.dp)
         }
-        Box(Modifier.goes()) { Box(Modifier.size(40.dp, 44.dp).tap("Next", enabled = !(row && state.small)) { player.skip(true) }, Alignment.Center) { Glyph(GlassIcons.Next, 25.dp) } }
+        Box(Modifier.goes()) { Box(Modifier.size(40.dp, 44.dp).tap("Next", mark = HeldDisc, enabled = !(row && state.small)) { player.skip(true) }, Alignment.Center) { Glyph(GlassIcons.Next, 25.dp) } }
     }
 }
 

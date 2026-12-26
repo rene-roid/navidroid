@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import xyz.yuuki.navidroid.ui.glass.HeldDisc
 import xyz.yuuki.navidroid.ui.glass.LocalFront
 import xyz.yuuki.navidroid.ui.glass.Waiting
 import xyz.yuuki.navidroid.ui.glass.Rule
@@ -902,7 +903,7 @@ fun rememberGoToArtist(before: () -> Unit = {}): (Song) -> Unit {
 @Composable
 internal fun SheetHead(title: String, onClose: () -> Unit) = Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
     Text(title, Modifier.weight(1f).semantics { heading() }, style = glassText(26f, 800))
-    Box(Modifier.size(44.dp).tap("Close", onClick = onClose), Alignment.Center) { Box(Modifier.size(38.dp).background(LocalPalette.current.fill, CircleShape), Alignment.Center) { Glyph(GlassIcons.Close, 14.dp) } }
+    Box(Modifier.size(44.dp).tap("Close", mark = HeldDisc, onClick = onClose), Alignment.Center) { Box(Modifier.size(38.dp).background(LocalPalette.current.fill, CircleShape), Alignment.Center) { Glyph(GlassIcons.Close, 14.dp) } }
 }
 
 @Composable

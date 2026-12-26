@@ -69,7 +69,7 @@ internal fun SearchField(
                 text()
             }
         }
-        if (value.text.isEmpty()) Spacer(Modifier.width(6.dp)) else Box(Modifier.size(44.dp).tap("Clear") { onChange(TextFieldValue()) }, Alignment.Center) { Glyph(GlassIcons.Clear, 18.dp, p.text2) }
+        if (value.text.isEmpty()) Spacer(Modifier.width(6.dp)) else Box(Modifier.size(44.dp).tap("Clear", mark = HeldDisc) { onChange(TextFieldValue()) }, Alignment.Center) { Glyph(GlassIcons.Clear, 18.dp, p.text2) }
     }
 }
 

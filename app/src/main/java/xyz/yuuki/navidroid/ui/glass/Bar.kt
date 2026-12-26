@@ -59,4 +59,4 @@ fun BarButtons(behind: Backdrop, content: @Composable () -> Unit) {
 
 @Composable
 fun BarButton(icon: ImageVector, label: String, color: Color = LocalPalette.current.text, onClick: () -> Unit) =
-    Box(Modifier.size(42.dp, 44.dp).tap(label, onClick = onClick), Alignment.Center) { Glyph(icon, 20.dp, color) }
+    Box(Modifier.size(42.dp, 44.dp).tap(label, mark = HeldDisc, onClick = onClick), Alignment.Center) { Glyph(icon, 20.dp, color) }

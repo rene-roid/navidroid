@@ -262,7 +262,7 @@ private fun RecentRow(r: Recent, modifier: Modifier, onRemove: () -> Unit, onOpe
                 Text(r.title, style = glassText(16f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(r.subtitle, style = glassText(13.5f, color = p.text2), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box(Modifier.size(44.dp).tap("Remove ${r.title}", onClick = onRemove), Alignment.Center) { Glyph(GlassIcons.Close, 13.dp, p.text2) }
+            Box(Modifier.size(44.dp).tap("Remove ${r.title}", mark = HeldDisc, onClick = onRemove), Alignment.Center) { Glyph(GlassIcons.Close, 13.dp, p.text2) }
         }
         Row { Spacer(Modifier.width(LocalEdges.current.start + MARGIN)); Rule(side + 12.dp) }
     }

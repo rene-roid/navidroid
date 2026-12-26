@@ -512,7 +512,7 @@ fun SongRow(song: Song, onPlay: () -> Unit, modifier: Modifier = Modifier, numbe
 fun SongMoreButton(song: Song, glyph: Dp = 19.dp, color: Color = LocalPalette.current.text, more: (@Composable (close: () -> Unit) -> Unit)? = null) {
     val a = rememberAnchor()
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.size(38.dp, 44.dp).anchor(a).tap("Options for ${song.title}") { open = true }, Alignment.Center) { Glyph(GlassIcons.More, glyph, color) }
+    Box(Modifier.size(38.dp, 44.dp).anchor(a).tap("Options for ${song.title}", mark = HeldDisc) { open = true }, Alignment.Center) { Glyph(GlassIcons.More, glyph, color) }
     SongMenuAt(song, open, { open = false }, a, more = more)
 }
 

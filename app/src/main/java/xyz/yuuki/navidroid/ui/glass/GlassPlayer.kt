@@ -478,7 +478,7 @@ private fun TitleButtons(p: PlayerState, song: Song, large: Boolean = false) = R
     val glyph = if (large) 30.dp else 23.dp
     if (song.isExternal) SaveButton(song, glyph) else {
         val liked = Likes.isLiked(song)
-        Box(Modifier.size(44.dp).tap(if (liked) "Unlike" else "Like") { Likes.toggle(song) }, Alignment.Center) {
+        Box(Modifier.size(44.dp).tap(if (liked) "Unlike" else "Like", mark = HeldDisc) { Likes.toggle(song) }, Alignment.Center) {
             AnimatedContent(liked, transitionSpec = { (fadeIn(tween(120)) + scaleIn(swiftSpring(0.35f, 0.5f), 0.4f)) togetherWith fadeOut(tween(90)) }, label = "liked") {
                 Glyph(if (it) GlassIcons.HeartFill else GlassIcons.Heart, glyph, if (it) LocalPalette.current.accent else Color.White)
             }
@@ -502,7 +502,7 @@ private fun RowScope.Transport(i: ImageVector, name: String, size: Dp, busy: Boo
 @Composable
 private fun Toggle(i: ImageVector, name: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val a by animateFloatAsState(if (on) 1f else 0f, swiftSpring(0.3f), label = name)
-    Box(modifier.size(44.dp).tap(name, onClick = onClick).semantics { selected = on }.drawBehind { drawCircle(Color.White.copy((0.9f * a).coerceIn(0f, 1f))) }, Alignment.Center) { Glyph(i, 23.dp, lerp(Color.White.copy(0.72f), Color.Black.copy(0.8f), a.coerceIn(0f, 1f))) }
+    Box(modifier.size(44.dp).tap(name, mark = HeldDisc, onClick = onClick).semantics { selected = on }.drawBehind { drawCircle(Color.White.copy((0.9f * a).coerceIn(0f, 1f))) }, Alignment.Center) { Glyph(i, 23.dp, lerp(Color.White.copy(0.72f), Color.Black.copy(0.8f), a.coerceIn(0f, 1f))) }
 }
 
 /** iOS' bar: no thumb, it swells under the finger, and the drag is relative, so it doesn't jump to it. */
@@ -766,7 +766,7 @@ private fun QueuePanel(p: PlayerState, song: Song, padding: PaddingValues) {
                     TextButton({ p.clearQueue(onlyAuto = true) }) { Text("Clear", style = glassText(15f, 500, Color.White.copy(0.75f))) }
                 }
                 QueueRow(p, q, if (held) Modifier.background(Color.White.copy(alpha = .14f), RoundedCornerShape(16.dp)) else Modifier) {
-                    Box(Modifier.size(34.dp, 44.dp).tap("Remove ${q.song.title}") { p.c.removeMediaItem(q.index) }, Alignment.Center) { Glyph(GlassIcons.Close, 15.dp, Color.White.copy(0.6f)) }
+                    Box(Modifier.size(34.dp, 44.dp).tap("Remove ${q.song.title}", mark = HeldDisc) { p.c.removeMediaItem(q.index) }, Alignment.Center) { Glyph(GlassIcons.Close, 15.dp, Color.White.copy(0.6f)) }
                     Box(
                         Modifier.size(36.dp, 44.dp).semantics { contentDescription = "Hold and drag to reorder" }.moves(n, rows.size) { ui.step(n, it) }
                             // The row's own hold, which opens the menu, must not see this touch.
@@ -799,7 +799,7 @@ private fun QueueHead(ui: QueueUi, song: Song) {
             Text("From ${p.from ?: song.album}", style = glassText(14f, color = Color.White.copy(0.6f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Toggle(GlassIcons.History, if (ui.history) "Show up next" else "Show history", ui.history) { ui.history = !ui.history }
-        Box(Modifier.size(44.dp).anchor(a).tap("Queue options") { open = true }, Alignment.Center) { Glyph(GlassIcons.More, 21.dp, Color.White) }
+        Box(Modifier.size(44.dp).anchor(a).tap("Queue options", mark = HeldDisc) { open = true }, Alignment.Center) { Glyph(GlassIcons.More, 21.dp, Color.White) }
     }
     GlassMenu(open, { open = false }, a) {
         GlassMenuItem({ Text("Save as playlist") }, { open = false; saving = p.queue() }, leading = { Icon(GlassIcons.AddToPlaylist, null, Modifier.size(20.dp)) })

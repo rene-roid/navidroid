@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -79,7 +82,10 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tanh
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 val Capsule = RoundedCornerShape(percent = 50)
 
@@ -143,6 +149,7 @@ class Press(private val scope: CoroutineScope) {
     private val finger = Animatable(Offset.Zero, Offset.VectorConverter, Offset.VisibilityThreshold)
     private var start = Offset.Zero
     val progress: Float get() = pressed.value
+    internal var dark = true
     private val shader = RuntimeShader(GLOW)
 
     fun GraphicsLayerScope.deform() {
@@ -157,21 +164,25 @@ class Press(private val scope: CoroutineScope) {
         scaleY = e + extra * abs(sin(angle) * o.y / size.maxDimension) * (size.height / size.width).coerceAtMost(1f)
     }
 
-    /** Light that builds up under the finger: added, not painted over. */
+    /** Light that builds up under the finger: added, not painted over. On light glass, where it wouldn't be seen, a shade. */
     val glow = Modifier.drawWithContent {
         if (progress > 0f) {
-            drawRect(Color.White.copy((0.07f * progress).coerceIn(0f, 1f)), blendMode = BlendMode.Plus)
+            val ink = if (dark) Color.White else Color.Black
+            val how = if (dark) BlendMode.Plus else BlendMode.SrcOver
+            drawRect(ink.copy((0.07f * progress).coerceIn(0f, 1f)), blendMode = how)
             shader.setFloatUniform("centre", finger.value.x.coerceIn(0f, size.width), finger.value.y.coerceIn(0f, size.height))
             shader.setFloatUniform("radius", size.minDimension * 1.6f)
-            shader.setColorUniform("tone", Color.White.copy((0.20f * progress).coerceIn(0f, 1f)).toArgb())
-            drawRect(ShaderBrush(shader), blendMode = BlendMode.Plus)
+            shader.setColorUniform("tone", ink.copy(((if (dark) 0.20f else 0.10f) * progress).coerceIn(0f, 1f)).toArgb())
+            drawRect(ShaderBrush(shader), blendMode = how)
         }
         drawContent()
     }
 
     val gestures = Modifier.pointerInput(this) {
         val back = spring(0.5f, 300f, Offset.VisibilityThreshold)
-        fun release() { scope.launch { launch { pressed.animateTo(0f, spring(0.5f, 300f, 0.001f)) }; launch { finger.animateTo(start, back) } } }
+        // A tap is over before anything has moved: it's seen all the same.
+        suspend fun seen() = withTimeoutOrNull(160) { snapshotFlow { pressed.value }.first { it > 0.7f } }
+        fun release() { scope.launch { seen(); launch { pressed.animateTo(0f, spring(0.5f, 300f, 0.001f)) }; launch { finger.animateTo(start, back) } } }
         inspectDragGestures(
             onDragStart = { start = it.position; scope.launch { launch { finger.snapTo(start) }; pressed.animateTo(1f, spring(0.6f, 500f, 0.001f)) } },
             onDragEnd = { release() }, onDragCancel = { release() },
@@ -180,49 +191,67 @@ class Press(private val scope: CoroutineScope) {
 }
 
 @Composable
-fun rememberPress(): Press { val s = rememberCoroutineScope(); return remember(s) { Press(s) } }
+fun rememberPress(): Press {
+    val s = rememberCoroutineScope()
+    val dark = LocalPalette.current.dark
+    return remember(s) { Press(s) }.also { SideEffect { it.dark = dark } }
+}
 
 /** Goes back to what a keyboard was last on. */
 internal var lastFocus: (() -> Unit)? = null
 
-/** A grey over what's held, unless not [presses], and over what a keyboard is on. */
-private class Mark(private val presses: Boolean) : IndicationNodeFactory {
+private enum class Held { Nothing, Grey, Disc }
+
+/** What's [held] is marked so, and what a keyboard is on, with a grey. */
+private class Mark(private val held: Held) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode, FocusRequesterModifierNode {
         private val a = Animatable(0f)
         private var focused by mutableStateOf(false)
         private val back = { if (isAttached && currentValueOf(LocalFront)) requestFocus() }
         override fun onDetach() { if (lastFocus === back) lastFocus = null }
         override fun onAttach() {
+            var press: Job? = null
             coroutineScope.launch {
                 interactionSource.interactions.collect { i ->
                     if (i is FocusInteraction) { focused = i is FocusInteraction.Focus; if (focused) lastFocus = back }
-                    else if (!presses) return@collect
-                    else if (i is PressInteraction.Press) launch { a.animateTo(1f, spring(1f, 1500f)) } else if (i is PressInteraction.Release || i is PressInteraction.Cancel) launch { a.animateTo(0f, spring(1f, 300f)) }
+                    else if (held == Held.Nothing) return@collect
+                    else if (i is PressInteraction.Press) press = launch { a.animateTo(1f, spring(1f, 1500f)) }
+                    // A tap is over before anything has moved: it's seen all the same.
+                    else if (i is PressInteraction.Release || i is PressInteraction.Cancel) { val up = press; launch { up?.join(); a.animateTo(0f, spring(1f, 300f)) } }
                 }
             }
         }
 
         override fun ContentDrawScope.draw() {
-            if (a.value > 0f) drawRect(currentValueOf(LocalPalette).text, alpha = 0.10f * a.value)
-            drawContent()
+            val v = a.value.coerceIn(0f, 1f)
+            if (held == Held.Disc) {
+                if (v > 0f) drawCircle(currentValueOf(LocalPalette).text, minOf(size.minDimension / 2, 22.dp.toPx()) * (0.8f + 0.2f * v), alpha = 0.13f * v)
+                scale(1f - 0.10f * v) { this@draw.drawContent() }
+            } else {
+                if (v > 0f) drawRect(currentValueOf(LocalPalette).text, alpha = 0.10f * v)
+                drawContent()
+            }
             if (focused) drawRoundRect(currentValueOf(LocalPalette).text, alpha = 0.22f, cornerRadius = CornerRadius(minOf(12.dp.toPx(), size.minDimension / 2)))
         }
     }
-    override fun hashCode() = presses.hashCode()
-    override fun equals(other: Any?) = other is Mark && other.presses == presses
+    override fun hashCode() = held.hashCode()
+    override fun equals(other: Any?) = other is Mark && other.held == held
 }
 
 /** What a plain `clickable` shows in this style instead of Material's ripple: iOS' grey while held. */
-val Dim: IndicationNodeFactory = Mark(true)
+val Dim: IndicationNodeFactory = Mark(Held.Grey)
 
 /** For what answers a finger in its own way: only a keyboard's focus is marked. */
-val FocusMark: IndicationNodeFactory = Mark(false)
+val FocusMark: IndicationNodeFactory = Mark(Held.Nothing)
 
-/** A click without a mark of its own, with iOS' touch feedback. */
+/** For an icon with nothing around it: it gives a little, on a soft disc. */
+val HeldDisc: IndicationNodeFactory = Mark(Held.Disc)
+
+/** A click with iOS' touch feedback, and no [mark] while held unless given one: most of what uses this is in a [Press]. */
 @Composable
-fun Modifier.tap(label: String? = null, role: Role = Role.Button, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+fun Modifier.tap(label: String? = null, role: Role = Role.Button, enabled: Boolean = true, mark: IndicationNodeFactory = FocusMark, onClick: () -> Unit): Modifier {
     val h = LocalHapticFeedback.current
-    return clickable(interactionSource = null, indication = FocusMark, enabled = enabled, role = role) {
+    return clickable(interactionSource = null, indication = mark, enabled = enabled, role = role) {
         if (haptics.value) h.performHapticFeedback(HapticFeedbackType.ContextClick)
         onClick()
     }.let { if (label != null) it.semantics { contentDescription = label } else it }

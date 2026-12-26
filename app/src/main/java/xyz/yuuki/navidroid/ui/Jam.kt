@@ -47,6 +47,7 @@ import xyz.yuuki.navidroid.ui.glass.AlertDialog
 import xyz.yuuki.navidroid.ui.glass.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import xyz.yuuki.navidroid.ui.glass.HeldDisc
 import xyz.yuuki.navidroid.ui.glass.Icon
 import xyz.yuuki.navidroid.ui.glass.IconButton
 import xyz.yuuki.navidroid.ui.glass.LinearProgressIndicator
@@ -733,7 +734,7 @@ private fun GlassJam(g: JamGuest) {
                 if (st.queue.isEmpty()) item("none") { Text("Nothing queued yet.", Modifier.inPage(), style = glassText(15f, color = p.text2)) }
                 items(st.queue, key = { "q:${it.index}:${it.song.id}" }) { x ->
                     GlassJamRow(g.base, x.song, x.by) {
-                        if (x.by == st.you) Box(Modifier.size(44.dp).tap("Remove ${x.song.title}") { g.act("remove", null, "index" to "${x.index}", "id" to x.song.id) }, Alignment.Center) { Glyph(GlassIcons.Close, 15.dp, p.text2) }
+                        if (x.by == st.you) Box(Modifier.size(44.dp).tap("Remove ${x.song.title}", mark = HeldDisc) { g.act("remove", null, "index" to "${x.index}", "id" to x.song.id) }, Alignment.Center) { Glyph(GlassIcons.Close, 15.dp, p.text2) }
                     }
                 }
             }

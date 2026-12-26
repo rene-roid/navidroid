@@ -238,7 +238,7 @@ private fun HeartRound(on: Boolean, onClick: () -> Unit) = RoundButton(if (on) G
 private fun PinButton(pin: Pinned, modifier: Modifier) {
     val coming = pin.on && pin.done < pin.total
     Box(
-        modifier.tap(if (pin.on) "Remove download" else "Download") { pin.toggle() }.semantics { if (coming) stateDescription = "${pin.done} of ${pin.total} songs" }.drawBehind {
+        modifier.tap(if (pin.on) "Remove download" else "Download", mark = HeldDisc) { pin.toggle() }.semantics { if (coming) stateDescription = "${pin.done} of ${pin.total} songs" }.drawBehind {
             if (!coming) return@drawBehind
             val s = Size(30.dp.toPx(), 30.dp.toPx())
             val at = Offset((size.width - s.width) / 2, (size.height - s.height) / 2)
@@ -433,7 +433,7 @@ private fun EditSheet(e: PlaylistEdit, save: () -> Unit) {
                     (if (held) Modifier.zIndex(1f).graphicsLayer { translationY = e.dragDy }.padding(horizontal = 8.dp).shadow(12.dp, RoundedCornerShape(16.dp)).background(p.raised) else Modifier.animateItem().padding(horizontal = 8.dp)).fillMaxWidth().heightIn(min = 60.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(44.dp).tap("Remove ${s.title}") { e.rows.removeAll { it.first == n } }, Alignment.Center) {
+                    Box(Modifier.size(44.dp).tap("Remove ${s.title}", mark = HeldDisc) { e.rows.removeAll { it.first == n } }, Alignment.Center) {
                         Box(Modifier.size(22.dp).clip(CircleShape).background(p.danger), Alignment.Center) { Box(Modifier.size(11.dp, 2.dp).background(Color.White, Capsule)) }
                     }
                     Cover(s.coverArt, 120, Modifier.size(46.dp), RoundedCornerShape(7.dp))

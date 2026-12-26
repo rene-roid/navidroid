@@ -188,7 +188,7 @@ fun GlassLibrary(column: Boolean) {
                 SearchField(field, { field = it }, "Search your library", Modifier.weight(1f).background(p.fill, Capsule))
                 val a = rememberAnchor()
                 var open by remember { mutableStateOf(false) }
-                Box(Modifier.size(44.dp).anchor(a).tap("View options") { open = true }, Alignment.Center) { Glyph(GlassIcons.More, 20.dp) }
+                Box(Modifier.size(44.dp).anchor(a).tap("View options", mark = HeldDisc) { open = true }, Alignment.Center) { Glyph(GlassIcons.More, 20.dp) }
                 GlassMenu(open, { open = false }, a) { options { open = false } }
             }
             filters(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp))

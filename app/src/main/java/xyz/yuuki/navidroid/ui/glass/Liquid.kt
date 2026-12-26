@@ -113,11 +113,11 @@ private suspend inline fun AwaitPointerEventScope.follow(id: PointerId, onMove: 
     }
 }
 
-/** The lens' physics: a value on a firm spring, pressure, a scale per axis, and speed, to squash it when thrown. [stays]: drifting up or down doesn't call it off. */
+/** The lens' physics: a value on a firm spring, pressure, a scale per axis, and speed, to squash it when thrown. [stays]: drifting across doesn't call it off. [upright]: it goes up and down. */
 class LensDrag(
     private val scope: CoroutineScope, first: Float, private val range: ClosedFloatingPointRange<Float>, private val pressedScale: Float,
     private val onRelease: LensDrag.() -> Unit, private val onStart: LensDrag.(Offset) -> Unit = {}, private val pressedScaleX: Float = pressedScale,
-    private val onCancel: (LensDrag.() -> Unit)? = null, private val stays: Boolean = onCancel == null, private val onMove: LensDrag.(Offset) -> Unit,
+    private val onCancel: (LensDrag.() -> Unit)? = null, private val stays: Boolean = onCancel == null, private val upright: Boolean = false, private val onMove: LensDrag.(Offset) -> Unit,
 ) {
     private val threshold = (range.endInclusive - range.start) * 0.001f
     private val valueA = Animatable(first, threshold)
@@ -134,8 +134,10 @@ class LensDrag(
         private set
     val fraction get() = (value - range.start) / (range.endInclusive - range.start)
     val pressure get() = pressA.value
-    val scaleX get() = scaleXA.value / (1f - (speedA.value / 10f * 0.75f).coerceIn(-0.2f, 0.2f))
-    val scaleY get() = scaleYA.value * (1f - (speedA.value / 10f * 0.25f).coerceIn(-0.2f, 0.2f))
+    private val along get() = 1f / (1f - (speedA.value / 10f * 0.75f).coerceIn(-0.2f, 0.2f))
+    private val across get() = 1f - (speedA.value / 10f * 0.25f).coerceIn(-0.2f, 0.2f)
+    val scaleX get() = scaleXA.value * if (upright) across else along
+    val scaleY get() = scaleYA.value * if (upright) along else across
 
     // The touch is the control's: a row that can be tapped as well doesn't answer to it too.
     val gestures = Modifier.pointerInput(this) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }.pointerInput(this) {
@@ -146,9 +148,9 @@ class LensDrag(
             var went = Offset.Zero
             val lifted = follow(first.id) { c ->
                 went += c.positionChange()
-                val along = stays || abs(went.x) >= abs(went.y)
-                // Sideways it's taken, so that it doesn't drag the sheet it's on as well. Up or down it's left to the page, to scroll.
-                if (along) c.consume() else if (abs(went.y) > viewConfiguration.touchSlop) { onCancel?.invoke(this@LensDrag); release(); return@awaitEachGesture }
+                val (on, off) = if (upright) abs(went.y) to abs(went.x) else abs(went.x) to abs(went.y)
+                // Its own way it's taken, so that it doesn't drag the sheet it's on as well. Across it's left to the page, to scroll.
+                if (stays || on >= off) c.consume() else if (off > viewConfiguration.touchSlop) { onCancel?.invoke(this@LensDrag); release(); return@awaitEachGesture }
                 onMove(c.positionChangeIgnoreConsumed())
             }
             if (lifted || onCancel == null) onRelease() else onCancel()

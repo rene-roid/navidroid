@@ -501,7 +501,7 @@ fun GlassMenuButton(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         beside?.invoke(this)
-        Box(Modifier.size(side).tap(label) { open = true }, Alignment.Center) { Glyph(GlassIcons.More, 20.dp) }
+        Box(Modifier.size(side).tap(label, mark = HeldDisc) { open = true }, Alignment.Center) { Glyph(GlassIcons.More, 20.dp) }
     }
     GlassMenu(open, { open = false }, a) { content { open = false } }
 }
