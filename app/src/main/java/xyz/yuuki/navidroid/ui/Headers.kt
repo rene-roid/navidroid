@@ -318,7 +318,10 @@ fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifie
         // Once: back in sight after a while, it goes on from the cover it had stepped to.
         val landing = n * ceil(12f / n)
         if (touched == 0 && pos.value < landing) pos.animateTo(landing, tween(2600, easing = CubicBezierEasing(0.1f, 0.75f, 0.1f, 1f)))
-        else delay(3000)
+        else {
+            if (touched == 0) pos.animateTo(kotlin.math.round(pos.value), spring(0.85f, Spring.StiffnessVeryLow)) // a step cut short, as the page went out of sight
+            delay(3000)
+        }
         while (true) {
             delay(2800)
             pos.animateTo(kotlin.math.round(pos.value) + 1f, spring(0.85f, Spring.StiffnessVeryLow))

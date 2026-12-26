@@ -52,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -175,7 +174,10 @@ private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean)
     val list = rememberLazyListState()
     val panes = head != null && width >= height && room >= 560.dp
     // The head comes in over the first song when the phone is stood up: a list at its top stays there.
-    remember(panes) { Snapshot.withoutReadObservation { if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0) } }
+    DisposableEffect(panes) {
+        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        onDispose {}
+    }
     if (head == null || !panes) {
         val beside = room >= 500.dp
         val side = if (beside) minOf(room * 0.36f, 260.dp) else minOf(room * 0.64f, height * 0.34f).coerceAtLeast(120.dp)
