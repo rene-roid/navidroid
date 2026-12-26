@@ -10,9 +10,9 @@ import xyz.yuuki.navidroid.ui.MixCover
 import xyz.yuuki.navidroid.ui.Cover
 import xyz.yuuki.navidroid.SPOTLIGHT
 import xyz.yuuki.navidroid.Pick
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.aspectRatio
@@ -183,7 +183,6 @@ private fun OfflineNote(h: HomeState) = LocalPalette.current.let { p ->
 private fun Featured(pick: Pick) {
     val t = pick.tile
     val player = LocalPlayer.current
-    val scope = rememberCoroutineScope()
     val a = rememberAnchor()
     var open by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
@@ -208,7 +207,7 @@ private fun Featured(pick: Pick) {
                         if (t.subtitle.isNotBlank() && !isShort()) Text(t.subtitle, Modifier.padding(top = 1.dp), style = glassText(13.5f, color = Color.White.copy(0.78f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (live && !Selection.active) FilledButton(if (starting) null else GlassIcons.Play, null, "Play ${t.title}", Color.White, Color.Black, Modifier.size(42.dp), 42.dp) {
-                        if (!starting) scope.launch {
+                        if (!starting) App.it.scope.launch(Dispatchers.Main) { // not the card's: scrolled away, it would take this with it
                             starting = true
                             runCatching { songsOf(t) }.onSuccess { if (it.isNotEmpty()) player?.play(it, from = t.title) }.onFailure { if (it is CancellationException) throw it; toast("Couldn't load ${t.title}") }
                             starting = false

@@ -1,5 +1,6 @@
 package xyz.yuuki.navidroid.ui
 
+import xyz.yuuki.navidroid.LISTENING
 import xyz.yuuki.navidroid.SPOTLIGHT
 import androidx.compose.ui.graphics.lerp
 import xyz.yuuki.navidroid.ui.glass.listColumns
@@ -737,6 +738,7 @@ private val homeKeys get() = HOME_SECTIONS.map { it.first }.filter { isGlass || 
 private val layoutDefault get() = !compactLists && nowPlayingStyle == 0 && !largeControls && homeHidden.isEmpty() && homeOrder(homeSaved, homeKeys) == homeKeys
 
 private fun setHome(order: List<String> = homeSaved, hidden: Set<String> = homeHidden) {
+    val order = order.takeIf { it != homeKeys }.orEmpty() // as it comes, which in Liquid Glass is another each time
     homeSaved = order
     homeHidden = hidden
     App.it.prefs.homeOrder = order
@@ -1552,6 +1554,7 @@ fun AppearanceScreen() {
                         Switch(shown, { setHome(hidden = if (it) homeHidden - key else homeHidden + key) }, Modifier.semantics { contentDescription = "Show $name" }, colors = SwitchDefaults.colors(checkedTrackColor = Accent))
                     }
                 }
+                SwitchRow("Listening now", "An icon at the top while something else plays from your server", LISTENING !in homeHidden) { setHome(hidden = if (it) homeHidden - LISTENING else homeHidden + LISTENING) }
             }
         }
         item {

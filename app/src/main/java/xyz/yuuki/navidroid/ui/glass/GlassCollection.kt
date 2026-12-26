@@ -170,18 +170,18 @@ internal fun discStarts(songs: List<Song>): List<Int> =
 
 /**
  * How a page's head is drawn: its cover [side] wide on a card over the words, in a [pane] with what's in the bar elsewhere;
- * or on a [stage] so tall across the top of the page, with the cover [low] under its middle.
+ * or on a [stage] so tall across the top of the page, with the cover [low] under its middle and [aside] from it, where the words are.
  * [tall]: on a phone on its side all of it is small, and the cover gives way for the buttons to be seen in this height.
  */
 @Immutable
-private class HeadShape(val side: Dp, val pane: Boolean = false, val tall: Dp? = null, val stage: Dp? = null, val low: Dp = 0.dp) { val small get() = tall != null }
+private class HeadShape(val side: Dp, val pane: Boolean = false, val tall: Dp? = null, val stage: Dp? = null, val low: Dp = 0.dp, val aside: Dp = 0.dp) { val small get() = tall != null }
 
 /**
  * A page about one thing: its [head] and then [content], or side by side where it's wider than tall, with nothing across
- * the top there: [bar], the actions at its end, goes in the head's pane too.
+ * the top there: [bar], the actions at its end, goes in the head's pane too. [drawn]: there's a picture across the top already.
  */
 @Composable
-private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean) -> Unit)?, head: (@Composable (HeadShape) -> Unit)?, content: LazyListScope.() -> Unit) {
+private fun CoverPage(title: String, drawn: Boolean, bar: (@Composable (Backdrop, pane: Boolean) -> Unit)?, head: (@Composable (HeadShape) -> Unit)?, content: LazyListScope.() -> Unit) {
     val e = LocalEdges.current
     val room = pageWidth() - e.start - e.end
     val (width, height) = LocalConfiguration.current.run { screenWidthDp.dp to screenHeightDp.dp }
@@ -201,9 +201,9 @@ private fun CoverPage(title: String, bar: (@Composable (Backdrop, pane: Boolean)
         val own = (stage - e.top - 24.dp).value
         val density = LocalDensity.current.density
         val over by remember(own) { derivedStateOf { under(list, density, own - 50f, own - 20f) < 0.5f } }
-        LightStatus(head != null && over && LocalFront.current)
+        LightStatus(head != null && drawn && over && LocalFront.current)
         return GlassPage(title, list, trailing = bar?.let { { behind -> it(behind, false) } }, own = own.takeIf { head != null }, bleed = head != null) {
-            if (head != null) item("head") { head(HeadShape(side, stage = stage, low = under + clear / 2 - stage / 2)) }
+            if (head != null) item("head") { head(HeadShape(side, stage = stage, low = under + clear / 2 - stage / 2, aside = (e.start - e.end) / 2)) }
             content()
         }
     }
@@ -297,7 +297,7 @@ private fun Head(shape: HeadShape, words: Words, late: State<Float>, failed: Boo
     @Composable
     fun note(lines: Int) { if (words.note != null) Text(words.note, Modifier.fillMaxWidth().padding(top = 14.dp), p.text2, textAlign = TextAlign.Center, maxLines = lines, overflow = TextOverflow.Ellipsis, style = glassText(if (small) 13f else 14.5f, leading = 1.35f)) }
     if (shape.stage != null) return Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(shape.stage)) { cover(Modifier.fillMaxSize(), Stage(Modifier.fadesIntoPage(), shape.side, shape.low)) }
+        Box(Modifier.fillMaxWidth().height(shape.stage)) { cover(Modifier.fillMaxSize(), Stage(Modifier.fadesIntoPage(), shape.side, shape.low, shape.aside)) }
         Column(Modifier.inPage().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) { words(); acts(Modifier.padding(top = 18.dp)); note(3) }
     }
     Column(Modifier.fillMaxWidth().inPage(if (shape.pane) 16.dp else MARGIN, if (shape.pane) 16.dp else MARGIN).padding(top = if (small) 0.dp else 8.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -372,9 +372,9 @@ private fun PinRound(pin: Pinned) = PinButton(pin, Modifier.size(LocalSide.curre
 @Composable
 private fun CollectionStage(c: Collection, playing: Boolean, modifier: Modifier, stage: Stage) = Box(modifier) {
     val covers = remember(c) { albumCovers(c.songs) }
-    val front = Modifier.align(Alignment.Center).offset(y = stage.low)
+    val front = Modifier.align(Alignment.Center).offset(stage.aside, stage.low)
     when {
-        c.mix != null -> MixFlow(c.mix, c.coverArt, covers, Modifier.fillMaxSize(), Stage(stage.back, stage.side * 0.86f, stage.low - 8.dp)) // room for its reflection
+        c.mix != null -> MixFlow(c.mix, c.coverArt, covers, Modifier.fillMaxSize(), Stage(stage.back, stage.side * 0.86f, stage.low - 8.dp, stage.aside)) // room for its reflection
         c.kind == Kind.Genre || c.kind == Kind.Decade -> GenreHeader(c.title, remember(c) { genreHand(c) }, Modifier.fillMaxSize(), stage)
         c.kind == Kind.Album -> {
             Haze(c.coverArt, Modifier.fillMaxSize().then(stage.back))
@@ -482,7 +482,7 @@ fun GlassCollection(kind: Kind, id: String) {
     val error = load.error.takeIf { c == null && !load.loading }
 
     CoverPage(
-        shown?.title.orEmpty(), c?.let { { behind, pane -> CollectionBar(behind, it, edit, pane) { adding = true } } },
+        shown?.title.orEmpty(), shown != null, c?.let { { behind, pane -> CollectionBar(behind, it, edit, pane) { adding = true } } },
         head = if (error != null && shown == null) null else { shape ->
             val what = if (kind == Kind.Album) c?.songs?.firstNotNullOfOrNull { it.genre } ?: "Album" else if (kind == Kind.Playlist && shown?.mix == null) "Playlist" else if (kind == Kind.Liked || kind == Kind.Genre || kind == Kind.Decade) null else "Made For You"
             Head(
@@ -678,7 +678,7 @@ fun GlassArtist(id: String) {
     fun withSongs(p: ArtistPage, act: (List<Song>) -> Unit) = App.it.scope.launch(Dispatchers.Main) { runCatching { api.artistSongs(p) }.onSuccess(act).onFailure { toast("Couldn't load $title") } }
 
     CoverPage(
-        title.orEmpty(), a?.let {
+        title.orEmpty(), true, a?.let {
             { behind, _ ->
                 GlassMenuButton(behind) { close ->
                     MenuShortcuts {

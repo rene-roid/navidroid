@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -87,9 +88,13 @@ import xyz.yuuki.navidroid.ui.glass.isGlass
 
 /**
  * How a header is drawn when it fills the top of a page instead of a card, as in Liquid Glass: [back] goes on what's at the
- * back, which is to fade into the page, and what's at the front is [side] wide and [low] under the middle.
+ * back, which is to fade into the page, and what's at the front is [side] wide [low] under the middle and
+ * [aside] from it.
  */
-class Stage(val back: Modifier, val side: Dp, val low: Dp)
+class Stage(val back: Modifier, val side: Dp, val low: Dp, val aside: Dp)
+
+/** Clipped to its bounds, but on a [stage] not at the top: pulled down with the page, its back grows out of there. */
+private fun Modifier.clipped(stage: Stage?) = if (stage == null) clipToBounds() else drawWithContent { clipRect(top = -size.height) { this@drawWithContent.drawContent() } }
 
 /**
  * One cover per album, leaving out [except]'s album. Songs each carry their own cover id (`mf-…`) even within one
@@ -182,7 +187,7 @@ fun GenreHeader(name: String, covers: List<String>, modifier: Modifier, stage: S
     hand.zip(spots).asReversed().forEach { (id, spot) ->
         val (dx, angle) = spot
         Cover(
-            id, if (stage != null) coverSize(card) else 300, onError = { onError(id) }, modifier = Modifier.align(Alignment.Center).graphicsLayer {
+            id, if (stage != null) coverSize(card) else 300, onError = { onError(id) }, modifier = Modifier.align(Alignment.Center).offset(x = stage?.aside ?: 0.dp).graphicsLayer {
                 val w = card.toPx() / 0.46f
                 translationX = w * dx * fan.value
                 translationY = w * ((if (stage != null) 0f else 0.06f) + abs(dx) * 0.2f * fan.value) + (stage?.low ?: 0.dp).toPx()
@@ -304,7 +309,7 @@ fun PlaylistFront(art: String?, modifier: Modifier, size: Int = 600) = coverShap
  * a dark floor in the mix's colour.
  */
 @Composable
-fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifier, stage: Stage? = null) = BoxWithConstraints(modifier.clipToBounds()) {
+fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifier, stage: Stage? = null) = BoxWithConstraints(modifier.clipped(stage)) {
     val color = Color(mix.color)
     val (loadable, onError) = rememberLoadable(covers)
     // null is the mix's own tile.
@@ -367,7 +372,7 @@ fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifie
         val near = d.coerceIn(-1f, 1f)
         val far = abs(d) - abs(near)
         Column(
-            Modifier.align(Alignment.Center).offset(y = side * 0.2f + (stage?.low ?: 0.dp)).graphicsLayer {
+            Modifier.align(Alignment.Center).offset(stage?.aside ?: 0.dp, side * 0.2f + (stage?.low ?: 0.dp)).graphicsLayer {
                 translationX = (near * 0.78f + kotlin.math.sign(d) * far * 0.32f) * side.toPx()
                 rotationY = -near * 48f
                 cameraDistance = 10 * density
@@ -400,7 +405,7 @@ fun MixFlow(mix: Mix, coverArt: String?, covers: List<String>, modifier: Modifie
  * The photo falls back to [fallback] (their most played album) when the server has none.
  */
 @Composable
-fun ArtistHeader(photo: String?, fallback: String?, covers: List<String>, tint: Color, modifier: Modifier, stage: Stage? = null) = BoxWithConstraints(modifier.clipToBounds()) {
+fun ArtistHeader(photo: String?, fallback: String?, covers: List<String>, tint: Color, modifier: Modifier, stage: Stage? = null) = BoxWithConstraints(modifier.clipped(stage)) {
     val t = rememberSeconds()
     val (ok, onError) = rememberLoadable(covers)
     val rows = 3
@@ -436,7 +441,7 @@ fun ArtistHeader(photo: String?, fallback: String?, covers: List<String>, tint: 
     val ring = stage?.side ?: (maxHeight * 0.42f)
     Cover(
         src, if (stage != null) coverSize(ring) else 600,
-        Modifier.align(Alignment.Center).offset(y = stage?.low ?: (-maxHeight * 0.1f)).size(ring).shadow(24.dp, CircleShape)
+        Modifier.align(Alignment.Center).offset(stage?.aside ?: 0.dp, stage?.low ?: (-maxHeight * 0.1f)).size(ring).shadow(24.dp, CircleShape)
             .border(3.dp, lerp(tint, Color.White, 0.55f), CircleShape),
         CircleShape, onError = { if (src != fallback) src = fallback },
     )

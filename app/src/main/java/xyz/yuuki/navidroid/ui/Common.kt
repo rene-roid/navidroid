@@ -416,6 +416,7 @@ object Likes {
 /** Logging out: nothing of this account's may show up under the next one. */
 fun forgetAccount() {
     uiCache.clear()
+    Mood.change()
     Likes.forget()
     Saves.reset()
     Hidden.set(Hidden.playlists, false)
@@ -609,8 +610,11 @@ private object Haze : Transformation() {
 /** The blurred cover that's there until the real one is: less than a kilobyte. */
 fun hazeRequest(ctx: Context, id: String) = coverRequest(ctx, id, 32).memoryCacheKey("$id@haze").size(32).allowHardware(false).transformations(Haze).build()
 
-/** What's drawn under a cover until it's [there]. */
-private class StandIn(first: Painter?) { var painter by mutableStateOf(first); var there by mutableStateOf(false) }
+/** What's drawn under a cover until it's [there]. [other]: it's the cover there was before, which can't stay if this one never comes. */
+private class StandIn(first: Painter?, var other: Boolean) {
+    var painter by mutableStateOf(first); var there by mutableStateOf(false)
+    fun failed() { if (other) painter = null }
+}
 
 /**
  * A cover stood in for until it's here at [size]: by a smaller one that's on the phone already, or else by a blur of it
@@ -627,12 +631,12 @@ private fun rememberStandIn(id: String?, size: Int): StandIn? {
     val s = remember(id, size) {
         val was = before[0]
         before[0] = id
-        if (id == null || kept("$id@$size") != null) null else StandIn(own() ?: was?.let { kept("$it@$size") })
+        if (id == null || kept("$id@$size") != null) null else own().let { StandIn(it ?: was?.let { w -> kept("$w@$size") }, it == null) }
     }
     if (id != null && s != null) LaunchedEffect(s) {
         val better = if (own() == null && !App.it.offline.coverFile(id).exists()) launch {
             suspend fun load(r: ImageRequest) = (ctx.imageLoader.execute(r) as? SuccessResult)?.image?.asPainter(ctx)
-            (COVER_SIZES.filter { it < size }.reversed().firstNotNullOfOrNull { load(coverRequest(ctx, id, it).networkCachePolicy(CachePolicy.DISABLED).build()) } ?: load(hazeRequest(ctx, id)))?.let { s.painter = it }
+            (COVER_SIZES.filter { it < size }.reversed().firstNotNullOfOrNull { load(coverRequest(ctx, id, it).networkCachePolicy(CachePolicy.DISABLED).build()) } ?: load(hazeRequest(ctx, id)))?.let { s.painter = it; s.other = false }
         } else null
         snapshotFlow { s.there }.first { it }
         better?.cancel()
@@ -648,11 +652,12 @@ fun Cover(
     onError: (() -> Unit)? = null, haze: Boolean = true,
 ) {
     val ctx = LocalContext.current
-    val req = remember(id, size) { id?.let { coverRequest(ctx, it, size).build() } }
+    // One decoded for a smaller place isn't enough for a big one, but stands in for it.
+    val req = remember(id, size) { id?.let { coverRequest(ctx, it, size).placeholderMemoryCacheKey("$it@$size").build() } }
     val standIn = if (haze) rememberStandIn(id, size) else null
     AsyncImage(
         model = req, contentDescription = null, contentScale = ContentScale.Crop, alpha = alpha, colorFilter = colorFilter,
-        onSuccess = standIn?.let { { _ -> it.there = true } }, onError = onError?.let { { _ -> it() } },
+        onSuccess = standIn?.let { { _ -> it.there = true } }, onError = if (standIn == null && onError == null) null else ({ standIn?.failed(); onError?.invoke() }),
         // In glass a faint cover lets what's under it through: a mix's colour, which light mode's grey would wash out.
         modifier = modifier.clip(shape).background(if (isGlass && alpha < 1f) Color.Transparent else Elevated)
             .then(standIn?.painter?.let { Modifier.paint(it, sizeToIntrinsics = false, contentScale = ContentScale.Crop, alpha = alpha, colorFilter = colorFilter) } ?: Modifier),

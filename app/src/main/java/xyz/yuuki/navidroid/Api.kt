@@ -720,7 +720,7 @@ class Api(private val prefs: Prefs, private val scope: CoroutineScope) {
     /** Calls [method] and returns the `subsonic-response` object; retries once on the next-best endpoint. */
     suspend fun call(method: String, vararg params: Pair<String, Any?>): JSONObject = withContext(Dispatchers.IO) {
         // Reads are kept on disk, and answer instead when asked to ([CacheOnly]) or when the server can't be reached.
-        val live = method == "getAcquisitions" || method == "getOpenSubsonicExtensions"
+        val live = method == "getAcquisitions" || method == "getOpenSubsonicExtensions" || method == "getNowPlaying"
         val copy = if (!live && (method.startsWith("get") || method == "search3")) File(saved, md5(method + params.joinToString { "${it.first}=${it.second}" })) else null
         val fresh = coroutineContext[CacheOnly] == null
         val body = if (!fresh) copy?.takeIf { it.exists() }?.readText() ?: throw IOException("Not saved")

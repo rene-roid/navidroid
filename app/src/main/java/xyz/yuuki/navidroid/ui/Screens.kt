@@ -7,6 +7,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import xyz.yuuki.navidroid.CacheOnly
 import xyz.yuuki.navidroid.homeShuffled
 import xyz.yuuki.navidroid.spotlight
+import xyz.yuuki.navidroid.LISTENING
 import xyz.yuuki.navidroid.SPOTLIGHT
 import xyz.yuuki.navidroid.Pick
 import androidx.compose.runtime.mutableLongStateOf
@@ -175,6 +176,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -271,7 +274,7 @@ suspend fun loadHome(): Home = coroutineScope {
  * What makes Home another one each time: [seed] chooses its big cards, what its shelves are about and their order. It
  * holds for a while, for Home to be as it was on the way back to it, and pulling Home down asks for another.
  */
-private object Mood {
+internal object Mood {
     var seed by mutableLongStateOf(System.nanoTime())
         private set
     private var since = SystemClock.elapsedRealtime()
@@ -283,7 +286,7 @@ private object Mood {
 }
 
 /** The home shelves that need extra calls; loaded apart from [loadHome] so Home paints first. A shelf that fails or has nothing is left out. */
-suspend fun loadShelves(): List<Section> = Mood.shelves ?: coroutineScope {
+suspend fun loadShelves(): List<Section> = Mood.run { age(); shelves } ?: supervisorScope {
     val seed = Mood.seed
     val recent = api.albumList("recent", 40)
     fun shelf(key: String, title: String, albums: List<Album>) = Section(key, title, albums.map { it.tile() })
@@ -302,8 +305,11 @@ suspend fun loadShelves(): List<Section> = Mood.shelves ?: coroutineScope {
             .awaitAll().firstOrNull { it.tiles.isNotEmpty() }
     }
     val jump = async { shelf("jump-back", "Jump back in", jumpBackShelf(api.albumList("frequent", 100), recent, Random(seed))) }
-    listOf(because, genre, unplayed, throwback, jump).mapNotNull { runCatching { it.await() }.getOrNull() }.filter { it.tiles.isNotEmpty() }
-        .also { if (it.isNotEmpty() && seed == Mood.seed && currentCoroutineContext()[CacheOnly] == null) Mood.shelves = it }
+    val all = listOf(because, genre, unplayed, throwback, jump).map { runCatching { it.await() } }
+    ensureActive()
+    all.mapNotNull { it.getOrNull() }.filter { it.tiles.isNotEmpty() }
+        // Kept only whole: one that failed, or came from the disk with the server away, is asked for again on the way back.
+        .also { if (it.isNotEmpty() && all.all { s -> s.isSuccess } && api.online.value && seed == Mood.seed && currentCoroutineContext()[CacheOnly] == null) Mood.shelves = it }
 }
 
 /** The pinned collections, read off the main thread; [again] has them looked at again, as after a sync. Coming back they are there from the start, or the list would lose its place. */
@@ -322,16 +328,16 @@ internal fun rememberHome(): HomeState {
     val online by api.online.collectAsStateWithLifecycle()
     val shelves = rememberLoad("home-shelves") { loadShelves() }
     val weekly = home.data?.weekly?.takeIf { LocalNav.current.discovery && online && it.id !in Hidden.playlists }
-    val front = LocalFront.current
-    LaunchedEffect(front) { if (front) Mood.age() }
     val h = home.data
     val seed = Mood.seed
     val list = if (h == null) emptyList() else listOf(Section("quick", "Quick picks", h.quick)) + h.sections + if (online) shelves.data.orEmpty() else emptyList()
     // Chosen once: what comes later doesn't change the cards under the finger.
-    val picks = if (!isGlass || h == null) emptyList() else Mood.picks.ifEmpty {
+    val chosen = if (!isGlass || h == null) emptyList() else Mood.picks.ifEmpty {
         if (shelves.data == null && shelves.loading && online) emptyList()
         else spotlight(list.map { s -> s.copy(tiles = s.tiles.filter(Hidden::shows)) }, h.quick, Random(seed)).also { Mood.picks = it }
     }
+    // Except one hidden since, or a playlist that's gone.
+    val picks = chosen.filter { (_, t) -> Hidden.shows(t) && (t.kind != Kind.Playlist || list.any { s -> s.tiles.any { it.kind == t.kind && it.id == t.id } }) }
     val all = (list + Section(SPOTLIGHT, "For right now", picks.map { it.tile })).associateBy { it.key }
     val keys = HOME_SECTIONS.map { it.first }
     val sections = (if (isGlass && homeSaved.isEmpty()) homeShuffled(keys, Random(seed)) else homeOrder(homeSaved, keys)).filter { it !in homeHidden }.mapNotNull(all::get)
@@ -391,7 +397,7 @@ fun HomeScreen() {
 /** What's playing from the server away from this app, for as long as Home is in front; a server that won't say just shows nothing. */
 @Composable
 internal fun rememberListeners(): List<Tile> {
-    val front = LocalFront.current
+    val front = LocalFront.current && LISTENING !in homeHidden
     val listeners by remember(front) {
         flow { while (front) { emit(runCatching { api.listeners() }.getOrDefault(emptyList())); delay(30_000) } }
     }.collectAsStateWithLifecycle(emptyList())

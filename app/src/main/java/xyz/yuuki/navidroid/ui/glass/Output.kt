@@ -85,9 +85,9 @@ fun rememberVolume(): MediaVolume {
     val ctx = LocalContext.current
     val volume = remember { MediaVolume(ctx.getSystemService(AudioManager::class.java)) }
     DisposableEffect(Unit) {
-        // Not in the SDK by name, but sent by every Android there is; without it the bar just wouldn't follow the buttons.
+        // The volume moved, or the music did to an output with its own. Not in the SDK by name, but sent by every Android there is; without it the bar just wouldn't follow the buttons.
         val follow = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { if (volume.hand.value == null) volume.read() } }
-        ctx.registerReceiver(follow, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_NOT_EXPORTED)
+        ctx.registerReceiver(follow, IntentFilter("android.media.VOLUME_CHANGED_ACTION").apply { addAction("android.media.STREAM_DEVICES_CHANGED_ACTION") }, Context.RECEIVER_NOT_EXPORTED)
         onDispose { ctx.unregisterReceiver(follow) }
     }
     return volume
@@ -181,7 +181,6 @@ fun OutputSheet(onDismiss: () -> Unit) {
         onDispose { router.unregisterTransferCallback(failed) }
     }
     val volume = rememberVolume()
-    LaunchedEffect(on) { volume.read() } // each output has its own
     val phone = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) "This tablet" else "This phone"
     GlassSheet(onDismiss) {
         val p = LocalPalette.current
@@ -207,7 +206,7 @@ fun OutputSheet(onDismiss: () -> Unit) {
                 Glyph(GlassIcons.VolumeLow, 16.dp, p.text2)
                 GlassSlider(
                     volume.hand.value ?: volume.level, { volume.hand.value = it; volume.write(it) },
-                    Modifier.weight(1f).semantics { stateDescription = "${(volume.level * 100).roundToInt()}%" }, onDone = { volume.hand.value = null; volume.read() }, label = "Volume",
+                    Modifier.weight(1f).semantics { stateDescription = "${(volume.level * 100).roundToInt()}%" }, steps = volume.max - 1, onDone = { volume.hand.value = null; volume.read() }, label = "Volume",
                 )
                 Glyph(GlassIcons.VolumeHigh, 19.dp, p.text2)
             }

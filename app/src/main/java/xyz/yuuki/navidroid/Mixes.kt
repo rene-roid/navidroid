@@ -226,6 +226,9 @@ val HOME_SECTIONS = listOf(
 /** Home's big cards, which are others each time. */
 const val SPOTLIGHT = "spotlight"
 
+/** What else is playing from the server: it was one of Home's sections, and is hidden as they are, but is an icon at its top. */
+const val LISTENING = "listening"
+
 /** Home's sections in the order to show them: the [saved] ones that still exist, then those the app gained since, in its own order. The [SPOTLIGHT] is first unless it was moved. */
 fun homeOrder(saved: List<String>, available: List<String>) =
     available.filter { it == SPOTLIGHT && it !in saved } + saved.filter { it in available }.distinct() + available.filter { it !in saved && it != SPOTLIGHT }
