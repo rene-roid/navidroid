@@ -183,6 +183,7 @@ import xyz.yuuki.navidroid.LibType
 import xyz.yuuki.navidroid.creator
 import xyz.yuuki.navidroid.generatedSubtitle
 import xyz.yuuki.navidroid.libType
+import xyz.yuuki.navidroid.libraryPartition
 import xyz.yuuki.navidroid.libraryPlaylist
 import xyz.yuuki.navidroid.libraryRows
 import xyz.yuuki.navidroid.visibleTypes
@@ -849,9 +850,9 @@ internal class LibraryRows(
     val all: List<Tile>, val shown: List<Tile>, val saved: (Tile) -> Boolean, val pinned: (Tile) -> Boolean, val loading: Boolean, val failed: Boolean, val refresh: () -> Unit, val retry: () -> Unit,
 )
 
-/** [last] is the last row on screen: nearing the end of the albums asks for more. */
+/** [own]: null for everything (Classic and the tablet's column), true for playlists the user made, false for the rest. [last] is the last row on screen: nearing the end of the albums asks for more. */
 @Composable
-internal fun rememberLibrary(filter: LibFilter, sort: LibSort, showMixes: Boolean, query: String, last: () -> Int): LibraryRows {
+internal fun rememberLibrary(filter: LibFilter, sort: LibSort, showMixes: Boolean, query: String, own: Boolean? = null, last: () -> Int): LibraryRows {
     val typed by rememberUpdatedState(query)
     fun hit(vararg text: String?) = query.isBlank() || text.any { it?.contains(query.trim(), ignoreCase = true) == true }
     val pins by offline.pins.collectAsStateWithLifecycle()
@@ -860,17 +861,17 @@ internal fun rememberLibrary(filter: LibFilter, sort: LibSort, showMixes: Boolea
     // An artist counts as downloaded when one of their albums or mixes is.
     val pinnedArtists = remember(kept) { kept.mapNotNull { it.artistId }.toSet() }
     val playlists = rememberLoad("playlists") { api.playlists() }
-    val artists = rememberLoad("artists") { api.artists() }
-    val starred = rememberLoad("starred") { api.starred() }
+    val artists = if (own != true) rememberLoad("artists") { api.artists() } else null
+    val starred = if (own != true) rememberLoad("starred") { api.starred() } else null
     val albums = remember { mutableStateListOf<xyz.yuuki.navidroid.Album>() }
     var albumsDone by remember { mutableStateOf(false) }
     var albumsFailed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
 
     // Albums page in as you scroll, or all the way through while searching so every album can match.
-    LaunchedEffect(filter, retry) {
+    LaunchedEffect(filter, retry, own) {
         albumsFailed = false
-        if (filter.type != LibType.Albums || filter.facets.isNotEmpty()) return@LaunchedEffect
+        if (own == true || filter.type != LibType.Albums || filter.facets.isNotEmpty()) return@LaunchedEffect
         snapshotFlow { if (!albumsDone && (typed.isNotBlank() || last() >= albums.size - 20)) albums.size else -1 }
             .filter { it >= 0 }
             .distinctUntilChanged()
@@ -892,8 +893,8 @@ internal fun rememberLibrary(filter: LibFilter, sort: LibSort, showMixes: Boolea
     val pinnedIds = pins.map { "${it.kind}:${it.id}" }.toSet()
     fun pinned(t: Tile) = if (t.kind == Kind.Artist) t.id in pinnedArtists else "${t.kind}:${t.id}" in pinnedIds
     // Saved items first; the server list is refreshed on every visit, overrides cover the gap.
-    val (likedAlbums, likedArtists) = remember(starred.data) {
-        starred.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from) to starred.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from)
+    val (likedAlbums, likedArtists) = remember(starred?.data) {
+        starred?.data?.list("album").orEmpty().map(xyz.yuuki.navidroid.Album::from) to starred?.data?.list("artist").orEmpty().map(xyz.yuuki.navidroid.Artist::from)
     }
     val savedAlbums = likedAlbums.filter { Likes.isLiked(it.id, true) }
     val savedArtists = likedArtists.filter { Likes.isLiked(it.id, true) }
@@ -908,23 +909,21 @@ internal fun rememberLibrary(filter: LibFilter, sort: LibSort, showMixes: Boolea
         Kind.ArtistMix, Kind.ArtistRadio -> Likes.hasMix(t.kind, t.id)
     }
     // Every album and artist on the server only under their own type; everywhere else just the saved ones.
-    val rows = listOf(likedTile(null)) +
-        playlists.data.orEmpty().filter { it.id !in Hidden.playlists }.map { p -> libraryPlaylist(p) } +
+    val rest = if (own == true) emptyList() else listOf(likedTile(null)) +
         Likes.mixes.map { it.copy(subtitle = generatedSubtitle(it)) } +
         (savedAlbums + if (filter.type == LibType.Albums) albums.filter { it.id !in savedAlbumIds } else emptyList()).map { it.tile().copy(subtitle = "Album • ${it.artist}") } +
-        (savedArtists + if (filter.type == LibType.Artists) artists.data.orEmpty().filter { it.id !in savedArtistIds } else emptyList()).map { it.tile() }
-    val keys = rows.map { "${it.kind}:${it.id}" }.toSet()
-    val all = rows + downloaded.filter { "${it.kind}:${it.id}" !in keys && Hidden.shows(it) }
+        (savedArtists + if (filter.type == LibType.Artists) artists?.data.orEmpty().filter { it.id !in savedArtistIds } else emptyList()).map { it.tile() }
+    val all = libraryPartition(playlists.data.orEmpty(), rest, downloaded, user, Hidden.playlists, own)
     val shown = libraryRows(all, filter, sort, user, showMixes, ::saved, ::pinned) { hit(it.title, creator(it, user)) }
 
     // Something is on its way that isn't there to be shown yet.
-    val loading = playlists.data == null && playlists.loading || filter.type == LibType.Artists && artists.data == null && artists.loading ||
-        filter.type == LibType.Albums && filter.facets.isEmpty() && !albumsDone && !albumsFailed && (albums.isEmpty() || query.isNotBlank())
-    return LibraryRows(all, shown, ::saved, ::pinned, loading, albumsFailed || playlists.error != null || artists.error != null || starred.error != null, playlists.refresh) {
+    val loading = playlists.data == null && playlists.loading || own != true && (filter.type == LibType.Artists && artists?.data == null && artists?.loading == true ||
+        filter.type == LibType.Albums && filter.facets.isEmpty() && !albumsDone && !albumsFailed && (albums.isEmpty() || query.isNotBlank()))
+    return LibraryRows(all, shown, ::saved, ::pinned, loading, playlists.error != null || own != true && (albumsFailed || artists?.error != null || starred?.error != null), playlists.refresh) {
         api.networkChanged(true)
         playlists.refresh()
-        artists.refresh()
-        starred.refresh()
+        artists?.refresh()
+        starred?.refresh()
         retry++
     }
 }

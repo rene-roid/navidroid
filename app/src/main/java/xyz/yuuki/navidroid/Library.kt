@@ -49,6 +49,39 @@ fun libType(t: Tile): LibType? = when {
 /** Radios and Mixes chips only when there is something under them. */
 fun visibleTypes(tiles: List<Tile>) = LibType.entries.filter { it != LibType.Radios && it != LibType.Mixes || tiles.any { t -> libType(t) == it } }
 
+/** The type choices for Library when user-made playlists have their own tab: Playlists only if other people's, smart or offline ones are there. */
+fun libraryTypes(tiles: List<Tile>): List<LibType> = listOf(LibType.Albums, LibType.Artists, LibType.Mixes, LibType.Radios, LibType.Playlists).filter {
+    when (it) {
+        LibType.Albums, LibType.Artists -> true
+        LibType.Playlists -> tiles.any { t -> t.kind == Kind.Playlist && t.mix == null }
+        else -> tiles.any { t -> libType(t) == it }
+    }
+}
+
+/**
+ * Splits what the library holds into the Playlists tab ([own] true), the rest of the library (false) or both (null).
+ * Known playlist ids are split before [downloaded] is merged in, so a copy stays on its side and isn't shown twice;
+ * one whose owner isn't known stays in Library.
+ */
+fun libraryPartition(
+    playlists: List<Playlist>, rest: List<Tile>, downloaded: List<Tile>, user: String, hidden: Set<String>, own: Boolean?,
+): List<Tile> {
+    val shown = playlists.filter { it.id !in hidden }
+    val (mine, others) = shown.partition { it.editableBy(user) }
+    val mineIds = mine.map { it.id }.toSet()
+    val picked = when (own) {
+        true -> mine.map(::libraryPlaylist)
+        false -> others.map(::libraryPlaylist) + rest
+        null -> shown.map(::libraryPlaylist) + rest
+    }
+    val keys = picked.mapTo(HashSet()) { "${it.kind}:${it.id}" }
+    val extra = if (own == true) emptyList() else downloaded.filter { t ->
+        val skip = t.kind == Kind.Playlist && (t.id in hidden || own == false && t.id in mineIds)
+        !skip && keys.add("${t.kind}:${t.id}")
+    }
+    return picked + extra
+}
+
 /** Who made a row, as the library's subtitles spell it ("Playlist • owner", "Album • artist"). */
 /** "Radio • NaviBeat", "Mix • NaviBeat": what a generated row is, by whom. */
 fun generatedSubtitle(t: Tile) = "${if (libType(t) == LibType.Radios) "Radio" else "Mix"} • ${t.mix?.by}"
